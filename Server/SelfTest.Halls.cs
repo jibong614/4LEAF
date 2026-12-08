@@ -164,10 +164,29 @@ public static partial class SelfTest
         await SendFrameAsync(s, 11, [.. Ch11(0, 1), .. cp949.GetBytes("방장 발언\0")]);
         await ExpectAsync(s, 11, 4, "host can chat while muted");
 
-        await SendFrameAsync(s, 11, Ch11(7, 3)); // 이벤트 보너스
-        p = await ExpectAsync(s, 11, 10, "event bonus -> op10");
-        Assert(p[4] == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5)) == 100, "bonus 100");
-        Assert(CurrentGp(repo, world, myId) == gpBefore + 100, $"GP +100 saved ({gpBefore} -> {CurrentGp(repo, world, myId)})");
+        // 이벤트 보너스: 방장 혼자면 주지 않는다(응답 없음 → 다음 프레임은 아래 끝 명령의 Close(11))
+        await SendFrameAsync(s, 11, Ch11(7, 3));
+        await SendFrameAsync(s, 11, Ch11(7, 3));
+        Assert(CurrentGp(repo, world, myId) == gpBefore, $"solo host gets no bonus ({gpBefore} -> {CurrentGp(repo, world, myId)})");
+
+        // 자리: 0 은 주인공 몫, 일반 자리 1~19 가 차면 null(입장 거절) — 자리 20 을 주지 않는다
+        var ss = new SeminarState();
+        for (int i = 1; i < SeminarState.SeatCount; i++) ss.Seats[1000 + i] = (byte)i;
+        Assert(ss.FindFreeSeat(2) is null && ss.FindFreeSeat(1) is null, "seminar: no ordinary seat left -> null");
+        Assert(ss.FindFreeSeat(0) == 0, "seminar: seat 0 only for hero");
+        ss.Seats.Remove(1007);
+        Assert(ss.FindFreeSeat(2) == 7, "seminar: first free ordinary seat");
+
+        // 보너스 규칙: 세미나 한 번에 한 번, 2명 이상, 아바타별 쿨다운
+        var bs = new SeminarState();
+        var t0 = DateTime.UtcNow;
+        Assert(bs.TakeBonusRecipients([1L], t0).Count == 0 && !bs.BonusPaid, "bonus: 1 member -> none");
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0).Count == 2 && bs.BonusPaid, "bonus: 2 members -> both");
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0).Count == 0, "bonus: second end command -> none");
+        bs.Reset();
+        Assert(bs.TakeBonusRecipients([1L, 2L, 3L], t0.AddMinutes(1)) is [3L], "bonus: after reset, cooldown skips 1,2");
+        bs.Reset();
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0 + SeminarState.BonusCooldown).Count == 2, "bonus: after cooldown -> again");
 
         await SendFrameAsync(s, 11, Ch11(7, 6)); // 끝: 대기실로
         await ExpectCh0Async(s, 3, 11, "Seminar end -> Close(11)");

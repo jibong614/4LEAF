@@ -141,6 +141,43 @@ public static partial class Program
         else await D1LobbyPacketAsync(session, op, p, world);
     }
 
+    /// <summary>가방에 있는 카드의 말 번호(CSItemInfo +0x5B) → 소환 비용. 같은 말 번호가 여럿이면 낮은 값. 저장소가 없으면 카탈로그 전체.</summary>
+    private static Dictionary<byte, int> D1OwnedSummons(ClientSession session, WorldState world)
+    {
+        var cards = world.Repo is null || session.Avatar is null
+            ? world.Catalog.AllCards
+            : LoadBag(session.Avatar.Id, world.Repo)
+                .Select(b => b is not null && world.Catalog.TryGetByKey(b.ItemId, out _, out var c) ? c : null)
+                .OfType<CatalogCard>();
+        var map = new Dictionary<byte, int>();
+        foreach (var c in cards.Where(c => c.ChrId != 0))
+        {
+            int s = Math.Max(0, (int)c.Summon);
+            map[c.ChrId] = map.TryGetValue(c.ChrId, out var v) ? Math.Min(v, s) : s;
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// 덱의 cardSlot 칸을 chrId(0 = 비우기)로 바꿨을 때의 총 소환 비용. 덱에 가방에 없는 카드가 있으면 null.
+    /// 총비용 = 카드 소환 비용의 합(실캡처: 노포크 소환 112 한 장 → 클라 0x70).
+    /// </summary>
+    internal static int? D1DeckCost(byte[] cards, int cardSlot, byte chrId, IReadOnlyDictionary<byte, int> owned)
+    {
+        int total = 0;
+        for (int i = 0; i < cards.Length; i++)
+        {
+            byte id = i == cardSlot ? chrId : cards[i];
+            if (id == 0) continue;
+            if (!owned.TryGetValue(id, out int s)) return null;
+            total += s;
+        }
+        return total;
+    }
+
+    /// <summary>방 소환 비용 제한: limit × 50, limit 9 이상은 무제한.</summary>
+    internal static bool D1CostAllowed(byte limit, int total) => limit >= 9 || total <= limit * 50;
+
     private static async Task D1LobbyPacketAsync(ClientSession session, uint op, byte[] p, WorldState world)
     {
         string town = session.CurrentAgent;
@@ -344,18 +381,13 @@ public static partial class Program
                 }
                 else if (sub == 2 && p.Length >= 12) // 카드 [u16 totalCost][u8 cardSlot][u8 chrId(0=제거)], chrId = CSItemInfo +0x5B
                 {
-                    ushort cost = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8));
+                    // 클라가 보낸 총비용은 믿지 않고 가방 카드의 소환 비용으로 다시 계산한다(0 을 보내 비용 제한을 넘는 것 방지)
                     byte cs = p[10], cardId = p[11];
-                    bool ok = cs < 4 && (r.Limit >= 9 || cost <= r.Limit * 50);
-                    if (ok && cardId != 0 && world.Repo is not null)
-                    {
-                        var bag = LoadBag(session.Avatar!.Id, world.Repo);
-                        ok = bag.Any(b => b is not null && world.Catalog.TryGetByKey(b.ItemId, out _, out var c) && c is not null && c.ChrId == cardId);
-                    }
-                    if (!ok) { await Err(12, cs); break; }
+                    int? total = cs < 4 ? D1DeckCost(me.Cards, cs, cardId, D1OwnedSummons(session, world)) : null;
+                    if (total is null || !D1CostAllowed(r.Limit, total.Value)) { await Err(12, cs); break; }
                     me.Cards[cs] = cardId;
-                    me.Cost = cost;
-                    await D1ToRoomAsync(r, Pw(306).U8(mySlot).U32(2).U16(cost).ToArray());
+                    me.Cost = (ushort)total.Value;
+                    await D1ToRoomAsync(r, Pw(306).U8(mySlot).U32(2).U16(me.Cost).ToArray());
                 }
                 break;
             }

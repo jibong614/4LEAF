@@ -59,6 +59,39 @@ public sealed class SeminarState
     public HashSet<int> MoveBanned { get; } = new();
     public readonly SemaphoreSlim Lock = new(1, 1);
 
+    /// <summary>
+    /// from 부터 비어 있는 자리 번호(클라 자리는 0~19, 0 은 주인공 자리). 빈 자리가 없으면 null.
+    /// 주인공이 없으면 일반 참가자는 1~19 의 19명까지다.
+    /// </summary>
+    public byte? FindFreeSeat(byte from)
+    {
+        var used = Seats.Values.ToHashSet();
+        for (int s = from; s < SeatCount; s++)
+            if (!used.Contains((byte)s)) return (byte)s;
+        return null;
+    }
+
+    /// <summary>이벤트 끝 보너스(op7 sub3)는 세미나 한 번에 한 번만 준다. 방이 비어 Reset 되면 풀린다.</summary>
+    public bool BonusPaid { get; set; }
+    /// <summary>아바타별 마지막 보너스 시각. Reset 해도 남겨 나갔다 들어와 다시 받는 것을 막는다.</summary>
+    public Dictionary<long, DateTime> LastBonusAt { get; } = new();
+    public const int BonusMinMembers = 2;                              // 방장 혼자서는 받을 수 없다
+    public static readonly TimeSpan BonusCooldown = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// 이벤트 끝 보너스를 받을 아바타를 고르고 지급 기록을 남긴다(Lock 안에서 부른다).
+    /// 이미 이번 세미나에서 줬거나 참가자가 BonusMinMembers 보다 적으면 아무도 받지 않는다.
+    /// 최근 BonusCooldown 안에 받은 아바타는 뺀다.
+    /// </summary>
+    public List<long> TakeBonusRecipients(IReadOnlyCollection<long> avatarIds, DateTime now)
+    {
+        if (BonusPaid || avatarIds.Count < BonusMinMembers) return [];
+        BonusPaid = true;
+        var due = avatarIds.Where(id => !LastBonusAt.TryGetValue(id, out var t) || now - t >= BonusCooldown).ToList();
+        foreach (var id in due) LastBonusAt[id] = now;
+        return due;
+    }
+
     public void Reset()
     {
         Title = "4LEAF 세미나";
@@ -69,6 +102,7 @@ public sealed class SeminarState
         HeroId = 0;
         StageMode = 0;
         AllMuted = false;
+        BonusPaid = false; // LastBonusAt 은 남긴다
         Seats.Clear();
         ChatBanned.Clear();
         MoveBanned.Clear();
@@ -680,10 +714,14 @@ public static partial class Program
                 await SendPacketAsync(session, 11, Pw(7).U32(err).ToArray());
                 return;
             }
-            if (sm.HostId == 0 || !world.Sessions.ContainsKey(sm.HostId)) sm.HostId = session.SessionId;
-            byte seat = sm.HostId == session.SessionId ? (byte)1 : (byte)2;
-            var used = sm.Seats.Values.ToHashSet();
-            while (seat < SeminarState.SeatCount && used.Contains(seat)) seat++;
+            bool becomesHost = sm.HostId == 0 || !world.Sessions.ContainsKey(sm.HostId);
+            // 자리 0 은 주인공 몫이라 정원 검사를 통과해도 일반 자리가 없을 수 있다 → 만원(2)으로 거절
+            if (sm.FindFreeSeat(becomesHost ? (byte)1 : (byte)2) is not byte seat)
+            {
+                await SendPacketAsync(session, 11, Pw(7).U32(2).ToArray());
+                return;
+            }
+            if (becomesHost) sm.HostId = session.SessionId;
             sm.Seats[session.SessionId] = seat;
         }
         finally { sm.Lock.Release(); }
@@ -891,9 +929,10 @@ public static partial class Program
                         {
                             if (sm.HeroId != 0 && sm.HeroId != t.SessionId && sm.Seats.ContainsKey(sm.HeroId))
                             {
-                                byte free = 2;
-                                var used = sm.Seats.Values.ToHashSet();
-                                while (free < SeminarState.SeatCount && used.Contains(free)) free++;
+                                // 예전 주인공은 새 주인공이 비우는 자리(또는 빈 일반 자리)로 옮긴다. 자리 0~19 밖으로는 보내지 않는다
+                                byte free = sm.Seats.TryGetValue(t.SessionId, out var vacated) && vacated != 0
+                                    ? vacated
+                                    : sm.FindFreeSeat(2) ?? 1;
                                 sm.Seats[sm.HeroId] = free;
                                 if (world.Sessions.TryGetValue(sm.HeroId, out var old))
                                     await SendAllAsync(members, 11, SeminarEntry(Pw(12), old, sm).ToArray());
@@ -914,15 +953,28 @@ public static partial class Program
                         sm.AllMuted = p[5] != 0;
                         await SendAllAsync(members, 11, Pw(10).U8(2).U8(sm.AllMuted ? 1 : 0).ToArray());
                         break;
-                    case 3: // 이벤트 끝: 참가자 보너스 GP
+                    case 3: // 이벤트 끝: 참가자 보너스 GP (세미나 한 번에 한 번, 2명 이상, 아바타별 30분에 한 번)
                     {
                         const uint bonus = 100;
-                        foreach (var m in members)
+                        List<long> due;
+                        await sm.Lock.WaitAsync();
+                        try
                         {
-                            if (world.Repo is not null && m.Avatar is not null)
+                            var ids = members.Where(m => m.Avatar is not null).Select(m => m.Avatar!.Id).Distinct().ToList();
+                            due = sm.TakeBonusRecipients(ids, DateTime.UtcNow);
+                        }
+                        finally { sm.Lock.Release(); }
+                        if (due.Count == 0)
+                        {
+                            Console.WriteLine($"    -> Seminar bonus refused (paid={sm.BonusPaid}, members={members.Count})");
+                            break;
+                        }
+                        foreach (var m in members.Where(m => m.Avatar is not null && due.Contains(m.Avatar.Id)))
+                        {
+                            if (world.Repo is not null)
                             {
-                                var (ok, newGp, newFp) = world.Repo.AdjustPoints(m.Avatar.Id, (int)bonus, 0, "Seminar event bonus");
-                                if (ok) m.Avatar = m.Avatar with { Gp = newGp, Fp = newFp };
+                                var (ok, newGp, newFp) = world.Repo.AdjustPoints(m.Avatar!.Id, (int)bonus, 0, "Seminar event bonus");
+                                if (ok) m.Avatar = m.Avatar! with { Gp = newGp, Fp = newFp };
                             }
                             try { await SendPacketAsync(m, 11, Pw(10).U8(3).U32(bonus).ToArray()); } catch { }
                         }

@@ -166,9 +166,18 @@ public static partial class SelfTest
             foreach (var rs in new[] { s, s2 })
             {
                 p = await ExpectAsync(rs, 10, 306, "card -> 306 sub2");
-                Assert(p[4] == slot && U32At(p, 5) == 2 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(9)) == 10, "306 [slot][2][u16 cost]");
+                // 클라가 보낸 10 이 아니라 서버가 계산한 카드 소환 비용
+                Assert(p[4] == slot && U32At(p, 5) == 2 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(9)) == Math.Max(0, (int)cardRec.Summon), "306 [slot][2][u16 server cost]");
             }
         }
+
+        // 덱 비용: 클라 값과 무관하게 소유 카드로 계산하고 방 한도를 넘으면 거부
+        var owned = new Dictionary<byte, int> { [5] = 112, [6] = 30 };
+        Assert(Program.D1DeckCost([0, 0, 0, 0], 0, 5, owned) == 112, "deck cost = summon of added card");
+        Assert(Program.D1DeckCost([5, 0, 0, 0], 1, 6, owned) == 142, "deck cost sums existing slots");
+        Assert(Program.D1DeckCost([5, 6, 0, 0], 0, 0, owned) == 30, "removing a card lowers cost");
+        Assert(Program.D1DeckCost([0, 0, 0, 0], 0, 7, owned) is null, "unowned card -> rejected");
+        Assert(!Program.D1CostAllowed(2, 112) && Program.D1CostAllowed(3, 142) && Program.D1CostAllowed(9, 9999), "room limit x50, 9 = unlimited");
         await SendFrameAsync(s2, 10, Req(303, 0)); // 레디
         foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 306, "ready -> 306"); Assert(p[4] == 1 && U32At(p, 5) == 0, "306 [1][0]"); }
 
