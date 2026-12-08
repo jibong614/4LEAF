@@ -206,7 +206,14 @@ public static partial class SelfTest
                 string got = ReadCString(p, 8, 32, cp949);
                 Assert(ch == 2 && got == expected, $"Route '{path}' -> expected '{expected}', got '{got}'");
             }
-            Console.WriteLine("[PASS] 10. Channel 2 Agent Routing (WorldMap, ChatRegion, MainStreet, CT_Plain01, DressShop, D1Region)");
+            // 클라 팩토리에 없는 이름은 code0 으로 주면 클라가 종료되므로 0x28 로 거절한다(데이터 없음)
+            var badPath = cp949.GetBytes("/WorldMap/NoSuchRegion\0");
+            var badReq = new byte[8 + badPath.Length];
+            badPath.CopyTo(badReq, 8);
+            await SendFrameAsync(s, 2, badReq);
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 2 && p.Length == 8 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == 0x28, $"Unknown agent -> code 0x28 (got len={p.Length})");
+            Console.WriteLine("[PASS] 10. Channel 2 Agent Routing (WorldMap, ChatRegion, MainStreet, CT_Plain01, DressShop, D1Region, unknown -> 0x28)");
 
             // 11. ChatTown (CT_Plain01): OpenCh(10) -> server sends op=4 -> OpenCh(11) -> UserList -> Move -> Korean Chat
             var ctReq = cp949.GetBytes("/WorldMap/ChatRegion/CT_Plain01\0");

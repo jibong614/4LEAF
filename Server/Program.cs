@@ -462,6 +462,19 @@ public static partial class Program
                     int lastSlash = trimmed.LastIndexOf('/');
                     string agentName = lastSlash >= 0 ? trimmed[(lastSlash + 1)..] : trimmed;
 
+                    // 클라 팩토리(40003EC0)에 없는 이름을 code0 으로 주면 '에이젼트를 생성할 수 없습니다'로 종료한다.
+                    // code0·0x29 외에는 오류 문구 + 현재 에이전트 vtbl+0x2C(이동 실패)만 하고 화면을 그대로 두므로(40028240)
+                    // 모르는 경로는 0x28 '이용할 수 없습니다'로 거절하고 서버 상태도 바꾸지 않는다.
+                    if (!KnownAgents.TryGetValue(agentName, out var canonical))
+                    {
+                        Console.WriteLine($"    -> Channel 2 Agent Request: '{reqPath}' -> unknown agent, code 0x28");
+                        var fail = new byte[8];
+                        BinaryPrimitives.WriteUInt32LittleEndian(fail.AsSpan(4, 4), Ch2UnknownAgentCode);
+                        await SendPacketAsync(session, 2, fail);
+                        continue;
+                    }
+                    agentName = canonical;
+
                     if (prevAgent != agentName)
                         await BroadcastAgentLeaveIfNeededAsync(session, prevAgent, world);
 
@@ -551,6 +564,24 @@ public static partial class Program
         else if (IsDiceTownAgent(agent))
             await D1LeaveTownAsync(session, agent, world);
     }
+
+    /// <summary>Ch2 실패 코드: 오류 표 0x28 '이용할 수 없습니다'.</summary>
+    internal const uint Ch2UnknownAgentCode = 0x28;
+
+    /// <summary>클라 에이전트 팩토리(40003EC0, _strcmpi)가 만들 수 있는 이름. 여기 없는 이름을 code0 으로 주면 클라가 종료된다.</summary>
+    internal static readonly HashSet<string> KnownAgents = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "WorldMap", "ChatRegion", "ChatRegion2", "KnightsRegion", "MainStreet", "EventHall", "SeminarHall", "SpeechHall",
+        "DressShop", "DressShop2", "AccessoryShop", "HairShop", "CardShop", "Office", "D1Region",
+        "CT_Snow01", "CT_Snow02", "CT_Snow03", "CT_Snow04", "CT_Snow05",
+        "CT_Plain01", "CT_Plain02", "CT_Plain03", "CT_Plain04", "CT_Plain05", "CT_Plain06",
+        "CT_Sea01", "CT_Sea02", "CT_Sea03", "CT_Sea04", "CT_Sea05",
+        "KT_Plain01", "KT_Snow01", "KT_Sea01", "KT_Plain02", "KT_Sea02", "KT_Sea03",
+        "D1_Ispin_1", "D1_Ispin_2", "D1_Ispin_3", "D1_Ispin_4", "D1_Nayatrei_1", "D1_Nayatrei_2", "D1_Nayatrei_3", "D1_Nayatrei_4",
+        "D1_Cloe_1", "D1_Cloe_2", "D1_Cloe_3", "D1_Cloe_4", "D1_Mila_1", "D1_Mila_2", "D1_Mila_3", "D1_Mila_4",
+        "D1_Tichiel_1", "D1_Tichiel_2", "D1_Tichiel_3", "D1_Tichiel_4", "D1_Anais_1", "D1_Anais_2", "D1_Anais_3", "D1_Anais_4",
+        "D1_Benya_1", "D1_Benya_2", "D1_Benya_3", "D1_Benya_4",
+    };
 
     private static async Task SendLobbyInitAsync(ClientSession target, WorldState world)
     {
