@@ -1,0 +1,65 @@
+﻿# 가지고 있는 4LEAF 클라이언트의 원본 WinCore.dll 에 로컬 서버용 수정을 적용한다(수정본 파일은 배포하지 않는다).
+# 사용: powershell -ExecutionPolicy Bypass -File Patch-WinCore.ps1 [-GameDir <4Leaf.exe 폴더>] [-Restore]
+#   -GameDir  클라이언트 폴더. 없으면 이 스크립트가 <클라 폴더>\Server\tools\client-patch 에 있다고 보고 찾는다.
+#   -Restore  패치 전에 만든 백업(WinCore.dll.orig)으로 되돌린다.
+#
+# 수정 내용(파일 오프셋 기준, 원본 2003-01-21 판 73,778 바이트):
+#   - 섹션 헤더: .text 가상 크기 0x7232 → 0x7300, .data 가상 크기 0x1544 → 0x2000 (뒤에 붙인 코드·표 자리)
+#   - 0x24C0(VA 0x210024C0) 함수 머리 `sub esp,0x3F8` 와 0x2530(VA 0x21002530) 함수를
+#     .text 끝의 빈 공간(0x8240, 0x82C0)에 넣은 코드로 돌린다. 원래 명령은 새 코드 끝에서 그대로 실행한다.
+# 원본이 아닌 파일(다른 판, 이미 다른 수정이 된 파일)에는 적용하지 않는다.
+param([string]$GameDir, [switch]$Restore)
+$ErrorActionPreference = 'Stop'
+
+$OrigSha  = '3A1EF6C02FA961DFF3E14AFB061989CFAEE6DF5BAA16934D93E22A2FE9664FBC'
+$PatchSha = 'C92217A62564BEB3C2A0A9AA308802F9A3B304313343101AF1B681A6ACB326C8'
+$Patches = @(
+    @(0x1E8,  '3272', '0073'),
+    @(0x238,  '4415', '0020'),
+    @(0x24C0, '81ECF8030000', 'E97B5D000090'),
+    @(0x2530, '8B4424046AEB50FF1554920021C3', 'E98B5D0000909090909090909090'),
+    @(0x8240, ('00' * 106), '565753E8000000005B81C3B89300008D93000A00008B4C241085C9743F8BF333FF8B063BC1742485C0750685FF75028BFE83C6083BF272E98B44241485C0741C85FF7418890F894704EB118B44241485C07506C706000000008946045B5F5E81ECF8030000E91CA2FFFF'),
+    @(0x82C0, ('00' * 45), '8B4C240485C9741EE8000000005A81C2339300008D82000A0000390A740B83C2083BD072F59033C0C38B4204C3')
+)
+
+function ConvertFrom-Hex([string]$h) { [byte[]]($h -split '(?<=\G..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_, 16) }) }
+function Get-Sha([string]$path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToUpperInvariant() }
+
+if (-not $GameDir) {
+    $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+    $GameDir = Resolve-Path (Join-Path $here '..\..\..') -ErrorAction SilentlyContinue
+}
+$dll = Join-Path $GameDir 'WinCore.dll'
+$bak = Join-Path $GameDir 'WinCore.dll.orig'
+if (-not (Test-Path -LiteralPath $dll)) { throw "WinCore.dll 을 찾지 못했다: $dll (-GameDir 로 4Leaf.exe 가 있는 폴더를 지정)" }
+$exe = (Resolve-Path (Join-Path $GameDir '4Leaf.exe') -ErrorAction SilentlyContinue).Path
+if ($exe -and (Get-Process -Name 4Leaf -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })) {
+    throw '이 폴더의 4Leaf.exe 가 실행 중이다. 게임을 끈 뒤 다시 실행'
+}
+
+if ($Restore) {
+    if (-not (Test-Path -LiteralPath $bak)) { throw "백업이 없다: $bak" }
+    Copy-Item -LiteralPath $bak -Destination $dll -Force
+    "WinCore.dll 을 원본으로 되돌렸다 ($bak)"
+    return
+}
+
+$sha = Get-Sha $dll
+if ($sha -eq $PatchSha) { 'WinCore.dll 은 이미 패치되어 있다'; return }
+if ($sha -ne $OrigSha) { throw "WinCore.dll 이 알려진 원본(SHA256 $OrigSha)과 다르다: $sha. 패치하지 않는다" }
+
+$bytes = [IO.File]::ReadAllBytes($dll)
+foreach ($p in $Patches) {
+    $off = [int]$p[0]; $old = ConvertFrom-Hex $p[1]; $new = ConvertFrom-Hex $p[2]
+    if ($old.Length -ne $new.Length) { throw ('패치 표 오류 0x{0:X}' -f $off) }
+    for ($i = 0; $i -lt $old.Length; $i++) {
+        if ($bytes[$off + $i] -ne $old[$i]) { throw ('원본 바이트가 다르다 0x{0:X}' -f ($off + $i)) }
+        $bytes[$off + $i] = $new[$i]
+    }
+}
+if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $dll -Destination $bak }
+$tmp = "$dll.tmp"
+[IO.File]::WriteAllBytes($tmp, $bytes)
+if ((Get-Sha $tmp) -ne $PatchSha) { Remove-Item -LiteralPath $tmp; throw '패치 결과 해시가 맞지 않는다. 원본은 그대로 두었다' }
+Move-Item -LiteralPath $tmp -Destination $dll -Force
+"WinCore.dll 패치 완료 (원본 백업: $bak)"
