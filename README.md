@@ -4,13 +4,15 @@
 
 **추억 속 온라인 커뮤니티 게임 4LEAF(포립)를 다시 실행해 볼 수 있게 해 주는 비공식 에뮬레이터 서버**
 
+<a href="https://jibong614.github.io/4LEAF/"><img src="https://img.shields.io/badge/%EC%B2%B4%ED%97%98%ED%95%B4%EB%B3%B4%EA%B8%B0-jibong614.github.io%2F4LEAF-2E7D32?style=for-the-badge&logo=githubpages&logoColor=white" alt="체험해보기" height="36"></a>
+
 [![Platform](https://img.shields.io/badge/Client-Windows%2010%20%2F%2011-0078d4)](#-빠른-시작)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512bd4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Docker](https://img.shields.io/badge/Docker-compose-2496ed)](Server/docker-compose.yml)
 [![SQLite](https://img.shields.io/badge/DB-SQLite-003b57)](Server/GameRepository.cs)
 [![Self Test](https://img.shields.io/badge/Self%20Test-passing-brightgreen)](Server/SelfTest.cs)
 
-[🌐 소개 페이지](https://jibong614.github.io/4LEAF/) · [🎮 소개](#-소개) · [📸 스크린샷](#-스크린샷) · [✨ 되살린 기능](#-되살린-기능) · [🚀 빠른 시작](#-빠른-시작) · [📁 저장소 구성](#-저장소-구성) · [❓ FAQ](#-자주-묻는-질문)
+[🍀 체험해보기](https://jibong614.github.io/4LEAF/) · [🎮 소개](#-소개) · [📸 스크린샷](#-스크린샷) · [✨ 되살린 기능](#-되살린-기능) · [🚀 빠른 시작](#-빠른-시작) · [📁 저장소 구성](#-저장소-구성) · [❓ FAQ](#-자주-묻는-질문)
 
 <br/>
 
