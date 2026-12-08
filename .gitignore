@@ -1,6 +1,9 @@
 /*
 !.gitignore
-!WinCore.dll
+!.gitattributes
 !servers.ini
 !Start_4LEAF.bat
 !Server/
+!.dockerignore
+!README.md
+!docs/

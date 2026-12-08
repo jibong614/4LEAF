@@ -1,0 +1,7 @@
+# Docker 빌드 컨텍스트는 저장소 루트지만, 서버 소스와 DBInfo.pak 만 보낸다.
+*
+!Server
+!DBInfo.pak
+Server/bin
+Server/obj
+Server/4leaf.db*

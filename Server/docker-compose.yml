@@ -1,0 +1,28 @@
+# 사용법 (E:\4LEAF\Server 에서):
+#   docker compose up -d --build server          # 서버 실행 (Windows 의 127.0.0.1:33000 으로 접속)
+#   docker compose run --rm selftest             # 통합 셀프 테스트
+#   docker compose logs -f server                # 패킷 로그 보기
+name: fourleaf
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: Server/Dockerfile
+    image: fourleaf-server:local
+    ports:
+      - "127.0.0.1:33000:33000"
+    volumes:
+      - fourleaf-data:/data
+    restart: unless-stopped
+    # 로그인 창 News 문구를 바꾸려면(첫 줄 = News 칸, 줄바꿈은 \n, 나머지 = 툴팁):
+    # environment:
+    #   FOURLEAF_NEWS: "공지 첫 줄\\n툴팁에 나올 설명"
+
+  selftest:
+    image: fourleaf-server:local
+    profiles: ["test"]
+    command: ["--test"]
+
+volumes:
+  fourleaf-data:

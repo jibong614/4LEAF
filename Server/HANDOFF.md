@@ -1,8 +1,8 @@
 # 4LEAF Local Server Emulator — Handoff & Worklog
 
 - **작성일**: 2026-12-08
-- **작업 경로**: `C:\4LEAF\Server` (`C:\Program Files (x86)\4LEAF` 원본 폴더는 수정하지 않고 유지)
-- **대상 클라이언트**: `C:\4LEAF\4Leaf.exe` (`127.0.0.1:33000`, `servers.ini`)
+- **작업 경로**: 저장소 루트 `E:/4LEAF` (게임 클라이언트), 서버는 `Server/`. 게임 파일은 수정하지 않는다. (이전 기록의 `C:/4LEAF` 는 당시 경로)
+- **대상 클라이언트**: 저장소 루트의 `4Leaf.exe` (`127.0.0.1:33000`, `servers.ini`)
 - **스택**: .NET 10 (`net10.0`), `winsqlite3.dll` (SQLite WAL), `DBInfo.pak` (`XOR 0xFF`)
 
 ---
@@ -11,12 +11,12 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| [Program.cs](file:///C:/4LEAF/Server/Program.cs) | TCP 리스너(`127.0.0.1:33000`), DNet 채널(`0, 1, 2, 3, 10, 11`), 인증/월드맵/광장/상점/채팅타운/채팅방/주사위의 잔영/쪽지·친구찾기 핸들러 |
-| [GameRepository.cs](file:///C:/4LEAF/Server/GameRepository.cs) | SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`) |
-| [SqliteDb.cs](file:///C:/4LEAF/Server/SqliteDb.cs) | `winsqlite3.dll` P/Invoke 래퍼 |
-| [ItemCatalog.cs](file:///C:/4LEAF/Server/ItemCatalog.cs) | `C:\4LEAF\DBInfo.pak` 디코더 — 아이템 927종(`DSItemInfo.Dat`), 카드 135종(`CSItemInfo.Dat`) 로드 |
-| [SelfTest.cs](file:///C:/4LEAF/Server/SelfTest.cs) | 22단계 자동화 TCP/SQLite 프로토콜 및 2인 동시 접속 브로드캐스트 검증 스위트 |
-| [README.md](file:///C:/4LEAF/Server/README.md) | 실행 방법 및 기능 요약 |
+| [Program.cs](Program.cs) | TCP 리스너(`127.0.0.1:33000`), DNet 채널(`0, 1, 2, 3, 10, 11`), 인증/월드맵/광장/상점/채팅타운/채팅방/주사위의 잔영/쪽지·친구찾기 핸들러 |
+| [GameRepository.cs](GameRepository.cs) | SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`) |
+| [SqliteDb.cs](SqliteDb.cs) | `winsqlite3.dll` P/Invoke 래퍼 |
+| [ItemCatalog.cs](ItemCatalog.cs) | `C:\4LEAF\DBInfo.pak` 디코더 — 아이템 927종(`DSItemInfo.Dat`), 카드 135종(`CSItemInfo.Dat`) 로드 |
+| [SelfTest.cs](SelfTest.cs) | 22단계 자동화 TCP/SQLite 프로토콜 및 2인 동시 접속 브로드캐스트 검증 스위트 |
+| [README.md](README.md) | 실행 방법 및 기능 요약 |
 
 ---
 
@@ -49,7 +49,7 @@
    - `C->S`: `op=1 [uint16 slotId]` 빈방 클릭 -> `S->C op=4 [uint16 slotId]`로 방개설 다이얼로그(`0x40044260`) 오픈, `op=2` 취소 -> `op=5`, `op=3` 방 개설 -> `PendingChatRoomSlot` 유지 후 `ChatRoom` 진입, `op=4` 로비 채팅
 4. **채팅방 (`ChatRoom`, `0x40036950` `Ch11 op 0..10`)**
    - `S->C`: `op=0` 방 정보, `op=2` 방 유저 목록(`N * 83B`, flag 바이트 없음), `op=3` 방 유저 입장(`83B`), `op=4` 방 유저 퇴장, `op=6` 채팅(`[uint32 6][uint32 sid][byte chatType=1][text\0]`), `op=7` 시스템 메시지(`[uint32 7][byte 0][text\0]`), `op=8` 이동/행동(`[uint32 8][uint32 sid][byte subOp][data...]`)
-   - `C->S`: `op=0` 방 퇴장, `op=1` 방 채팅, `op=3` 이동/행동(`subOp=2` 자리 이동 실클라이언트 확인 완료; `subOp=1` 제자리 회전은 본인 캐릭터 우클릭 `dx == 5` 시 `0x4003C120`에서 전송되며 서버는 `op=8` 브로드캐스트 지원 완료)
+   - `C->S`: `op=0` 방 퇴장, `op=1` 방 채팅, `op=3` 이동/행동(`subOp=2` 자리 이동 실클라이언트 확인 완료; `subOp=1` 제자리 회전은 본인 캐릭터 **왼쪽 클릭**(Lime 알림 5, `0x4003C120`)에서 `[1][방향 0/1]`로 전송되며 서버 `op=8` 브로드캐스트까지 실클라이언트 확인 완료)
 
 ---
 
@@ -64,6 +64,57 @@
 
 ## 4. 미확인 / 다음 작업 (Next Handoff)
 
-1. **채팅방 제자리 회전 확인**: 실제 클라이언트에서 본인 캐릭터 스프라이트 위 우클릭(`dx == 5`, `0x4003F34B -> 0x4003C120`) 시 `C->S Ch11 op=3 subOp=1`이 정상 송수신되는지 확인
-2. **다중 클라이언트 동시 채팅타운 테스트**: 2개 이상 클라이언트에서 로비 <-> 방 개설/입장/퇴장/방 목록 실시간 동기화(`op=4/5/6`) 검증
-3. **GitHub 업로드 준비**: 현재 PC에 `git`/`gh` CLI가 설치되어 있지 않으며 `.git` 저장소도 초기화되지 않은 상태이므로, Git 설치 및 원격 저장소 생성 후 초기 커밋 및 푸시 필요
+> 1차 작업 때 목록이다. 최신 다음 작업은 **5.5** 를 본다.
+
+1. ~~**채팅방 제자리 회전 확인**~~: 완료(2026-12-08). `dx == 5` 는 우클릭이 아니라 Lime 알림 5(같은 컨트롤 위 왼쪽 누름→뗌)다. 본인 아바타를 왼쪽 클릭하면 `C->S Ch11 op=3 [1][1]` → `S->C op=8 [sid][1][1]`, 다시 누르면 `[1][0]` 으로 처음 방향으로 돌아온다(우클릭 = 알림 6 = 자기 메뉴)
+2. **다중 클라이언트 동시 채팅타운 테스트**: Docker 셀프 테스트 21d(2인 TCP)로 방 목록 동기화(`op=4/5/6`)·입장 실패·강퇴 등을 확인했다. 실제 클라이언트 2개로는 아직 못 봤다(5.5 의 2번).
+3. ~~**GitHub 업로드 준비**~~: 완료. 저장소 https://github.com/jibong614/4LEAF, 브랜치 `feat/client-analysis-docker`.
+
+---
+
+## 5. 2026-12-08 2차 작업: 클라이언트 정적 분석과 서버 보강 (브랜치 `feat/client-analysis-docker`)
+
+실클라이언트를 일일이 눌러 보는 대신 `4Leaf.dll`·`Dice.dll` 을 디스어셈블해 화면별 패킷 형식을 먼저 유추하고, 서버에 반영했다.
+정리 문서: [CLIENT_ANALYSIS.md](CLIENT_ANALYSIS.md)(요약·반영 현황·미확인 목록), [docs/protocol/](docs/protocol/)(영역별 상세 명세).
+
+### 5.1 바뀐 것
+- 코드를 영역별 파일로 나눴다: `MainFrame.cs`(Ch3·Ch1 푸시), `Regions.cs`, `Halls.cs`, `Shops.cs`, `Inventory.cs`, `Dice.cs`, `PacketWriter.cs`, `ServerConfig.cs`.
+- 이전 기록 중 정적 분석과 어긋난 부분을 고쳤다.
+  - 친구찾기는 Ch3 **op5**(이전 0x0A 는 날씨 조회), 실패 코드 0x15. 쪽지는 `[ID16][kind][text]` 이고 접속 중인 수신자에게 Ch1 푸시 5 로 전달.
+  - 마법가방 적용은 **Ch3 op7** 5B 마스크. 가방은 35칸, 키 `(class<<16)|id`, EquipBlob 은 u16×16.
+  - 광장 3종(거리·이벤트홀·사무실)과 채팅/주사위 지역은 초기 상태를 서버가 먼저 보내고, op 번호가 화면마다 다르다(`RegionOps`). 채팅 송신은 모두 op0.
+  - 주사위 인게임은 lockstep: 서버는 seed 와 플레이어 정보를 주고 명령을 전원(보낸 사람 포함)에게 중계, 배리어가 모이면 3003.
+  - 로그인 헤더에 계정 ID·실명, 아바타 생성 응답은 생성 후 개수, 선택은 목록 인덱스, 종료(op9) 후 연결 종료.
+- Docker 실행 환경(`Dockerfile`, `docker-compose.yml`)과 정적 분석 도구(`tools/re/`)를 추가했다.
+
+### 5.2 테스트
+- Docker 에서 셀프 테스트 30개(1~22, 14a, 19a, 19b, 21a~21e) 전부 통과.
+
+### 5.3 같은 날 이어서 한 일
+- 사무실(`Office.cs`): 회원 검색, 접속 위치, 내 정보 수정, 비밀번호 변경. 로그인 op 와 번호가 겹쳐 아바타 선택 뒤에만 이 분기를 탄다.
+- 중복 로그인 0x14 → 강제 로그인(Ch1 op2) → 기존 접속에 푸시 2 후 끊기. 로그인 플래그(여성 계정 bit0, 운영자 bit1 = 환경 변수 `FOURLEAF_OPERATORS`).
+- 유저 엔트리의 ID 칸을 전부 계정 ID 로 통일(클라가 로그인 ID 와 비교해 '나'를 판별한다).
+- 주사위: 투표 결과 4/5, 채팅 색, 314 의 FP, 무입력 3006, GP 공식, `/재산`, **진입 시 로비 표시 op 200**.
+- 채팅마을(`ChatTown.cs`)을 다시 썼다: 방 만들기 `[집모양][인원][방 종류]`, 방 머리 5B, 지도 부분 갱신 op6, 입장 실패 op7, 방 설정·귓속말·정보·강퇴·금지·방장 위임, 빈 방 제거. 명세는 [docs/protocol/chattown.md](docs/protocol/chattown.md).
+
+### 5.4 실제 `4Leaf.exe` 확인 (1인)
+- 확인됨: 로그인, 아바타 선택, 월드맵(공지 포함), 채팅 지역, 채팅마을 지도·방 만들기·채팅방(이름표, 채팅, 자기 메뉴, Room master 로 제목 변경·문 닫기, 나가면 방 제거), 쪽지 창, 친구 찾기, 켈티카의 거리, 카드샵 구입, 드레스샵 구입·판매, 주사위 지역 → 로비 → 방 만들기 → 말 선택 → 혼자 START 거부(313) → 나가기.
+- 실클라에서 드러나 고친 것(모두 실클라로 재확인): 공지 요청은 Ch3 으로 온다, 방 목록 상태 2 는 "공사중"(열린 방은 3), 채팅방 op7 `[0][text]` 는 "님은 이 방에 없습니다", 방 종류를 안 주면 배경이 다르다, 지역 환영 문구는 본인 발언으로 찍힌다, 주사위 로비는 op 200 을 받아야 화면이 나온다, **주사위 말 선택(303 sub2)의 번호는 카드 키가 아니라 CSItemInfo +0x5B(말 번호)** 다. 상세 표는 CLIENT_ANALYSIS.md §6.
+- 2차 확인(나머지 화면): 회원 가입(제출 제외), 악세사리·헤어샵, 마법가방, 사무실, 강연홀, 세미나홀. 고친 것: 로그인/가입 취소 Ch0 cmd 4 → 서버가 끊기, 사무실 요청은 Ch3 으로 온다, 강연실 나가기 op8·세미나장 EXIT op6 → 로비/대기실 복귀, 세미나 대기실 열림 상태 (2,0), Ch2 표시 제목 32바이트 제한(넘치면 클라 현재 경로를 덮어 나가기 때 종료). 상세는 CLIENT_ANALYSIS.md §6.
+- 화면 밖 조작([tools/offscreen/](tools/offscreen/README.md)): 창을 (-10000,100) 으로 옮기고 창 메시지 + `PrintWindow` 로 조작·캡처할 수 있다. 마우스 메시지는 `SendNotifyMessage` 로 몰아 넣어야 한다(CLIENT_ANALYSIS.md §6).
+- 실클라 조작 요령: 게임 화면 안의 버튼은 마우스를 먼저 올린 뒤 눌러야 반응하고, 창과 구입 결과가 뜨는 데 1~8초 걸린다. 채팅방 자기 메뉴는 아바타에 마우스를 올린 뒤 우클릭, 제자리 회전은 아바타 왼쪽 클릭이다. 채팅 마을은 다 뜬 뒤에 나가기를 눌러야 바로 지역으로 돌아간다(tools/offscreen/README.md). `4Leaf.exe` 는 서버가 끊기면 종료되므로 서버를 다시 올릴 때마다 재실행해야 하고, 한 PC 에서 하나만 실행된다.
+
+### 5.4.1 실클라로 고친 것 (3차)
+- 채팅마을 배경 반짝임: 지도를 열 때 하늘색(Ch11 op9)을 한 번 보낸다. 안 보내면 색 단계 길이가 0이라 매 틱 바뀐다. [chattown.md](docs/protocol/chattown.md) 2.1.
+- 모르는 경로로 클라가 종료되던 문제: 클라 팩토리에 없는 이름은 Ch2 code 0x28("이용할 수 없습니다.")로 거절한다. 오류 상자 `DMsgBox` 는 사용자 화면에 뜬다.
+- 채팅방 제자리 회전(본인 아바타 왼쪽 클릭)과 댄디캣 모던(DressShop2: 진열·가격 말풍선·구입 800 GP·판매 +400 GP·부위 바꾸기·나가기)을 실클라로 확인했다. 고칠 것은 없었다.
+- 회원 가입 제출: 주민번호는 사용자가 직접 넣고 나머지는 화면 밖 도구로 채웠다. 가입 → 아바타 만들기 → 월드맵 → 재실행 후 새 계정 로그인까지 정상. 가입 양식의 한글 칸은 `WM_IME_CHAR` 를 버려서 `winctl typeime`(IME 조합 메시지)로 넣는다.
+- 처음 쓰는 효과음마다 몇 초~수십 초 멈추던 문제(로그인, 첫 OUT 확인 창, 마을 나가기): Rare.dll 소리 스레드가 임계 구역을 쥔 채 잠드는 클라 결함이다. `tools/offscreen/fix_sound_lock.ps1` 이 메모리에서만 고치며(파일 변경 없음) `offscreen_login.ps1` 이 자동으로 부른다. 첫 OUT 3.5~15.8초 → 0.2~0.9초.
+- 로그인 창 News 칸 쓰레기 글자: 핸드셰이크 응답에 버전 뒤 News 문자열을 붙였다(첫 줄 = News 칸, 나머지 = 툴팁, 첫 줄 127B 이하). 문구는 `FOURLEAF_NEWS`(줄바꿈 `\n`)로 바꾸며 기본값은 `ServerConfig.DefaultNews`. 툴팁 표시는 미확인.
+- 채팅방에서 마법가방으로 지팡이를 장착해도 모습이 그대로이던 문제: 클라 ChatTown 은 사첼 적용 통지를 무시하므로 서버가 성공 응답 뒤 방에 op4 퇴장 + op3 입장(새 모습)을 보낸다. 채팅창에 나갔습니다/들어왔습니다가 찍힌다. [chattown.md](docs/protocol/chattown.md) 4.
+- 채팅마을 기본 방이 안 보이던 문제: 방 번호는 지도 파일(`MapInfo.pak`)의 집터 순번이다. 마을 22곳마다 첫 화면에 보이는 집터를 골라 두고(`DefaultTownSlots`), 22곳 모두 실클라로 확인했다. [chattown.md](docs/protocol/chattown.md) 2.0.
+
+### 5.5 다음 작업
+1. 강연 평점·종료 GP(청중 필요). (회원 가입 제출·댄디캣 모던·채팅방 제자리 회전은 확인 완료)
+2. 클라이언트 2개(PC 두 대 또는 가상 머신)로 채팅방(귓속말·강퇴·금지·위임)과 주사위 게임(312 → `Dice.dll` → 314 보상).
+3. Ch1 푸시 3/4/6 을 보낼 계기(운영자 공지 등), 다중 채널, Ch2 정원 초과 0xC8. (모르는 경로의 Ch2 실패 응답은 code 0x28 로 해결)

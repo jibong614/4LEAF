@@ -1,0 +1,260 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+namespace FourLeafServer;
+
+/// <summary>주사위의 잔영 (로비 / 대기실 / 게임 lockstep 중계) 시험.</summary>
+public static partial class SelfTest
+{
+    private static byte[] D1Create(Encoding cp949, string title, byte max, byte teamMode, byte limit, string? pass)
+    {
+        var t = cp949.GetBytes(title + "\0");
+        var w = new List<byte>();
+        w.AddRange(BitConverter.GetBytes(201u));
+        w.Add((byte)t.Length);
+        w.AddRange(t);
+        w.AddRange(BitConverter.GetBytes(1u)); // mapId
+        w.Add(0); w.Add(max); w.Add(teamMode); w.Add(limit);
+        if (pass is not null) { var pb = new byte[16]; cp949.GetBytes(pass).CopyTo(pb, 0); w.AddRange(pb); }
+        return w.ToArray();
+    }
+
+    private static byte[] Pass16(Encoding cp949, string s) { var b = new byte[16]; cp949.GetBytes(s).CopyTo(b, 0); return b; }
+
+    private static async Task RunDiceSoloTestAsync(NetworkStream s, Encoding cp949)
+    {
+        await EnterAgentAsync(s, cp949, "/WorldMap/D1Region/D1_Ispin_1", "D1_Ispin_1");
+        await ExpectAsync(s, 10, 200, "D1 lobby 200 (show lobby window) comes first");
+        var p = await ExpectAsync(s, 10, 201, "D1 lobby 201 users");
+        Assert(p[4] == 0x02 && p.Length == 5 + 42, "201 flag bit1 (load Dice.dll) + 1 user");
+        p = await ExpectAsync(s, 10, 204, "D1 lobby 204 rooms");
+        Assert(p[4] == 0x01 && p.Length == 5, "204 flag bit0, no rooms");
+        p = await ExpectAsync(s, 10, 210, "D1 lobby 210 count");
+        Assert(U32At(p, 4) == 1, "210 = 1 user");
+
+        await SendFrameAsync(s, 10, [.. Req(103, 0x1234)]); // Dice.dll 버전 보고 → 응답 없음
+        await SendFrameAsync(s, 10, [202, 0, 0, 0, .. cp949.GetBytes("주사위 한판!\0")]);
+        p = await ExpectAsync(s, 10, 209, "lobby chat 202 -> 209");
+        Assert(ReadCString(p, 8, 64, cp949) == "주사위 한판!", "lobby chat text");
+
+        await SendFrameAsync(s, 10, D1Create(cp949, "즐거운 주사위", 4, 0, 9, null));
+        await ExpectAsync(s, 10, 300, "create -> 300 waitroom");
+        p = await ExpectAsync(s, 10, 304, "create -> 304 room info");
+        int tl = p[8];
+        Assert(p[5] == 0 && p[6] == 4 && p[7] == 1 && ReadCString(p, 9, tl, cp949) == "즐거운 주사위", "304 [d0][flags][max][cur][len][title]");
+        Assert(U32At(p, 9 + tl) == 0 && p.Length == 9 + tl + 12 + 4 && U32At(p, 9 + tl + 12) == 0, "304 opt block roomNo=0, hostSlot=0 (slot index, not session id)");
+        p = await ExpectAsync(s, 10, 303, "create -> 303 slots");
+        Assert(p[4] == 0 && p.Length == 5 + 44 && p[5 + 0x27] == 0 && p[5 + 0x28] == 0, "303 [mySlot] + 44B {ready@0x27, slot@0x28}");
+
+        await SendFrameAsync(s, 10, [48, 1, 0, 0, .. cp949.GetBytes("준비하세요!\0")]); // 304 채팅
+        p = await ExpectAsync(s, 10, 308, "waitroom chat 304 -> 308");
+        Assert(ReadCString(p, 8, 64, cp949) == "준비하세요!", "waitroom chat text");
+
+        await SendFrameAsync(s, 10, [46, 1, 0, 0, 0x40, 1]); // 302 팀 모드 켜기
+        p = await ExpectAsync(s, 10, 305, "options 302 -> 305 (team)");
+        Assert(p[4] == 0x40 && p[5] == 1, "305 teamMode=1");
+        await SendFrameAsync(s, 10, [.. Req(303, 1), 2]); // 팀 2
+        p = await ExpectAsync(s, 10, 306, "team -> 306");
+        Assert(p[4] == 0 && U32At(p, 5) == 1 && p[9] == 2, "306 [slot][1][team]");
+
+        // C→S 302 순서(pass 다음 max) → S→C 305 순서(max 다음 pass)로 재직렬화
+        await SendFrameAsync(s, 10, [46, 1, 0, 0, 0x14, .. Pass16(cp949, "abc"), 3]);
+        p = await ExpectAsync(s, 10, 305, "options 302 -> 305 (max+pass)");
+        Assert(p[4] == 0x14 && p[5] == 3 && ReadCString(p, 6, 16, cp949) == "abc", "305 reorders max before pass");
+
+        await SendFrameAsync(s, 10, Req(308));
+        p = await ExpectAsync(s, 10, 313, "start alone -> 313");
+        Assert(U32At(p, 4) == 0x12, "313 code 0x12 (need 2+ players)");
+
+        await SendFrameAsync(s, 10, Req(300)); // 나가기
+        await ExpectAsync(s, 10, 200, "leave -> 200 lobby");
+        p = await ExpectAsync(s, 10, 201, "leave -> 201 refill users");
+        Assert(p[4] == 0x02, "201 flag bit1 again");
+        p = await ExpectAsync(s, 10, 204, "leave -> 204 rooms");
+        Assert(p.Length == 5, "empty room removed");
+        await ExpectAsync(s, 10, 210, "leave -> 210");
+        Console.WriteLine("[PASS] 17. D1 lobby(201 bit1/204/210/chat), waitroom(300/304/303/308/305 reorder/306), start check(313), leave");
+    }
+
+    private static async Task RunDiceMultiTestAsync(NetworkStream s, Encoding cp949, GameRepository repo, WorldState world, TcpListener listener, int port)
+    {
+        await EnterAgentAsync(s, cp949, "/WorldMap/D1Region/D1_Ispin_1", "D1_Ispin_1");
+        await ExpectAsync(s, 10, 200, "c1 200");
+        await ExpectAsync(s, 10, 201, "c1 201");
+        await ExpectAsync(s, 10, 204, "c1 204");
+        await ExpectAsync(s, 10, 210, "c1 210");
+
+        var accept2 = Task.Run(async () =>
+        {
+            var sc2 = await listener.AcceptTcpClientAsync();
+            _ = Program.HandleClientAsync(sc2, repo, world);
+        });
+        using var cli2 = new TcpClient();
+        await cli2.ConnectAsync(IPAddress.Loopback, port);
+        using var s2 = cli2.GetStream();
+
+        var login2 = new byte[8 + 1 + 20];
+        BinaryPrimitives.WriteUInt32LittleEndian(login2.AsSpan(4, 4), 1);
+        login2[8] = 4;
+        Encoding.ASCII.GetBytes("test").CopyTo(login2, 9);
+        Encoding.ASCII.GetBytes("1234").CopyTo(login2, 13);
+        await SendFrameAsync(s2, 1, login2);
+        var (ch, p) = await RecvFrameAsync(s2);
+        Assert(ch == 1 && U32At(p, 4) == 0, "Client2 Login OK");
+        await SendFrameAsync(s2, 1, [0, 0, 0, 0, 7, 0, 0, 0, 0]);
+        (ch, p) = await RecvFrameAsync(s2);
+        Assert(ch == 1 && U32At(p, 4) == 0, "Client2 SelectAvatar OK");
+
+        await EnterAgentAsync(s2, cp949, "/WorldMap/D1Region/D1_Ispin_1", "D1_Ispin_1");
+        await ExpectAsync(s2, 10, 200, "c2 200");
+        p = await ExpectAsync(s2, 10, 201, "c2 201");
+        Assert(p.Length == 5 + 2 * 42, "c2 sees 2 lobby users");
+        await ExpectAsync(s2, 10, 204, "c2 204");
+        p = await ExpectAsync(s2, 10, 210, "c2 210");
+        Assert(U32At(p, 4) == 2, "210 = 2");
+        p = await ExpectAsync(s, 10, 202, "c1 gets 202 for c2");
+        uint id2 = U32At(p, 4);
+        Assert(ReadCString(p, 8, 17, cp949) == "test", "202 entry name");
+
+        // 두 사람 가방에 카드 넣기 (대기실 덱은 가방의 class 3 항목에서 고른다)
+        var cardRec = world.Catalog.AllCards.First();
+        byte cardId = cardRec.ChrId; // 클라는 카드 키가 아니라 말 번호(+0x5B)를 보낸다
+        Assert(cardId != 0 && cardId != (byte)cardRec.CardId, "card ChrId differs from card key");
+        long av1 = repo.GetAvatars("newuser")[0].Id, av2 = repo.GetAvatars("test")[0].Id;
+        repo.AddAvatarItem(av1, cardRec.Key, pos: 20, subType: 3);
+        repo.AddAvatarItem(av2, cardRec.Key, pos: 20, subType: 3);
+
+        // c1 비밀방 생성 → c2(로비)에게 203 + 205
+        await SendFrameAsync(s, 10, D1Create(cp949, "멀티 주사위", 4, 0, 9, "pw"));
+        await ExpectAsync(s, 10, 300, "c1 300");
+        p = await ExpectAsync(s, 10, 304, "c1 304");
+        Assert((p[5] & 1) == 1 && ReadCString(p, p.Length - 16, 16, cp949) == "pw", "304 private room carries pass16");
+        await ExpectAsync(s, 10, 303, "c1 303");
+        p = await ExpectAsync(s2, 10, 203, "c2 gets 203 (c1 left lobby list)");
+        uint id1 = U32At(p, 4);
+        p = await ExpectAsync(s2, 10, 205, "c2 gets 205 room add");
+        byte roomNo = p[4];
+        Assert(roomNo == 0 && (p[6] & 1) == 1 && p[7] == 4 && p[8] == 1 && ReadCString(p, 9, 40, cp949) == "멀티 주사위", "205 [no][b0][flags][max][cur][title]");
+
+        await SendFrameAsync(s2, 10, [200, 0, 0, 0, roomNo]);
+        p = await ExpectAsync(s2, 10, 208, "enter without pass -> 208");
+        Assert(U32At(p, 4) == 6, "208 code 6 = ask password");
+        await SendFrameAsync(s2, 10, [200, 0, 0, 0, roomNo, .. Pass16(cp949, "xx")]);
+        p = await ExpectAsync(s2, 10, 208, "wrong pass -> 208");
+        Assert(U32At(p, 4) == 7, "208 code 7 = wrong password");
+        await SendFrameAsync(s2, 10, [200, 0, 0, 0, roomNo, .. Pass16(cp949, "pw")]);
+        await ExpectAsync(s2, 10, 300, "c2 300");
+        await ExpectAsync(s2, 10, 304, "c2 304");
+        p = await ExpectAsync(s2, 10, 303, "c2 303");
+        Assert(p[4] == 1 && p.Length == 5 + 2 * 44, "c2 mySlot=1, 2 slots");
+        p = await ExpectAsync(s, 10, 301, "c1 gets 301");
+        Assert(U32At(p, 4) == id2 && p[4 + 4 + 16 + 19] == 1, "301 [id][name16][col2 19][slot]");
+
+        await SendFrameAsync(s, 10, Req(308));
+        p = await ExpectAsync(s, 10, 313, "start with c2 not ready -> 313");
+        Assert(U32At(p, 4) == 0x11, "313 code 0x11");
+
+        // 카드 선택: 가방에 없는 카드는 거부(307 code12), 있는 카드는 306 sub2
+        await SendFrameAsync(s2, 10, [.. Req(303, 2), 10, 0, 0, (byte)(cardId + 1)]);
+        p = await ExpectAsync(s2, 10, 307, "card not owned -> 307");
+        Assert(U32At(p, 4) == 12 && p[8] == 0, "307 [12][cardSlot]");
+        foreach (var (cs, slot) in new[] { (s, 0), (s2, 1) })
+        {
+            await SendFrameAsync(cs, 10, [.. Req(303, 2), 10, 0, 0, cardId]);
+            foreach (var rs in new[] { s, s2 })
+            {
+                p = await ExpectAsync(rs, 10, 306, "card -> 306 sub2");
+                // 클라가 보낸 10 이 아니라 서버가 계산한 카드 소환 비용
+                Assert(p[4] == slot && U32At(p, 5) == 2 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(9)) == Math.Max(0, (int)cardRec.Summon), "306 [slot][2][u16 server cost]");
+            }
+        }
+
+        // 덱 비용: 클라 값과 무관하게 소유 카드로 계산하고 방 한도를 넘으면 거부
+        var owned = new Dictionary<byte, int> { [5] = 112, [6] = 30 };
+        Assert(Program.D1DeckCost([0, 0, 0, 0], 0, 5, owned) == 112, "deck cost = summon of added card");
+        Assert(Program.D1DeckCost([5, 0, 0, 0], 1, 6, owned) == 142, "deck cost sums existing slots");
+        Assert(Program.D1DeckCost([5, 6, 0, 0], 0, 0, owned) == 30, "removing a card lowers cost");
+        Assert(Program.D1DeckCost([0, 0, 0, 0], 0, 7, owned) is null, "unowned card -> rejected");
+        Assert(!Program.D1CostAllowed(2, 112) && Program.D1CostAllowed(3, 142) && Program.D1CostAllowed(9, 9999), "room limit x50, 9 = unlimited");
+        await SendFrameAsync(s2, 10, Req(303, 0)); // 레디
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 306, "ready -> 306"); Assert(p[4] == 1 && U32At(p, 5) == 0, "306 [1][0]"); }
+
+        // 게임 시작: 방장 레디 보정(306) 후 312 [seed][참가자별 38B]
+        await SendFrameAsync(s, 10, Req(308));
+        uint seed = 0;
+        foreach (var rs in new[] { s, s2 })
+        {
+            p = await ExpectAsync(rs, 10, 306, "host auto-ready 306");
+            Assert(p[4] == 0 && U32At(p, 5) == 0, "306 [hostSlot][0]");
+            p = await ExpectAsync(rs, 10, 312, "game start 312");
+            Assert(p.Length == 8 + 2 * 38 && p[8] == cardId && p[8 + 38] == cardId, "312 [seed] + 2 x 38B {card[4], chr, pad, look32}");
+            if (seed == 0) seed = U32At(p, 4); else Assert(U32At(p, 4) == seed, "same seed for all players");
+        }
+
+        // 배리어: 전원 도착해야 3003
+        await SendFrameAsync(s, 10, Req(3004, 12, 8));
+        await SendFrameAsync(s2, 10, Req(3014)); // keepalive (무시)
+        await SendFrameAsync(s2, 10, Req(3004, 12, 8));
+        foreach (var rs in new[] { s, s2 }) await ExpectAsync(rs, 10, 3003, "barrier released -> 3003");
+
+        // 입력 대기 시간 초과: 서버가 3006(자동 진행)을 보내야 클라가 자동 굴림을 한다
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow);
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow.AddSeconds(Program.D1InputTimeoutSec + 5));
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 3006, "input timeout -> 3006"); Assert(p.Length == 4, "3006 has no data"); }
+
+        // lockstep 중계: 보낸 사람 포함 전원
+        await SendFrameAsync(s2, 10, Req(2000));
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 2000, "relay 2000"); Assert(p.Length == 4, "2000 relayed as-is"); }
+        await SendFrameAsync(s, 10, Req(4011, 0x7D2, 0, 5));
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 4011, "relay 4011"); Assert(U32At(p, 12) == 5, "4011 payload intact"); }
+
+        await SendFrameAsync(s, 10, [0x8B, 0x13, 0, 0, .. cp949.GetBytes("주사위 굴려!\0")]);
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 5003, "game chat 5003"); Assert(U32At(p, 4) == id1 && p[8] == 1 && ReadCString(p, 9, 64, cp949) == "주사위 굴려!", "5003 [sid][color 1][text]"); }
+
+        await SendFrameAsync(s, 10, Req(3001));
+        await SendFrameAsync(s2, 10, Req(3002));
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 3000, "vote -> 3000"); Assert(U32At(p, 4) == 5, "any 'no' -> rejected with 5 (0 would hang the dialog)"); }
+        await SendFrameAsync(s, 10, Req(3001));
+        await SendFrameAsync(s2, 10, Req(3001));
+        foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 3000, "vote -> 3000"); Assert(U32At(p, 4) == 4, "unanimous -> passed (4)"); }
+
+        // 결과 배리어(0xBC1) → 3003 → 3013 [elapsed][numPlayers]
+        // 결과 = 플레이어당 5B {등급 'A', 자기 진행률, 팀 진행률, 전투 수, 승수}
+        byte[] result = [0xC1, 0x0B, 0, 0, (byte)'A', 100, 0, 3, 2, (byte)'A', 40, 0, 3, 1];
+        await SendFrameAsync(s, 10, result);
+        await SendFrameAsync(s2, 10, result);
+        foreach (var rs in new[] { s, s2 })
+        {
+            await ExpectAsync(rs, 10, 3003, "result barrier 3003");
+            p = await ExpectAsync(rs, 10, 3013, "game over 3013");
+            Assert(U32At(p, 4) >= 1 && U32At(p, 8) == 2, "3013 [elapsedSec][2]");
+        }
+
+        // 게임 창 닫힘(0xBC4) → 314 [totalGP][u16]
+        foreach (var (rs, acc) in new[] { (s, "newuser"), (s2, "test") })
+        {
+            await SendFrameAsync(rs, 10, Req(3012));
+            p = await ExpectAsync(rs, 10, 314, "game window closed -> 314");
+            var avNow = repo.GetAvatars(acc)[0];
+            Assert(U32At(p, 4) == avNow.Gp && p.Length == 10 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8)) == avNow.Fp, "314 [totalGP][totalFP] (client overwrites both)");
+        }
+        Assert(world.D1.Town("D1_Ispin_1")[roomNo].Results is { Length: 10 }, "3009 result payload kept (5B x players)");
+
+        // GP 식(클라 결과창과 동일): 맵 197 보너스 20, 2인
+        Assert(Program.D1MinSeconds(2) == 180 && Program.D1MinSeconds(3) == 240 && Program.D1MinSeconds(5) == 420 && Program.D1MinSeconds(1) == 180, "GP time threshold = floor(n x 1.5) min");
+        byte[] res2 = [(byte)'A', 100, 0, 3, 2, (byte)'A', 40, 0, 3, 1];
+        Assert(Program.D1ComputeGp(res2, 0, 2, 200, 197, false, [0, 0], true) == 24, "winner GP = bonus + n^2");
+        Assert(Program.D1ComputeGp(res2, 1, 2, 200, 197, false, [0, 0], true) == 8, "loser GP = ((prog x bonus)/100 + n^2) x 2/3");
+        Assert(Program.D1ComputeGp(res2, 0, 2, 100, 197, false, [0, 0], true) == 0 && Program.D1ComputeGp(res2, 0, 2, 200, 197, false, [0, 0], false) == 0, "no GP under time threshold or after leaving");
+        var room = world.D1.Town("D1_Ispin_1")[roomNo];
+        Assert(!room.Playing && room.Slots.Where(x => x is not null).All(x => !x!.Ready), "room back to waiting, ready cleared");
+
+        cli2.Close();
+        await accept2;
+        p = await ExpectAsync(s, 10, 302, "c1 gets 302 when c2 disconnects");
+        Assert(U32At(p, 4) == id2 && U32At(p, 8) == 1 && U32At(p, 12) == 0, "302 [id][slot][newHostSlot]");
+        Console.WriteLine("[PASS] 20. D1 two players: private room, 208 codes, deck(306/307), start(312), barrier(3003), relay, vote, result(3013), return(314), leave(302)");
+    }
+}
