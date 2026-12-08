@@ -117,6 +117,22 @@ public static partial class Program
     private static List<ClientSession> ChatRoomMembers(WorldState world, string agent, ushort roomId)
         => world.GetRoomMembers(agent).Where(m => m.InChatRoom && m.CurrentChatRoomId == roomId && m.Avatar is not null).ToList();
 
+    /// <summary>
+    /// 마법가방 적용(Ch3 op7) 뒤 방 사람들(본인 포함)에게 바뀐 모습을 보여 준다.
+    /// 클라 방에는 모습만 바꾸는 패킷이 없다: 사첼 적용 성공 뒤 에이전트에 보내는 code4 통지를 ChatTown 은 무시하고(400039F0 `ret 4`),
+    /// op2/op3 은 빈 캐릭터 칸에 새로 만들기만 한다(40038E70). 그래서 op4 퇴장으로 지운 뒤 op3 입장으로 새 모습을 넣는다.
+    /// 채팅창에 "님이 나갔습니다 / 들어왔습니다" 가 한 번씩 찍히고 표정은 기본으로 돌아간다(자리·방향은 그대로).
+    /// </summary>
+    internal static async Task RefreshChatRoomLookAsync(ClientSession session, WorldState world)
+    {
+        if (!session.InChatRoom || session.Avatar is null || !IsChatTownAgent(session.CurrentAgent)) return;
+        var members = ChatRoomMembers(world, session.CurrentAgent, session.CurrentChatRoomId);
+        if (!members.Any(m => m.SessionId == session.SessionId)) return;
+        await SendAllAsync(members, 11, Pw(4).U32(session.SessionId).ToArray());
+        await SendAllAsync(members, 11, BuildChatRoomUserEntry(session, opPrefix: 3, includeOp: true));
+        Console.WriteLine($"    -> ChatRoom look refresh sid={session.SessionId} room={session.CurrentChatRoomId} ({members.Count}명)");
+    }
+
     private static byte AllocChatSeat(WorldState world, ClientSession session, ushort roomId)
     {
         var used = ChatRoomMembers(world, session.CurrentAgent, roomId).Where(m => m.SessionId != session.SessionId).Select(m => m.ChatSeat).ToHashSet();

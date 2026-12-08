@@ -58,6 +58,7 @@ public sealed class WorldState
     public HallWorld Halls { get; } = new();
     public GameRepository? Repo { get; set; }
     public HashSet<string> Operators { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public string News { get; init; } = ServerConfig.DefaultNews;
 
     public int AllocSessionId() => Interlocked.Increment(ref _nextId);
 
@@ -110,7 +111,7 @@ public static partial class Program
         Console.WriteLine($"[4LEAF Catalog] Loaded {catalog.Count} items, {catalog.CardCount} cards from {pakPath}");
 
         int port = config.Port;
-        var world = new WorldState { Catalog = catalog, Repo = repo, Operators = config.Operators };
+        var world = new WorldState { Catalog = catalog, Repo = repo, Operators = config.Operators, News = config.News };
         _ = Task.Run(async () =>
         {
             while (true)
@@ -243,8 +244,7 @@ public static partial class Program
                 }
                 else if (ch == 1 && len >= 10 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 0 && payload[8] == 0x11)
                 {
-                    byte[] resp = [0, 0, 0, 0, 0, 0, 0, 0, 0x36, 0x00];
-                    await SendPacketAsync(session, 1, resp);
+                    await SendPacketAsync(session, 1, BuildHandshakeResponse(world.News));
                 }
                 else if (ch == 1 && len >= 8)
                 {
@@ -612,7 +612,27 @@ public static partial class Program
     }
 
     /// <summary>
-    /// ChatRoom 83B 유저 엔트리: [u32 sid][계정 ID 16B][아바타 128B 구조의 앞 60B][방향][자리][표정].
+    /// Ch1 op0 핸드셰이크 응답: [u32 0][u32 code 0][u16 PackageVersion 54][News 문자열 CP949 \0].
+    /// 클라(40027795)는 버전 뒤 포인터를 그대로 로그인 창 News 설정 함수(4000A830)에 넘긴다.
+    /// 첫 줄(CR LF 앞)은 0x80B 스택 버퍼에 길이 검사 없이 복사되므로 127B 안으로 자른다. 나머지는 툴팁이 된다.
+    /// </summary>
+    internal static byte[] BuildHandshakeResponse(string news)
+    {
+        const int MaxFirstLine = 127;
+        int nl = news.IndexOf("\r\n", StringComparison.Ordinal);
+        string first = nl >= 0 ? news[..nl] : news;
+        string rest = nl >= 0 ? news[nl..] : "";
+        while (Cp949.GetByteCount(first) > MaxFirstLine)
+            first = first[..^1];
+        byte[] text = Cp949.GetBytes(first + rest);
+        byte[] resp = new byte[10 + text.Length + 1];
+        BinaryPrimitives.WriteUInt16LittleEndian(resp.AsSpan(8, 2), 0x36);
+        text.CopyTo(resp, 10);
+        return resp;
+    }
+
+    /// <summary>
+    /// ChatRoom 83B 유저 엔트리:[u32 sid][계정 ID 16B][아바타 128B 구조의 앞 60B][방향][자리][표정].
     /// 클라는 ID 칸을 이름표로 쓰고 로그인 계정 ID 와 비교해 '나'를 판별하며, sid 가 아니라 ID 로 스프라이트를 찾는다.
     /// </summary>
     private static byte[] BuildChatRoomUserEntry(ClientSession m, uint opPrefix = 0, bool includeOp = false)

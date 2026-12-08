@@ -102,8 +102,15 @@ public static partial class SelfTest
             // 2. Handshake 0x11 -> PackageVersion 54
             await SendFrameAsync(s, 1, [0xE0, 0x04, 0x0D, 0x40, 0, 0, 0, 0, 0x11, 0x00]);
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 1 && p.Length == 10 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8, 2)) == 54, "Version == 54");
-            Console.WriteLine("[PASS] 2. Version Handshake (54)");
+            Assert(ch == 1 && p.Length > 10 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8, 2)) == 54, "Version == 54");
+            // 버전 뒤 News 문자열: \0 으로 끝나고 첫 줄은 클라 버퍼(0x80B)에 들어가야 한다
+            Assert(p[^1] == 0, "News \\0");
+            string news = cp949.GetString(p, 10, p.Length - 11);
+            Assert(news == ServerConfig.DefaultNews && news.Contains("\r\n"), "News 기본 문구");
+            Assert(cp949.GetByteCount(news.Split("\r\n")[0]) <= 127, "News 첫 줄 길이");
+            byte[] longNews = Program.BuildHandshakeResponse(new string('가', 100) + "\r\n툴팁");
+            Assert(Array.IndexOf(longNews, (byte)0x0D) - 10 <= 127 && longNews[^1] == 0, "긴 News 첫 줄 자르기");
+            Console.WriteLine("[PASS] 2. Version Handshake (54) + News");
 
             // 3. Register Notice (0x03)
             await SendFrameAsync(s, 1, [0x11, 0x22, 0x33, 0x44, 0x03, 0, 0, 0]);
@@ -293,6 +300,17 @@ public static partial class SelfTest
             await SendFrameAsync(s, 11, [0x03, 0x00, 0x00, 0x00, 0x02, 0x09]);
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 8 && p.Length == 10 && p[8] == 2 && p[9] == 9, "ChatRoom Ch11 Move broadcast (op=8)");
+
+            // 방에서 마법가방 적용(Ch3 op7, 마스크 0 = 모두 해제) -> 성공 응답 뒤 방에 op4 퇴장 + op3 새 모습 입장
+            await SendFrameAsync(s, 3, [0x21, 0x43, 0x65, 0x07, 0x07, 0, 0, 0, 0, 0, 0, 0, 0]);
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 3 && p.Length == 8 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Ch3 op7 satchel apply in ChatRoom -> code 0");
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 4 && p.Length == 8, "ChatRoom look refresh op=4");
+            uint lookSid = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4));
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 4 + 83
+                && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == lookSid && p[4 + 81] == 9, "ChatRoom look refresh op=3 (same sid, seat kept)");
 
             Console.WriteLine("[PASS] 11. ChatTown Ch10->Ch11, RoomList, Lobby Chat & ChatRoom Entry");
 

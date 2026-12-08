@@ -144,6 +144,7 @@ public static partial class Program
             {
                 uint code = ApplyEquipMask(session, payload.AsSpan(8, Math.Min(5, payload.Length - 8)), repo);
                 await SendCh3Async(session, reqPtr, code);
+                if (code == 0) await RefreshChatRoomLookAsync(session, world); // 채팅방이면 새 모습을 방에 다시 보인다
                 break;
             }
             case 0x0A or 0x0B: // 운영자 날씨 조회/설정

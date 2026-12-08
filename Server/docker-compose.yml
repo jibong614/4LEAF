@@ -15,6 +15,9 @@ services:
     volumes:
       - fourleaf-data:/data
     restart: unless-stopped
+    # 로그인 창 News 문구를 바꾸려면(첫 줄 = News 칸, 줄바꿈은 \n, 나머지 = 툴팁):
+    # environment:
+    #   FOURLEAF_NEWS: "공지 첫 줄\\n툴팁에 나올 설명"
 
   selftest:
     image: fourleaf-server:local
