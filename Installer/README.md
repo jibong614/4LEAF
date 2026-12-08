@@ -1,0 +1,34 @@
+# 4LEAF 설치 프로그램 (WPF)
+
+처음 쓰는 사람이 순서대로 버튼만 눌러 4LEAF 클라이언트를 설치하고 접속 패치까지 마칠 수 있게 하는 Windows 설치 프로그램입니다.
+.NET Framework 4.8 로 만들어 Windows 10/11 에서 따로 런타임을 설치하지 않아도 실행됩니다(실행 파일 약 64KB).
+
+## 진행 순서
+
+| 단계 | 하는 일 |
+|---|---|
+| 1. 게임 클라이언트 설치 | archive.org 에 보존된 공식 설치본 [`4leaf.zip`](https://archive.org/details/4leaf)(v0.96d, 64,537,476 바이트)을 `%TEMP%\4LEAF-Installer` 에 내려받아 SHA1 을 확인하고, 압축을 풀어 `Setup.exe` 를 실행합니다. `C:\Program Files (x86)\4LEAF\4Leaf.exe` 가 생기면 자동으로 다음 단계로 넘어갑니다. 다른 곳에 설치했다면 **설치 폴더 직접 고르기** 로 `4Leaf.exe` 를 고릅니다. |
+| 2. 패치하기 | `WinCore.dll` 판을 먼저 확인합니다(모르는 판이면 아무 파일도 바꾸지 않음). 기존 `servers.ini` 는 `servers_old.ini` 로 보관하고 접속 서버 주소를 쓴 `servers.ini` 를 넣습니다. 원래 `WinCore.dll` 은 `WinCore_old.dll` 로 이름을 바꾸고, 원본에 접속 패치를 적용한 `WinCore.dll` 을 넣습니다. |
+| 3. 확인 | `4Leaf.exe`, `servers.ini` 내용, `WinCore.dll`(패치본 SHA256), `WinCore_old.dll`(원본 SHA256), 바탕화면 바로가기 **4Leaf Browser 시작** 을 확인합니다. 바로가기가 없으면 새로 만듭니다. 모두 맞으면 "설치 및 패치가 완료되었습니다." 를 띄웁니다. |
+
+- 패치는 [Server/tools/client-patch/Patch-WinCore.ps1](../Server/tools/client-patch/Patch-WinCore.ps1) 과 같은 표를 씁니다. 수정된 `WinCore.dll` 파일은 들어 있지 않고, 사용자 PC 의 원본(2003-01-21 판, 73,778 바이트)에 바로 적용합니다.
+- 접속 서버 주소의 기본값은 [`InstallerCore.cs`](InstallerCore.cs) 의 `InstallerConfig.DefaultServerHost` 이고, 화면에서 바꿀 수 있습니다(IPv4). 클라이언트는 이 주소의 TCP 33000 으로 접속합니다.
+- `C:\Program Files (x86)` 에 써야 하므로 Release 빌드는 실행할 때 관리자 권한을 요청합니다.
+
+## 빌드
+
+```powershell
+cd Installer
+dotnet build -c Release
+# 결과: Installer\bin\Release\net48\4LEAF-Installer.exe
+```
+
+.NET SDK(8 이상)만 있으면 되고, .NET Framework 참조 어셈블리는 NuGet 패키지로 받습니다.
+
+## 시험용 옵션 (Debug 빌드는 관리자 권한 없이 실행)
+
+| 옵션 | 뜻 |
+|---|---|
+| `--gamedir <폴더>` | 설치 폴더를 바꿔서 실행 |
+| `--no-shortcut` | 확인 단계에서 바탕화면 바로가기를 새로 만들지 않음 |
+| `--selftest-patch <폴더> [주소]` | 창 없이 2·3단계만 실행하고 결과를 `<폴더>\installer-selftest.txt` 에 씀 (종료 코드 0 = 성공) |

@@ -139,6 +139,7 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 │  ├─ CLIENT_ANALYSIS.md     클라이언트 분석 요약과 실클라 확인 기록
 │  └─ HANDOFF.md             작업 기록과 다음 할 일
 ├─ docs/                     소개 페이지(GitHub Pages), 설치기(install.ps1, 4LEAF-Setup.bat), 스크린샷
+├─ Installer/                WPF 설치 프로그램 (클라이언트 내려받기·설치 → 접속 패치 → 확인)
 ├─ servers.ini               접속 주소 (127.0.0.1)
 └─ Start_4LEAF.bat           서버 확인 후 클라이언트 실행
 ```
