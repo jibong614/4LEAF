@@ -1,0 +1,7 @@
+bin/
+obj/
+4leaf.db
+4leaf.db-shm
+4leaf.db-wal
+*.user
+*.suo
