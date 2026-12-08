@@ -8,6 +8,19 @@ public sealed record AccountRecord(
     string HintAnswer,
     int MaxSlots);
 
+public sealed record AccountProfile(
+    string Id,
+    string RealName,
+    byte[]? SsnBlob,
+    string HintQuestion,
+    string HintAnswer,
+    byte[]? RegInfo,
+    byte[]? ProfileBlob,
+    uint LoginCount,
+    uint TotalSeconds,
+    uint CreatedUnix,
+    uint LastLoginUnix);
+
 public sealed record AvatarRecord(
     long Id,
     string AccountId,
@@ -123,6 +136,18 @@ CREATE TABLE IF NOT EXISTS memos (
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ");
+        EnsureColumn("accounts", "reg_info", "BLOB");
+        EnsureColumn("accounts", "profile_blob", "BLOB");
+        EnsureColumn("accounts", "login_count", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn("accounts", "total_seconds", "INTEGER NOT NULL DEFAULT 0");
+    }
+
+    /// <summary>기존 DB 에 없는 열을 추가한다(ALTER TABLE 은 IF NOT EXISTS 가 없다).</summary>
+    private void EnsureColumn(string table, string column, string decl)
+    {
+        var cols = _db.Query($"PRAGMA table_info({table});");
+        if (cols.Any(c => string.Equals(c["name"] as string, column, StringComparison.OrdinalIgnoreCase))) return;
+        _db.Exec($"ALTER TABLE {table} ADD COLUMN {column} {decl};");
     }
 
     public int CountAccounts()
@@ -163,15 +188,56 @@ CREATE TABLE IF NOT EXISTS memos (
 
     public void TouchLogin(string id)
     {
-        _db.Execute("UPDATE accounts SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?;", id);
+        _db.Execute("UPDATE accounts SET last_login_at = CURRENT_TIMESTAMP, login_count = login_count + 1 WHERE id = ?;", id);
     }
 
-    public void CreateAccount(string id, string password, string realName, byte[]? ssnBlob, string hintQ, string hintA)
+    public void CreateAccount(string id, string password, string realName, byte[]? ssnBlob, string hintQ, string hintA, byte[]? regInfo = null)
     {
         _db.Execute(
-            @"INSERT INTO accounts (id, password, real_name, ssn_blob, hint_question, hint_answer, max_slots)
-              VALUES (?, ?, ?, ?, ?, ?, 3);",
-            id, password, realName, ssnBlob, hintQ, hintA);
+            @"INSERT INTO accounts (id, password, real_name, ssn_blob, hint_question, hint_answer, max_slots, reg_info)
+              VALUES (?, ?, ?, ?, ?, ?, 3, ?);",
+            id, password, realName, ssnBlob, hintQ, hintA, regInfo);
+    }
+
+    /// <summary>사무실(회원 검색·내 정보 수정)용 계정 상세.</summary>
+    public AccountProfile? GetAccountProfile(string id)
+    {
+        var rows = _db.Query(
+            @"SELECT id, real_name, ssn_blob, hint_question, hint_answer, reg_info, profile_blob, login_count, total_seconds,
+                     CAST(strftime('%s', created_at) AS INTEGER) AS created_unix,
+                     CAST(strftime('%s', last_login_at) AS INTEGER) AS last_login_unix
+              FROM accounts WHERE id = ? LIMIT 1;",
+            id);
+        if (rows.Count == 0) return null;
+        var r = rows[0];
+        static long L(object? v) => v is null || v is DBNull ? 0 : Convert.ToInt64(v);
+        return new AccountProfile(
+            Id: (string)(r["id"] ?? ""),
+            RealName: (string)(r["real_name"] ?? ""),
+            SsnBlob: r["ssn_blob"] as byte[],
+            HintQuestion: (string)(r["hint_question"] ?? ""),
+            HintAnswer: (string)(r["hint_answer"] ?? ""),
+            RegInfo: r["reg_info"] as byte[],
+            ProfileBlob: r["profile_blob"] as byte[],
+            LoginCount: (uint)L(r["login_count"]),
+            TotalSeconds: (uint)L(r["total_seconds"]),
+            CreatedUnix: (uint)L(r["created_unix"]),
+            LastLoginUnix: (uint)L(r["last_login_unix"]));
+    }
+
+    public void UpdateProfile(string id, byte[] profileBlob, string hintQ, string hintA)
+    {
+        _db.Execute("UPDATE accounts SET profile_blob = ?, hint_question = ?, hint_answer = ? WHERE id = ?;", profileBlob, hintQ, hintA, id);
+    }
+
+    public void UpdatePassword(string id, string password)
+    {
+        _db.Execute("UPDATE accounts SET password = ? WHERE id = ?;", password, id);
+    }
+
+    public void AddPlaySeconds(string id, uint seconds)
+    {
+        _db.Execute("UPDATE accounts SET total_seconds = total_seconds + ? WHERE id = ?;", (long)seconds, id);
     }
 
     public List<AvatarRecord> GetAvatars(string accountId)
@@ -186,8 +252,8 @@ CREATE TABLE IF NOT EXISTS memos (
         var list = new List<AvatarRecord>(rows.Count);
         foreach (var r in rows)
         {
-            var equip = r["equip_blob"] as byte[] ?? new byte[16];
-            if (equip.Length < 16) Array.Resize(ref equip, 16);
+            var equip = r["equip_blob"] as byte[] ?? new byte[32];
+            if (equip.Length < 32) Array.Resize(ref equip, 32); // 아바타 +0x1C u16 x 16
             var extra = r["extra_blob"] as byte[] ?? new byte[160];
             if (extra.Length < 160) Array.Resize(ref extra, 160);
 
@@ -215,7 +281,7 @@ CREATE TABLE IF NOT EXISTS memos (
         int nextSlot = 0;
         while (usedSlots.Contains(nextSlot)) nextSlot++;
 
-        var equip = new byte[16];
+        var equip = new byte[32];
         var extra = new byte[160];
 
         long newId = _db.Execute(
@@ -283,6 +349,20 @@ CREATE TABLE IF NOT EXISTS memos (
         _db.Execute("UPDATE avatars SET extra_blob = ? WHERE id = ?;", extraBlob, avatarId);
     }
 
+    /// <summary>가방 슬롯/키 정규화(구버전 행: item_id 에 class 없음, pos 중복).</summary>
+    public void UpdateItemSlot(long itemRowId, uint key, int pos, int cls)
+    {
+        _db.Execute("UPDATE avatar_items SET item_id = ?, pos = ?, sub_type = ? WHERE id = ?;", (long)key, pos, cls, itemRowId);
+    }
+
+    public bool RemoveAvatarItemById(long itemRowId)
+    {
+        var rows = _db.Query("SELECT id FROM avatar_items WHERE id = ? LIMIT 1;", itemRowId);
+        if (rows.Count == 0) return false;
+        _db.Execute("DELETE FROM avatar_items WHERE id = ?;", itemRowId);
+        return true;
+    }
+
     public void SetItemEquippedById(long itemRowId, bool equipped)
     {
         _db.Execute("UPDATE avatar_items SET is_equipped = ? WHERE id = ?;", equipped ? 1 : 0, itemRowId);
@@ -329,6 +409,12 @@ CREATE TABLE IF NOT EXISTS memos (
             else
                 _db.Execute("UPDATE avatar_cards SET quantity = ? WHERE id = ?;", newQty, id);
         }
+    }
+
+    public void SetAvatarCardQuantity(long cardRowId, int quantity)
+    {
+        if (quantity <= 0) _db.Execute("DELETE FROM avatar_cards WHERE id = ?;", cardRowId);
+        else _db.Execute("UPDATE avatar_cards SET quantity = ? WHERE id = ?;", quantity, cardRowId);
     }
 
     public (bool Ok, uint NewGp, ushort NewFp) AdjustPoints(long avatarId, int deltaGp, int deltaFp, string reason)

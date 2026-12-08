@@ -5,3 +5,5 @@ obj/
 4leaf.db-wal
 *.user
 *.suo
+
+tools/re/.cache/

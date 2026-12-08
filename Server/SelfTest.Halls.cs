@@ -1,0 +1,199 @@
+using System.Buffers.Binary;
+using System.Net.Sockets;
+using System.Text;
+
+namespace FourLeafServer;
+
+/// <summary>강연홀(SpeechHall)·세미나홀(SeminarHall) 흐름 시험. 단일 클라이언트 기준.</summary>
+public static partial class SelfTest
+{
+    private static uint Op(byte[] p) => p.Length >= 4 ? BinaryPrimitives.ReadUInt32LittleEndian(p) : uint.MaxValue;
+
+    private static byte[] Ch11(uint op, params byte[] body)
+    {
+        var b = new byte[4 + body.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(b, op);
+        body.CopyTo(b, 4);
+        return b;
+    }
+
+    private static async Task<byte[]> ExpectAsync(NetworkStream s, ushort ch, uint op, string msg)
+    {
+        var (c, p) = await RecvFrameAsync(s);
+        Assert(c == ch && Op(p) == op, $"{msg} (got ch={c} op={Op(p)} len={p.Length})");
+        return p;
+    }
+
+    private static async Task ExpectCh0Async(NetworkStream s, byte cmd, byte chan, string msg)
+    {
+        var (c, p) = await RecvFrameAsync(s);
+        Assert(c == 0 && p.Length >= 4 && p[0] == cmd && p[2] == chan, $"{msg} (got ch={c} [{Convert.ToHexString(p)}])");
+    }
+
+    private static async Task OpenCh11Async(NetworkStream s, string msg)
+    {
+        await SendFrameAsync(s, 0, [0x01, 0x00, 0x0B, 0x00]);
+        await ExpectCh0Async(s, 2, 11, $"OpenAck(11) {msg}");
+    }
+
+    private static uint CurrentGp(GameRepository repo, WorldState world, uint sessionId)
+    {
+        var sess = world.Sessions[(int)sessionId];
+        return repo.GetAvatars(sess.AccountId!).First(a => a.Id == sess.Avatar!.Id).Gp;
+    }
+
+    private static async Task RunHallTestsAsync(NetworkStream s, Encoding cp949, GameRepository repo, WorldState world)
+    {
+        // ── 강연홀 로비 ──
+        await OpenCh11Async(s, "SpeechHall lobby");
+        var p = await ExpectAsync(s, 11, 0, "SpeechMap op0 room records");
+        Assert(p[4] == 0 && p[5] == 1 && p[6] == SpeechRoomState.MaxUsers && p[7] == 0, "SpeechMap op0 first room record [idx0][open][30][0]");
+        p = await ExpectAsync(s, 11, 2, "SpeechMap op2 lobby users");
+        Assert(p.Length == 5 + 42, "SpeechMap op2 contains self only");
+        uint myId = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5));
+
+        await SendFrameAsync(s, 11, [.. Ch11(1), .. cp949.GetBytes("안녕\0")]);
+        p = await ExpectAsync(s, 11, 5, "SpeechMap chat op1 -> op5");
+        Assert(BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == myId && ReadCString(p, 8, 64, cp949) == "안녕", "SpeechMap chat echo");
+
+        await SendFrameAsync(s, 11, Ch11(0, 9)); // 없는 방
+        p = await ExpectAsync(s, 11, 7, "SpeechMap enter invalid room -> op7");
+        Assert(BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == 0, "op7 code 0 (no room)");
+
+        // ── 강연실 입장 ──
+        await SendFrameAsync(s, 11, Ch11(0, 0));
+        await ExpectCh0Async(s, 3, 11, "Speech enter -> Close(11)");
+        await ExpectAsync(s, 10, 0, "Speech enter -> Ch10 op0");
+        await OpenCh11Async(s, "SpeechRoom");
+        p = await ExpectAsync(s, 11, 0, "SpeechRoom op0 info");
+        Assert(p[4] == 0 && p[7] == 1, "SpeechRoom op0 [idx0]..[cur=1]");
+        p = await ExpectAsync(s, 11, 1, "SpeechRoom op1 users");
+        Assert(p.Length == 5 + 42, "SpeechRoom op1 has 1 user");
+        p = await ExpectAsync(s, 11, 10, "SpeechRoom op10 state");
+        Assert(p[4] == 0, "SpeechRoom idle state");
+        p = await ExpectAsync(s, 11, 11, "SpeechRoom op11 reservations");
+        Assert(BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)) == 0, "no reservations");
+        await ExpectAsync(s, 11, 14, "SpeechRoom op14 top3");
+        await ExpectAsync(s, 11, 13, "SpeechRoom op13 vote sum");
+        Assert(world.GetRoomMembers("SpeechHall").Any(m => m.SessionId == myId && m.InChatRoom), "session marked in speech room");
+
+        // 채팅 (Room op0 은 채팅이지 나가기가 아님)
+        await SendFrameAsync(s, 11, [.. Ch11(0, 1), .. cp949.GetBytes("강연 시작합니다\0")]);
+        p = await ExpectAsync(s, 11, 4, "SpeechRoom chat op0 -> op4");
+        Assert(p[8] == 1 && ReadCString(p, 9, 64, cp949) == "강연 시작합니다", "SpeechRoom chat text");
+
+        // 발표 예약 -> 즉시 준비 상태
+        var topic = cp949.GetBytes("테스트 주제");
+        await SendFrameAsync(s, 11, [.. Ch11(3, (byte)topic.Length), .. topic]);
+        p = await ExpectAsync(s, 11, 8, "SpeechRoom reserve -> op8");
+        Assert(p[4] == 3 && BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(5)) == 1, "reserve ok, no=1");
+        p = await ExpectAsync(s, 11, 11, "reservation list after reserve");
+        Assert(BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)) == 1, "1 reservation");
+        p = await ExpectAsync(s, 11, 10, "advance -> op10 prepare");
+        Assert(p[4] == 1 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(9)) == 1, "state=1 (prepare), no=1");
+        p = await ExpectAsync(s, 11, 11, "reservation list after advance");
+        Assert(BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)) == 0, "queue empty after advance");
+
+        // 발표 시작 / 종료
+        await SendFrameAsync(s, 11, Ch11(5, 0));
+        p = await ExpectAsync(s, 11, 10, "speech start -> op10");
+        Assert(p[4] == 2, "state=2 (speaking)");
+        p = await ExpectAsync(s, 11, 13, "speech start -> op13 reset");
+        Assert(BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(4)) == 0, "vote sum 0");
+        await SendFrameAsync(s, 11, Ch11(6, 10)); // 본인 평점은 무시
+        await SendFrameAsync(s, 11, Ch11(5, 1));
+        p = await ExpectAsync(s, 11, 10, "speech end -> op10 result");
+        Assert(p[4] == 3 && p[13] == 1 && p.Length == 14, "state=3, failed (no voters), no GP field");
+
+        // 나가기 버튼(op8) -> 서버 주도로 로비 복귀 (실클라 확인)
+        await SendFrameAsync(s, 11, Ch11(8));
+        await ExpectCh0Async(s, 3, 11, "Speech leave -> Close(11)");
+        await ExpectAsync(s, 10, 0, "Speech leave -> Ch10 op0");
+        await OpenCh11Async(s, "SpeechHall lobby again");
+        p = await ExpectAsync(s, 11, 0, "SpeechMap op0 after leave");
+        Assert(p[4] == 0 && p[7] == 0, "speech room 0 empty after leave");
+        await ExpectAsync(s, 11, 2, "SpeechMap op2 after leave");
+        Assert(world.GetRoomMembers("SpeechHall").Any(m => m.SessionId == myId && !m.InChatRoom), "back in speech lobby");
+        Console.WriteLine("[PASS] 19a. SpeechHall lobby/room/reserve/start/end/leave");
+
+        // ── 세미나홀 ──
+        var semReq = cp949.GetBytes("/WorldMap/MainStreet/EventHall/SeminarHall\0");
+        var semFrame = new byte[8 + semReq.Length];
+        semReq.CopyTo(semFrame, 8);
+        await SendFrameAsync(s, 2, semFrame);
+        var (ch, ap) = await RecvFrameAsync(s);
+        Assert(ch == 2 && ReadCString(ap, 8, 32, cp949) == "SeminarHall", "Ch2 SeminarHall");
+        // 표시 제목은 32바이트 안(클라 +0xC0 → +0xE0 경로 덮어쓰기 방지), 현재 경로(+0x49)는 전체
+        Assert(Array.IndexOf(ap, (byte)0, 8 + 32, 32) >= 0 && ReadCString(ap, 8 + 32, 41, cp949) == "SeminarHall", "Ch2 title fits 32B");
+        Assert(ReadCString(ap, 8 + 73, 55, cp949) == "/WorldMap/MainStreet/EventHall/SeminarHall", "Ch2 full path");
+        Assert(!world.GetRoomMembers("SpeechHall").Any(m => m.SessionId == myId), "left SpeechHall");
+        await SendFrameAsync(s, 0, [0x01, 0x00, 0x0A, 0x00]);
+        await ExpectCh0Async(s, 2, 10, "OpenAck(10) SeminarHall");
+        p = await ExpectAsync(s, 10, 1, "SeminarHall Ch10 op1");
+        Assert(p.Length == 4, "SeminarHall Ch10 op1 bare");
+
+        await OpenCh11Async(s, "SeminarHall lobby");
+        p = await ExpectAsync(s, 11, 0, "SeminarMap op0 record");
+        Assert(p[4] == 3 && p[6] == 2 && p[7] == 0 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(10)) == 0, "seminar ON AIR (status 2, sub 0), 0 users");
+        p = await ExpectAsync(s, 11, 2, "SeminarMap op2 users");
+        Assert(p.Length == 5 + 42, "SeminarMap op2 self only");
+
+        await SendFrameAsync(s, 11, [.. Ch11(1), .. cp949.GetBytes("대기중\0")]);
+        await ExpectAsync(s, 11, 6, "SeminarMap chat op1 -> op6");
+
+        uint gpBefore = CurrentGp(repo, world, myId);
+        await SendFrameAsync(s, 11, Ch11(0, 0));
+        await ExpectCh0Async(s, 3, 11, "Seminar enter -> Close(11)");
+        await ExpectAsync(s, 10, 1, "Seminar enter -> Ch10 op1");
+        await OpenCh11Async(s, "SeminarRoom");
+        p = await ExpectAsync(s, 11, 0, "SeminarRoom op0 info");
+        Assert(BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5)) == myId, "first entrant is host");
+        p = await ExpectAsync(s, 11, 1, "SeminarRoom op1 list");
+        Assert(p.Length == 5 + 83 && p[5 + 82] == 0 && p[5 + 81] == 1, "83B entry, seat 1 (host)");
+        p = await ExpectAsync(s, 11, 7, "SeminarRoom op7 host");
+        Assert(p[4] == 5 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5)) == myId, "op7 [5][host]");
+
+        var title = cp949.GetBytes("새 세미나\0");
+        await SendFrameAsync(s, 11, [.. Ch11(3, 3), .. title]);
+        p = await ExpectAsync(s, 11, 7, "host title change -> op7");
+        Assert(p[4] == 3 && ReadCString(p, 5, 60, cp949) == "새 세미나", "title broadcast");
+
+        await SendFrameAsync(s, 11, Ch11(7, 2, 1)); // 전체 발언 금지 (방장은 예외)
+        p = await ExpectAsync(s, 11, 10, "all mute -> op10");
+        Assert(p[4] == 2 && p[5] == 1, "all mute on");
+        await SendFrameAsync(s, 11, [.. Ch11(0, 1), .. cp949.GetBytes("방장 발언\0")]);
+        await ExpectAsync(s, 11, 4, "host can chat while muted");
+
+        await SendFrameAsync(s, 11, Ch11(7, 3)); // 이벤트 보너스
+        p = await ExpectAsync(s, 11, 10, "event bonus -> op10");
+        Assert(p[4] == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5)) == 100, "bonus 100");
+        Assert(CurrentGp(repo, world, myId) == gpBefore + 100, $"GP +100 saved ({gpBefore} -> {CurrentGp(repo, world, myId)})");
+
+        await SendFrameAsync(s, 11, Ch11(7, 6)); // 끝: 대기실로
+        await ExpectCh0Async(s, 3, 11, "Seminar end -> Close(11)");
+        await ExpectAsync(s, 10, 1, "Seminar end -> Ch10 op1");
+        await OpenCh11Async(s, "SeminarHall lobby again");
+        p = await ExpectAsync(s, 11, 0, "SeminarMap op0 after end");
+        Assert(ReadCString(p, 13, 60, cp949) != "새 세미나", "seminar reset when empty");
+        await ExpectAsync(s, 11, 2, "SeminarMap op2 after end");
+        Assert(world.Halls.Seminar.Seats.Count == 0 && world.Halls.Seminar.HostId == 0, "seminar state reset");
+
+        // 다시 들어갔다가 나가기 버튼(op6)으로 대기실 복귀
+        await SendFrameAsync(s, 11, Ch11(0, 0));
+        await ExpectCh0Async(s, 3, 11, "Seminar re-enter -> Close(11)");
+        await ExpectAsync(s, 10, 1, "Seminar re-enter -> Ch10 op1");
+        await OpenCh11Async(s, "SeminarRoom again");
+        await ExpectAsync(s, 11, 0, "SeminarRoom op0 again");
+        await ExpectAsync(s, 11, 1, "SeminarRoom op1 again");
+        await ExpectAsync(s, 11, 7, "SeminarRoom op7 again");
+        await SendFrameAsync(s, 11, Ch11(6));
+        await ExpectCh0Async(s, 3, 11, "Seminar leave -> Close(11)");
+        await ExpectAsync(s, 10, 1, "Seminar leave -> Ch10 op1");
+        await OpenCh11Async(s, "SeminarHall lobby after leave");
+        p = await ExpectAsync(s, 11, 0, "SeminarMap op0 after leave");
+        Assert(BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(10)) == 0, "seminar empty after leave");
+        await ExpectAsync(s, 11, 2, "SeminarMap op2 after leave");
+        Assert(world.Halls.Seminar.Seats.Count == 0, "seat released after leave");
+        Console.WriteLine("[PASS] 19b. SeminarHall lobby/room/host settings/bonus/end/leave");
+    }
+}

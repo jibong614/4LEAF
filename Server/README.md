@@ -1,23 +1,49 @@
 # 4LEAF Local Server Emulator
 
-`C:\4LEAF\4Leaf.exe` 클라이언트를 로컬(`127.0.0.1:33000`, `servers.ini`)에서 실행하기 위한 .NET 10 + SQLite 에뮬레이터 서버입니다.
+저장소 루트의 `4Leaf.exe` 클라이언트를 로컬(`127.0.0.1:33000`, `servers.ini`)에서 실행하기 위한 .NET 10 + SQLite 에뮬레이터 서버입니다.
 
 ## 실행 방법
-- 원클릭 실행: [Start_4LEAF.bat](file:///C:/4LEAF/Start_4LEAF.bat)
-- 서버 단독 실행: `C:\4LEAF\Server\bin\Release\net10.0\FourLeafServer.exe`
-- 셀프 테스트 실행: `C:\4LEAF\Server\bin\Release\net10.0\FourLeafServer.exe --test` (22개 통합 테스트)
-- 인수인계 및 작업 내역: [HANDOFF.md](file:///C:/4LEAF/Server/HANDOFF.md)
+- 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
+- 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (30개 통합 테스트, Docker 실행은 아래 참고)
+- 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
-- [Program.cs](file:///C:/4LEAF/Server/Program.cs): TCP 리스너, DNet 채널(`0, 1, 2, 3, 10, 11`), 월드맵·채팅타운·상점·주사위의 잔영·쪽지 핸들러
-- [GameRepository.cs](file:///C:/4LEAF/Server/GameRepository.cs): `winsqlite3.dll` 기반 SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`)
-- [ItemCatalog.cs](file:///C:/4LEAF/Server/ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 135종(`CSItemInfo.Dat`) 로드
-- [SelfTest.cs](file:///C:/4LEAF/Server/SelfTest.cs): 22단계 자동화 TCP/SQLite 프로토콜 및 2인 동시 접속 브로드캐스트 검증 스위트
+- [Program.cs](Program.cs): TCP 리스너, DNet 채널(`0, 1, 2, 3, 10, 11`) 디스패치, 로그인/아바타(Ch1), 화면 이동(Ch2), 채팅타운
+- [MainFrame.cs](MainFrame.cs): Ch3(친구찾기·쪽지·마법가방·날씨)와 Ch1 서버 푸시
+- [Regions.cs](Regions.cs): 월드맵·켈티카의 거리·이벤트홀·사무실·채팅/주사위 지역(화면별 op 표)
+- [ChatTown.cs](ChatTown.cs): 채팅마을 지도·채팅방(방 만들기, 방 설정, 귓속말, 강퇴, 금지)
+- [Halls.cs](Halls.cs): 강연홀·세미나홀
+- [Office.cs](Office.cs): 사무실 회원 검색·내 정보 수정·비밀번호 변경
+- [Shops.cs](Shops.cs), [Inventory.cs](Inventory.cs): 상점 5종, 가방 35칸·장착 마스크·가격 규칙
+- [Dice.cs](Dice.cs): 주사위의 잔영 로비·대기실·인게임 lockstep 중계
+- [GameRepository.cs](GameRepository.cs): `winsqlite3.dll` 기반 SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`)
+- [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 30개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
-- **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인, 아바타 생성·선택·`equip_blob` 동기화
-- **월드맵 & 지역 선택**: `WorldMap` (실시간 지역별 인원 집계), `ChatRegion`, `ChatRegion2`, `KnightsRegion`, `D1Region`
-- **채팅타운 & 이벤트홀**: `CT_*`, `KT_*`, `SpeechHall`, `SeminarHall` (Ch10->Ch11, 방 목록, 이동, 한글 채팅 브로드캐스트)
-- **광장 & 상점**: `MainStreet`, `EventHall`, `Office`, `DressShop`, `DressShop2`, `HairShop`, `AccessoryShop`, `CardShop` (카탈로그 조회, 구매/판매, 랜덤 팩, 장착 반영)
-- **주사위의 잔영**: `D1Lobby` (`D1_*` 접속자/방 목록/방 생성/방 정보/채팅), `D1WaitRoom` (방 정보 스냅샷/슬롯/채팅/팀·덱 변경/방 설정/게임 시작 `0xBC4->0xBC5`/인게임 채팅 `0x138B`/인게임 동기화 중계 `0xFA0..0x138A`/퇴장)
-- **쪽지함 (Channel 3)**: `op=6` 쪽지 전송 및 SQLite `memos` 저장
+- **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
+- **월드맵 & 지역**: `WorldMap`(36B 인원 레코드·공지), `MainStreet`, `EventHall`, `Office`, `ChatRegion`, `ChatRegion2`, `KnightsRegion`, `D1Region` — 화면별 목록·입장·퇴장·채팅 op
+- **채팅타운**: `CT_*`, `KT_*` (Ch10->Ch11, 방 목록, 방 개설(집모양·방 종류·비밀번호)·입장, 자리 이동, 채팅·이모티콘, 귓속말, 방 설정, 강퇴·금지·방장 위임)
+- **사무실 / 접속 관리**: 회원 검색, 내 정보 수정, 비밀번호 변경, 중복 로그인 시 강제 로그인, 운영자 계정(`FOURLEAF_OPERATORS`)
+- **강연홀 / 세미나홀**: 로비·방 전환, 강연 예약·시작·종료, 세미나 방장 권한(제목, 전체 채팅 금지, 보너스 GP)
+- **상점 5종**: `DressShop`, `DressShop2`, `AccessoryShop`, `HairShop`, `CardShop` — 진열, 가격·중고가, 구매·판매, 장착 중 판매 거부
+- **가방(마법가방)**: 35칸, 아이템 키 `(class<<16)|id`, 5B 장착 마스크(Ch1 op7 / Ch3 op7)
+- **주사위의 잔영**: 로비(방 생성·비밀번호·입장 오류), 대기실(팀·카드·레디·강퇴·밴·옵션), 시작 seed, 인게임 lockstep 중계·배리어·투표, 종료 보상
+- **툴바(Ch3)**: 친구찾기 op5, 쪽지 op6(접속 중이면 Ch1 푸시 5로 전달), 날씨 조회는 권한 없음 응답
+
+## Docker로 실행/테스트 (권장)
+저장소 루트(`E:\4LEAF`)의 `DBInfo.pak`을 이미지에 넣으므로, 빌드 컨텍스트는 저장소 루트입니다. `Server` 폴더에서:
+- 서버 실행: `docker compose up -d --build server` → Windows의 `127.0.0.1:33000`으로 열립니다(`servers.ini` 그대로 사용). 그 뒤 `4Leaf.exe` 실행.
+- 패킷 로그: `docker compose logs -f server`
+- 통합 셀프 테스트: `docker compose run --rm selftest`
+- 중지: `docker compose down` (DB는 `fourleaf-data` 볼륨에 남습니다. 지우려면 `docker compose down -v`)
+- Docker 엔진이 WSL 안에 있는 환경이면 `docker --context desktop-linux compose ...`처럼 context를 지정합니다.
+
+환경 변수(로컬 실행 시에도 사용 가능): `FOURLEAF_BIND`(기본 127.0.0.1), `FOURLEAF_PORT`(기본 33000), `FOURLEAF_DB`(SQLite 파일), `FOURLEAF_CLIENT_DIR`(DBInfo.pak 폴더).
+
+## 클라이언트 분석 자료
+- [CLIENT_ANALYSIS.md](CLIENT_ANALYSIS.md): `4Leaf.exe`/`4Leaf.dll`/`Dice.dll` 정적 분석으로 유추한 기능·패킷 프로토콜 정리
+- `tools/re/run.sh`: 정적 분석 도구(Docker, pefile+capstone). 예: `tools/re/run.sh 4Leaf.dll func 40031880`
+- `tools/offscreen/`: 실제 `4Leaf.exe` 를 화면 밖에 두고 창 메시지로 조작·캡처하는 PowerShell 도구([사용법](tools/offscreen/README.md))
+- [docs/protocol/](docs/protocol/): 영역별 상세 명세(MainFrame, 지역·사무실, 채팅마을, 상점, 강연·세미나홀, 주사위)

@@ -13,7 +13,7 @@ public sealed class ClientSession
     public string? AccountId { get; set; }
     public AvatarRecord? Avatar { get; set; }
     public string CurrentAgent { get; set; } = "";
-    public byte CurrentDiceRoomId { get; set; } = 0;
+    public D1Room? D1Room { get; set; }
     public bool InChatRoom { get; set; } = false;
     public ushort CurrentChatRoomId { get; set; } = 0;
     public ushort PendingChatRoomSlot { get; set; } = 0;
@@ -21,50 +21,59 @@ public sealed class ClientSession
     public ushort PosY { get; set; } = 240;
     public DateTimeOffset ConnectedAt { get; set; } = DateTimeOffset.UtcNow;
     public bool SessionGpAwarded { get; set; }
+    public bool CloseRequested { get; set; }
+    public string? OfficeSearchId { get; set; }   // 사무실 회원 검색 직후의 대상 ID (같은 ID 의 Ch3 op5 를 접속 위치 조회로 본다)
+    public bool IsOperator { get; set; }          // 로그인 플래그 bit1 (FOURLEAF_OPERATORS 에 있는 계정)
+    public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
+    public byte ChatDir { get; set; }             // 채팅방 방향(1 = 좌우 반전)
     public readonly SemaphoreSlim SendLock = new(1, 1);
 }
 
-public sealed record TownRoom(ushort RoomId, string TownAgent, string Title, byte CurUsers, byte MaxUsers, byte Flags);
-public sealed class DiceRoom
+/// <summary>채팅마을의 방 한 칸. Flags: bit0 방장 없는 시스템 방, bit1 비밀번호 있음, bit2 문 닫힘.</summary>
+public sealed class TownRoom(ushort roomId, string townAgent, string title, byte maxUsers, byte flags = 0, string hostId = "")
 {
-    public required byte RoomId { get; init; }
-    public required string TownAgent { get; init; }
-    public required string Title { get; set; }
-    public int HostSessionId { get; set; }
-    public byte State { get; set; } // 0=waiting, 1=playing
-    public byte[] Options { get; set; } = new byte[8];
+    public ushort RoomId { get; } = roomId;
+    public string TownAgent { get; } = townAgent;
+    public string Title { get; set; } = title;
+    public byte MaxUsers { get; set; } = maxUsers;
+    public byte Flags { get; set; } = flags;
+    public string HostId { get; set; } = hostId;
+    /// <summary>집모양 0~6 (지도의 집 그림).</summary>
+    public byte Shape { get; set; }
+    /// <summary>방 종류 0~5 (방 안 배경과 자리 수).</summary>
+    public byte Kind { get; set; }
     public string Password { get; set; } = "";
-    public List<int> MemberSessionIds { get; } = new();
+    /// <summary>비어도 지우지 않는 기본 방.</summary>
+    public bool Permanent { get; init; }
+    public HashSet<int> NoTalk { get; } = [];
+    public HashSet<int> NoMove { get; } = [];
 }
-
 public sealed class WorldState
 {
     private int _nextId = 1;
-    private int _nextDiceRoomId = 0;
     public ConcurrentDictionary<int, ClientSession> Sessions { get; } = new();
     public ConcurrentDictionary<string, List<TownRoom>> TownRooms { get; } = new();
-    public ConcurrentDictionary<string, ConcurrentDictionary<byte, DiceRoom>> DiceRooms { get; } = new();
+    public D1World D1 { get; } = new();
     public ItemCatalog Catalog { get; set; } = new();
+    public HallWorld Halls { get; } = new();
+    public GameRepository? Repo { get; set; }
+    public HashSet<string> Operators { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     public int AllocSessionId() => Interlocked.Increment(ref _nextId);
-    public byte AllocDiceRoomId() => (byte)((Interlocked.Increment(ref _nextDiceRoomId) - 1) % 250 + 1);
 
     public List<ClientSession> GetRoomMembers(string agent)
         => Sessions.Values.Where(s => s.CurrentAgent == agent && s.Avatar is not null).ToList();
-
-    public ConcurrentDictionary<byte, DiceRoom> GetDiceRooms(string townAgent)
-        => DiceRooms.GetOrAdd(townAgent, _ => new ConcurrentDictionary<byte, DiceRoom>());
 
     public List<TownRoom> GetTownRooms(string townAgent)
     {
         return TownRooms.GetOrAdd(townAgent, _ =>
         [
-            new TownRoom(1, townAgent, "4LEAF 자유방", 1, 8, 0x01)
+            new TownRoom(1, townAgent, "4LEAF 자유방", 8) { Permanent = true }
         ]);
     }
 }
 
-public static class Program
+public static partial class Program
 {
     private static Encoding Cp949 = null!;
 
@@ -80,12 +89,10 @@ public static class Program
             return;
         }
 
-        string baseDir = AppContext.BaseDirectory;
-        string serverRoot = Path.GetFullPath(Path.Combine(baseDir, "..", "..", ".."));
-        if (!Directory.Exists(serverRoot) || !File.Exists(Path.Combine(serverRoot, "FourLeafServer.csproj")))
-            serverRoot = Directory.GetCurrentDirectory();
-
-        string dbPath = Path.Combine(serverRoot, "4leaf.db");
+        var config = ServerConfig.Load();
+        string dbPath = config.DbPath;
+        string? dbDir = Path.GetDirectoryName(dbPath);
+        if (!string.IsNullOrEmpty(dbDir)) Directory.CreateDirectory(dbDir);
         using var sqlite = new SqliteDb(dbPath);
         var repo = new GameRepository(sqlite);
 
@@ -98,15 +105,23 @@ public static class Program
 
         Console.WriteLine($"[4LEAF SQLite Server] DB: {dbPath} (Accounts: {repo.CountAccounts()})");
 
-        string pakPath = Path.GetFullPath(Path.Combine(serverRoot, "..", "DBInfo.pak"));
+        string pakPath = config.DbInfoPakPath;
         var catalog = ItemCatalog.LoadFromPak(pakPath, Cp949);
         Console.WriteLine($"[4LEAF Catalog] Loaded {catalog.Count} items, {catalog.CardCount} cards from {pakPath}");
 
-        const int port = 33000;
-        var world = new WorldState { Catalog = catalog };
-        var listener = new TcpListener(IPAddress.Loopback, port);
+        int port = config.Port;
+        var world = new WorldState { Catalog = catalog, Repo = repo, Operators = config.Operators };
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(1000);
+                try { await TickHallsAsync(world); await TickD1Async(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Tick] {ex}"); }
+            }
+        });
+        var listener = new TcpListener(config.BindAddress, port);
         listener.Start();
-        Console.WriteLine($"[4LEAF SQLite Server] Listening on 127.0.0.1:{port} ...");
+        Console.WriteLine($"[4LEAF SQLite Server] Listening on {config.BindAddress}:{port} ...");
 
         while (true)
         {
@@ -117,9 +132,7 @@ public static class Program
 
     private static bool IsChatTownAgent(string agent)
         => agent.StartsWith("CT_", StringComparison.OrdinalIgnoreCase)
-        || agent.StartsWith("KT_", StringComparison.OrdinalIgnoreCase)
-        || agent.Equals("SpeechHall", StringComparison.OrdinalIgnoreCase)
-        || agent.Equals("SeminarHall", StringComparison.OrdinalIgnoreCase);
+        || agent.StartsWith("KT_", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsShopAgent(string agent)
         => agent.Equals("DressShop", StringComparison.OrdinalIgnoreCase)
@@ -136,34 +149,6 @@ public static class Program
         || agent.Equals("EventHall", StringComparison.OrdinalIgnoreCase)
         || agent.Equals("Office", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsRegionSelectAgent(string agent)
-        => agent.Equals("D1Region", StringComparison.OrdinalIgnoreCase)
-        || agent.Equals("ChatRegion", StringComparison.OrdinalIgnoreCase)
-        || agent.Equals("ChatRegion2", StringComparison.OrdinalIgnoreCase)
-        || agent.Equals("KnightsRegion", StringComparison.OrdinalIgnoreCase);
-
-    private static ushort[] GetWorldMapRegionCounts(WorldState world)
-    {
-        var counts = new ushort[6];
-        foreach (var s in world.Sessions.Values)
-        {
-            if (s.Avatar is null || string.IsNullOrEmpty(s.CurrentAgent)) continue;
-            string a = s.CurrentAgent;
-            int idx = a switch
-            {
-                "ChatRegion" or "CT_Plain01" or "CT_Plain02" or "CT_Plain03" or "CT_Snow01" or "CT_Snow02" or "CT_Snow03" or "CT_Snow04" or "CT_Snow05" => 0,
-                "ChatRegion2" or "CT_Plain04" or "CT_Plain05" or "CT_Plain06" or "CT_Sea01" or "CT_Sea02" or "CT_Sea03" or "CT_Sea04" or "CT_Sea05" => 1,
-                "KnightsRegion" => 2,
-                _ when a.StartsWith("KT_", StringComparison.OrdinalIgnoreCase) => 2,
-                _ when IsPlazaAgent(a) || IsShopAgent(a) || a.Equals("SpeechHall", StringComparison.OrdinalIgnoreCase) || a.Equals("SeminarHall", StringComparison.OrdinalIgnoreCase) => 3,
-                "D1Region" => 4,
-                _ when IsDiceTownAgent(a) => 4,
-                _ => -1
-            };
-            if (idx >= 0) counts[idx]++;
-        }
-        return counts;
-    }
 
     internal static async Task HandleClientAsync(TcpClient client, GameRepository repo, WorldState? world = null)
     {
@@ -180,7 +165,7 @@ public static class Program
         {
             var hdr = new byte[4];
 
-            while (client.Connected)
+            while (client.Connected && !session.CloseRequested)
             {
                 if (!await ReadExactAsync(stream, hdr)) break;
                 ushort ch = BinaryPrimitives.ReadUInt16LittleEndian(hdr.AsSpan(0, 2));
@@ -203,18 +188,19 @@ public static class Program
                         BinaryPrimitives.WriteUInt16LittleEndian(ack.AsSpan(2, 2), arg);
                         await SendPacketAsync(session, 0, ack);
 
-                        // WorldMap opens Channel 10 and expects op=0 region user counts
-                        if (arg == 10 && session.CurrentAgent == "WorldMap")
+                        // Region 계열(WorldMap/MainStreet/EventHall/Office/ChatRegion*/D1Region): 서버가 초기 상태를 먼저 보낸다
+                        if (arg == 10 && GetRegionKind(session.CurrentAgent) != RegionKind.None)
                         {
-                            ushort[] counts = GetWorldMapRegionCounts(world);
-                            var wm = new byte[4 + 24];
-                            BinaryPrimitives.WriteUInt32LittleEndian(wm.AsSpan(0, 4), 0);
-                            for (int i = 0; i < 6; i++)
-                            {
-                                BinaryPrimitives.WriteUInt16LittleEndian(wm.AsSpan(4 + i * 4, 2), (ushort)i);
-                                BinaryPrimitives.WriteUInt16LittleEndian(wm.AsSpan(4 + i * 4 + 2, 2), counts[i]);
-                            }
-                            await SendPacketAsync(session, 10, wm);
+                            await RegionOnCh10OpenAsync(session, world);
+                        }
+                        // SpeechHall/SeminarHall: Ch10 op0/op1 -> 클라가 Ch11 을 연다
+                        else if (arg == 10 && GetHallKind(session.CurrentAgent) != HallKind.None && session.Avatar is not null)
+                        {
+                            await HallOnCh10OpenAsync(session);
+                        }
+                        else if (arg == 11 && GetHallKind(session.CurrentAgent) != HallKind.None && session.Avatar is not null)
+                        {
+                            await HallOnCh11OpenAsync(session, world);
                         }
                         // ChatTown opens Channel 10 and expects op=4 to open Channel 11
                         else if (arg == 10 && IsChatTownAgent(session.CurrentAgent))
@@ -222,40 +208,13 @@ public static class Program
                             byte[] openCh11 = [0x04, 0x00, 0x00, 0x00];
                             await SendPacketAsync(session, 10, openCh11);
                         }
-                        else if (arg == 10 && IsPlazaAgent(session.CurrentAgent) && session.Avatar is not null)
-                        {
-                            await SendPacketAsync(session, 10, [0x00, 0x00, 0x00, 0x00]); // op=0 enable UI
-                            await SendUserListPacketAsync(session, channel: 10, op: 2, flagByte: 0, world);
-                            await BroadcastUserEnterAsync(session, channel: 10, op: 3, world);
-                            string welcome = session.CurrentAgent switch
-                            {
-                                "EventHall" => "[EventHall] 이벤트홀에 오신 것을 환영합니다!",
-                                "Office" => "[Office] 네냐플 사무실에 오신 것을 환영합니다!",
-                                _ => "[MainStreet] 켈티카의 거리에 오신 것을 환영합니다!"
-                            };
-                            await SendChatPacketAsync(session, channel: 10, op: 5, welcome);
-                        }
-                        else if (arg == 10 && IsRegionSelectAgent(session.CurrentAgent) && session.Avatar is not null)
-                        {
-                            await SendUserListPacketAsync(session, channel: 10, op: 3, flagByte: 1, world);
-                            await BroadcastUserEnterAsync(session, channel: 10, op: 4, world);
-                            var counts = new byte[4 + 8 * 4];
-                            BinaryPrimitives.WriteUInt32LittleEndian(counts.AsSpan(0, 4), 2); // op=2 TownCounts
-                            for (int i = 0; i < 8; i++)
-                                BinaryPrimitives.WriteUInt16LittleEndian(counts.AsSpan(4 + i * 4, 2), (ushort)i);
-                            await SendPacketAsync(session, 10, counts);
-                        }
                         else if (arg == 10 && IsDiceTownAgent(session.CurrentAgent) && session.Avatar is not null)
                         {
-                            await SendUserListPacketAsync(session, channel: 10, op: 201, flagByte: 0, world);
-                            await BroadcastUserEnterAsync(session, channel: 10, op: 202, world);
-                            await SendDiceRoomsAsync(session, world);
-                            await SendDiceUserCountAsync(session, world);
+                            await D1OnCh10OpenAsync(session, world);
                         }
                         else if (arg == 10 && IsShopAgent(session.CurrentAgent) && session.Avatar is not null)
                         {
-                            await SendUserListPacketAsync(session, channel: 10, op: 3, flagByte: 1, world);
-                            await BroadcastUserEnterAsync(session, channel: 10, op: 1, world);
+                            await ShopOnCh10OpenAsync(session, world);
                         }
                         else if (arg == 11 && IsChatTownAgent(session.CurrentAgent) && session.Avatar is not null)
                         {
@@ -270,6 +229,17 @@ public static class Program
                             }
                         }
                     }
+                    else if (cmd == 4)
+                    {
+                        // DNet TConnection::Shutdown (로그인·가입 창을 취소하면 온다, 40027EE6).
+                        // 클라는 서버가 연결을 끊어 줘야 종료한다. 무시하면 빈 창으로 남는다(실클라 확인).
+                        session.CloseRequested = true;
+                    }
+                }
+                else if (ch == 1 && len >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 0
+                         && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(8, 4)) == 2 && session.Avatar is not null)
+                {
+                    await SendWorldMapNoticeAsync(session, payload.AsSpan(0, 4).ToArray());
                 }
                 else if (ch == 1 && len >= 10 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 0 && payload[8] == 0x11)
                 {
@@ -281,7 +251,12 @@ public static class Program
                     uint op = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
                     switch (op)
                     {
-                        case 0x01 when len >= 9: // Login
+                        // 사무실의 회원 검색·내 정보 수정은 로그인 단계와 op 번호가 겹친다 → 아바타 선택 뒤에는 이쪽
+                        case 1 or 2 or 3 or 5 when session.Avatar is not null:
+                            await HandleOfficeRequestAsync(session, 1, op, payload, repo, world);
+                            break;
+
+                        case 0x01 or 0x02 when len >= 9: // Login (op2 = 강제 로그인: 0x14 응답 뒤 사용자가 '예'를 누르면 온다)
                         {
                             int idLen = payload[8];
                             string loginId = (idLen > 0 && 9 + idLen <= len)
@@ -299,8 +274,16 @@ public static class Program
                             {
                                 await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x0F);
                             }
+                            else if (FindSessionByAccount(world, acc.Id, session) is { } other && op == 0x01)
+                            {
+                                // "멀티 로긴 금지 / 이미 사용자가 접속해 있습니다. 종료시킬까요?"
+                                Console.WriteLine($"    -> Login '{acc.Id}' refused: already online as #{other.SessionId}");
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x14);
+                            }
                             else
                             {
+                                if (FindSessionByAccount(world, acc.Id, session) is { } old)
+                                    await KickAsync(old, world, reason: 0); // 같은 아이디의 접속에 의해 종료
                                 repo.TouchLogin(acc.Id);
                                 session.AccountId = acc.Id;
                                 var avatars = repo.GetAvatars(acc.Id);
@@ -309,6 +292,11 @@ public static class Program
                                 var resp = new byte[8 + 1045];
                                 payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
                                 int bOff = 8;
+                                // 0x00 계정 ID(소문자 16B) — 클라가 '나 자신' 판별에 사용, 0x10 이름 12B, 0x1C 플래그(bit0 성별, bit1 날씨관리)
+                                WriteCString(resp.AsSpan(bOff, 16), acc.Id.ToLowerInvariant());
+                                WriteCString(resp.AsSpan(bOff + 0x10, 12), acc.RealName);
+                                session.IsOperator = world.Operators.Contains(acc.Id);
+                                resp[bOff + 0x1C] = LoginFlags(repo, acc.Id, session.IsOperator);
                                 resp[bOff + 29] = (byte)Math.Clamp(acc.MaxSlots, 1, 3);
                                 int count = Math.Min(avatars.Count, 3);
                                 resp[bOff + 30] = (byte)count;
@@ -351,8 +339,8 @@ public static class Program
                             string realName = ReadCString(payload, 24, 12);
                             byte[] ssnBlob = payload.AsSpan(36, 8).ToArray();
                             string regPw = ReadCString(payload, 44, 16);
-                            string hintQ = len >= 514 ? ReadCString(payload, 424, 90) : "";
-                            string hintA = len >= 544 ? ReadCString(payload, 514, 30) : "";
+                            string hintQ = len >= 518 ? ReadCString(payload, 428, 90) : "";
+                            string hintA = len >= 548 ? ReadCString(payload, 518, 30) : "";
 
                             Console.WriteLine($"    -> Register Submit ID='{regId}' Name='{realName}'");
                             if (string.IsNullOrWhiteSpace(regId) || repo.AccountExists(regId))
@@ -361,11 +349,16 @@ public static class Program
                             }
                             else
                             {
-                                repo.CreateAccount(regId, regPw, realName, ssnBlob, hintQ, hintA);
+                                byte[]? regInfo = len >= 568 ? payload.AsSpan(60, 508).ToArray() : null;
+                                repo.CreateAccount(regId, regPw, realName, ssnBlob, hintQ, hintA, regInfo);
                                 session.AccountId = regId;
 
                                 var resp = new byte[8 + 1045];
                                 payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
+                                WriteCString(resp.AsSpan(8, 16), regId.ToLowerInvariant());
+                                WriteCString(resp.AsSpan(8 + 0x10, 12), realName);
+                                session.IsOperator = world.Operators.Contains(regId);
+                                resp[8 + 0x1C] = LoginFlags(repo, regId, session.IsOperator);
                                 resp[8 + 29] = 3;
                                 resp[8 + 30] = 0;
                                 await SendPacketAsync(session, 1, resp);
@@ -400,36 +393,20 @@ public static class Program
                             var created = repo.CreateAvatar(session.AccountId, charId, avName, level: 1, gp: 5000, fp: 500);
                             var resp = new byte[8 + 1 + 128];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
-                            resp[8] = (byte)created.SlotIndex;
+                            resp[8] = (byte)Math.Min(existing.Count + 1, 3); // 생성 후 아바타 수(1-기반)
                             WriteAvatarStruct(resp.AsSpan(9, 128), created);
                             await SendPacketAsync(session, 1, resp);
                             break;
                         }
 
-                        case 0x07 when session.Avatar is not null && len >= 13: // Bag Equip / Unequip bitmask
+                        case 0x07 when session.Avatar is not null && len >= 13: // 상점 가방 장착/해제: [mask 5B]
                         {
-                            var items = repo.GetAvatarItems(session.Avatar.Id);
-                            var extra = new byte[160];
-                            if (session.Avatar.ExtraBlob.Length > 0)
-                                session.Avatar.ExtraBlob.AsSpan(0, Math.Min(160, session.Avatar.ExtraBlob.Length)).CopyTo(extra);
-
-                            int maskLen = Math.Min(4, len - 8);
-                            payload.AsSpan(8, maskLen).CopyTo(extra.AsSpan(0, maskLen));
-
-                            int maxSlots = Math.Min(items.Count, 32);
-                            for (int i = 0; i < maxSlots; i++)
-                            {
-                                bool eq = (extra[i >> 3] & (1 << (i & 7))) != 0;
-                                if (items[i].IsEquipped != eq)
-                                    repo.SetItemEquippedById(items[i].Id, eq);
-                            }
-
-                            session.Avatar = SyncBagAndEquipBlobs(session.Avatar with { ExtraBlob = extra }, repo);
-                            Console.WriteLine($"    -> Bag Equip/Unequip OK (avatar={session.Avatar.Name})");
-
-                            var ack = new byte[8];
-                            payload.AsSpan(0, 4).CopyTo(ack.AsSpan(0, 4));
-                            await SendPacketAsync(session, 1, ack);
+                            uint code = ApplyEquipMask(session, payload.AsSpan(8, Math.Min(5, len - 8)), repo);
+                            Console.WriteLine($"    -> Equip mask (Ch1) result={code} (avatar={session.Avatar?.Name})");
+                            if (code == 0)
+                                await SendPacketAsync(session, 1, [.. payload.AsSpan(0, 4), 0, 0, 0, 0]);
+                            else
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), code);
                             break;
                         }
 
@@ -438,13 +415,14 @@ public static class Program
                             int slot = payload[8];
                             Console.WriteLine($"    -> Select Avatar slot={slot} (acc={session.AccountId})");
                             var avatars = session.AccountId is not null ? repo.GetAvatars(session.AccountId) : [];
-                            var av = avatars.FirstOrDefault(a => a.SlotIndex == slot) ?? avatars.FirstOrDefault();
+                            var av = slot < avatars.Count ? avatars[slot] : null; // 선택 바이트 = 목록 인덱스
                             if (av is null)
                             {
-                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x11);
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x15);
                                 break;
                             }
 
+                            MigrateLegacyCards(av.Id, repo, world.Catalog);
                             av = SyncBagAndEquipBlobs(av, repo);
                             session.Avatar = av;
                             session.ConnectedAt = DateTimeOffset.UtcNow;
@@ -466,6 +444,8 @@ public static class Program
                             BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(8, 4), elapsedSec);
                             BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(16, 4), earnedGp);
                             await SendPacketAsync(session, 1, resp);
+                            session.CloseRequested = true; // 클라는 스스로 끊지 않는다: 끊겨야 '이용 시간' 창을 띄우고 종료
+
                             break;
                         }
 
@@ -486,20 +466,29 @@ public static class Program
                         await BroadcastAgentLeaveIfNeededAsync(session, prevAgent, world);
 
                     session.CurrentAgent = agentName;
-                    session.CurrentDiceRoomId = 0;
                     session.InChatRoom = false;
                     session.CurrentChatRoomId = 0;
                     Console.WriteLine($"    -> Channel 2 Agent Request: '{reqPath}' -> '{agentName}' (avatar={session.Avatar?.Name})");
 
                     var resp = new byte[8 + 128];
                     WriteCString(resp.AsSpan(8 + 0, 32), agentName);
-                    WriteCString(resp.AsSpan(8 + 32, 41), reqPath);
+                    // 표시 제목(+0x20). 클라는 이것을 에이전트 +0xC0 에 복사하는데 바로 뒤 +0xE0 이 현재 경로라서
+                    // 32바이트를 넘기면 경로를 덮어쓴다. 세미나홀 경로(42자)가 "eminarHa" 로 깨져 나가기 때 클라가
+                    // '에이전트를 생성할 수 없습니다'로 종료했다(실클라 확인). 그래서 31바이트를 넘으면 클래스명만 쓴다.
+                    string title = Cp949.GetByteCount(reqPath) <= 31 ? reqPath : agentName;
+                    WriteCString(resp.AsSpan(8 + 32, 32), title);
                     WriteCString(resp.AsSpan(8 + 73, 55), reqPath);
                     await SendPacketAsync(session, 2, resp);
+                    if (prevAgent != agentName && session.Avatar is not null)
+                        await BroadcastRegionCountsAsync(world, exceptId: session.SessionId);
                 }
                 else if (ch == 3 && len >= 8)
                 {
                     await HandleChannel3PacketAsync(session, payload, repo, world);
+                }
+                else if ((ch == 10 || ch == 11) && len >= 4 && GetHallKind(session.CurrentAgent) != HallKind.None)
+                {
+                    await HandleHallPacketAsync(session, ch, payload, world);
                 }
                 else if ((ch == 10 || ch == 11) && len >= 4 && IsChatTownAgent(session.CurrentAgent))
                 {
@@ -509,39 +498,13 @@ public static class Program
                 {
                     await HandleShopPacketAsync(session, payload, repo, world);
                 }
-                else if (ch == 10 && len >= 4 && IsPlazaAgent(session.CurrentAgent))
+                else if (ch == 10 && len >= 4 && GetRegionKind(session.CurrentAgent) != RegionKind.None)
                 {
-                    uint msOp = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(0, 4));
-                    if (msOp == 5 && payload.Length > 4)
-                    {
-                        string chatText = ReadCString(payload, 4, payload.Length - 4);
-                        byte[] textBytes = Cp949.GetBytes(chatText);
-                        var outPkt = new byte[8 + textBytes.Length + 1];
-                        BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 5);
-                        BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-                        textBytes.CopyTo(outPkt.AsSpan(8));
-                        foreach (var m in world.GetRoomMembers(session.CurrentAgent))
-                            await SendPacketAsync(m, 10, outPkt);
-                    }
+                    await HandleRegionPacketAsync(session, payload, world);
                 }
                 else if (ch == 10 && len >= 4 && IsDiceTownAgent(session.CurrentAgent))
                 {
-                    await HandleDiceLobbyPacketAsync(session, payload, world);
-                }
-                else if (ch == 10 && len >= 4 && IsRegionSelectAgent(session.CurrentAgent))
-                {
-                    uint regOp = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(0, 4));
-                    if (regOp == 6 && len > 4 && session.Avatar is not null)
-                    {
-                        string chatText = ReadCString(payload, 4, len - 4);
-                        byte[] textBytes = Cp949.GetBytes(chatText);
-                        var outPkt = new byte[8 + textBytes.Length + 1];
-                        BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 6);
-                        BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-                        textBytes.CopyTo(outPkt.AsSpan(8));
-                        foreach (var m in world.GetRoomMembers(session.CurrentAgent))
-                            await SendPacketAsync(m, 10, outPkt);
-                    }
+                    await HandleD1PacketAsync(session, payload, world);
                 }
                 else
                 {
@@ -549,15 +512,20 @@ public static class Program
                 }
             }
         }
+        catch (Exception) when (session.CloseRequested)
+        {
+            // 서버가 끊은 세션(종료 정산, 강제 로그인에 의한 접속 종료): 읽기 중단은 정상
+        }
         catch (Exception ex)
         {
-            Console.WriteLine($"[Error] #{sid} {ex.Message}");
+            Console.WriteLine($"[Error] #{sid} {ex}");
         }
         finally
         {
             AwardSessionTimeGp(session, repo);
             world.Sessions.TryRemove(sid, out _);
             try { await BroadcastAgentLeaveIfNeededAsync(session, session.CurrentAgent, world); } catch { }
+            if (session.Avatar is not null) try { await BroadcastRegionCountsAsync(world, exceptId: sid); } catch { }
             client.Close();
             Console.WriteLine($"[Disconnected] #{sid} {remote}");
         }
@@ -565,441 +533,23 @@ public static class Program
 
     private static async Task BroadcastAgentLeaveIfNeededAsync(ClientSession session, string agent, WorldState world)
     {
-        if (IsChatTownAgent(agent))
-            await BroadcastUserLeaveAsync(session, agent, channel: 11, op: session.InChatRoom ? 4u : 2u, world);
-        else if (IsShopAgent(agent))
-            await BroadcastUserLeaveAsync(session, agent, channel: 10, op: 2, world);
-        else if (IsPlazaAgent(agent))
-            await BroadcastUserLeaveAsync(session, agent, channel: 10, op: 4, world);
-        else if (IsRegionSelectAgent(agent))
-            await BroadcastUserLeaveAsync(session, agent, channel: 10, op: 5, world);
-        else if (IsDiceTownAgent(agent))
+        if (GetHallKind(agent) != HallKind.None)
+            await HallLeaveAsync(session, agent, world);
+        else if (IsChatTownAgent(agent))
         {
-            await LeaveDiceRoomIfInOneAsync(session, agent, world);
-            await BroadcastUserLeaveAsync(session, agent, channel: 10, op: 203, world);
-        }
-    }
-
-    private static async Task SendDiceRoomsAsync(ClientSession target, WorldState world)
-    {
-        var rooms = world.GetDiceRooms(target.CurrentAgent).Values.OrderBy(r => r.RoomId).ToList();
-        using var ms = new MemoryStream();
-        Span<byte> buf4 = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(buf4, 204); // 0xCC = RoomList
-        ms.Write(buf4);
-        ms.WriteByte(0x03); // bit 0: clear list, bit 1: update UI
-        foreach (var rm in rooms)
-        {
-            byte[] titleBytes = Cp949.GetBytes(rm.Title);
-            byte titleLen = (byte)Math.Min(titleBytes.Length + 1, 255);
-            ms.WriteByte(rm.State);
-            BinaryPrimitives.WriteUInt32LittleEndian(buf4, rm.RoomId);
-            ms.Write(buf4);
-            ms.WriteByte(titleLen);
-            ms.Write(titleBytes, 0, titleLen - 1);
-            ms.WriteByte(0);
-        }
-        await SendPacketAsync(target, 10, ms.ToArray());
-    }
-
-    private static async Task SendDiceUserCountAsync(ClientSession target, WorldState world)
-    {
-        int count = world.GetRoomMembers(target.CurrentAgent).Count;
-        var resp = new byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 210); // 0xD2
-        BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), (uint)count);
-        await SendPacketAsync(target, 10, resp);
-    }
-
-    private static async Task LeaveDiceRoomIfInOneAsync(ClientSession session, string townAgent, WorldState world)
-    {
-        byte rid = session.CurrentDiceRoomId;
-        if (rid == 0) return;
-        session.CurrentDiceRoomId = 0;
-
-        var rooms = world.GetDiceRooms(townAgent);
-        if (rooms.TryGetValue(rid, out var room))
-        {
-            int leftSlot = -1;
-            List<int> remainingIds;
-            bool removeRoom;
-            lock (room)
-            {
-                leftSlot = room.MemberSessionIds.IndexOf(session.SessionId);
-                if (leftSlot >= 0) room.MemberSessionIds.RemoveAt(leftSlot);
-                removeRoom = room.MemberSessionIds.Count == 0;
-                if (!removeRoom && room.HostSessionId == session.SessionId)
-                    room.HostSessionId = room.MemberSessionIds[0];
-                remainingIds = room.MemberSessionIds.ToList();
-            }
-            if (removeRoom && rooms.TryRemove(rid, out _))
-            {
-                var rmPkt = new byte[5];
-                BinaryPrimitives.WriteUInt32LittleEndian(rmPkt.AsSpan(0, 4), 206); // 0xCE = RoomRemove
-                rmPkt[4] = rid;
-                foreach (var m in world.GetRoomMembers(townAgent))
-                    await SendPacketAsync(m, 10, rmPkt);
-            }
-            else if (leftSlot >= 0)
-            {
-                var leavePkt = new byte[6];
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(0, 4), 310); // 0x136 = WaitRoom UserLeave
-                leavePkt[4] = 1; // mode=1: other user left
-                leavePkt[5] = (byte)leftSlot;
-                foreach (var mid in remainingIds)
-                {
-                    if (world.Sessions.TryGetValue(mid, out var m))
-                        await SendPacketAsync(m, 10, leavePkt);
-                }
-            }
-        }
-    }
-
-    private static async Task EnterDiceWaitRoomAsync(ClientSession session, DiceRoom room, WorldState world)
-    {
-        var enterWait = new byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(enterWait, 300); // 0x12C = Show D1WaitRoom
-        await SendPacketAsync(session, 10, enterWait);
-
-        List<int> memberIds;
-        int mySlot;
-        lock (room)
-        {
-            memberIds = room.MemberSessionIds.ToList();
-            mySlot = memberIds.IndexOf(session.SessionId);
-            if (mySlot < 0) mySlot = 0;
-        }
-
-        // op=304 (0x130): RoomInfo Snapshot
-        byte[] titleBytes = Cp949.GetBytes(room.Title);
-        byte titleLen = (byte)Math.Min(titleBytes.Length + 1, 32);
-        bool hasPass = !string.IsNullOrEmpty(room.Password);
-        int extraPass = hasPass ? 16 : 0;
-        var infoPkt = new byte[4 + 4 + 1 + titleLen + 12 + 4 + extraPass];
-        BinaryPrimitives.WriteUInt32LittleEndian(infoPkt.AsSpan(0, 4), 304);
-        infoPkt[5] = hasPass ? (byte)1 : (byte)0;
-        infoPkt[6] = 8; // maxPlayers
-        infoPkt[7] = (byte)memberIds.Count;
-        infoPkt[8] = titleLen;
-        titleBytes.AsSpan(0, titleLen - 1).CopyTo(infoPkt.AsSpan(9));
-        int off = 9 + titleLen;
-        BinaryPrimitives.WriteUInt32LittleEndian(infoPkt.AsSpan(off, 4), room.RoomId);
-        BinaryPrimitives.WriteUInt16LittleEndian(infoPkt.AsSpan(off + 4, 2), 100);
-        BinaryPrimitives.WriteUInt32LittleEndian(infoPkt.AsSpan(off + 12, 4), (uint)room.HostSessionId);
-        if (hasPass) WriteCString(infoPkt.AsSpan(off + 16, 16), room.Password);
-        await SendPacketAsync(session, 10, infoPkt);
-
-        // op=303 (0x12F): WaitRoom Slot/User List (44B entries)
-        var slotsPkt = new byte[4 + 1 + memberIds.Count * 44];
-        BinaryPrimitives.WriteUInt32LittleEndian(slotsPkt.AsSpan(0, 4), 303);
-        slotsPkt[4] = (byte)mySlot;
-        for (int i = 0; i < memberIds.Count; i++)
-        {
-            if (!world.Sessions.TryGetValue(memberIds[i], out var m) || m.Avatar is null) continue;
-            int eOff = 5 + i * 44;
-            BinaryPrimitives.WriteUInt32LittleEndian(slotsPkt.AsSpan(eOff, 4), (uint)m.SessionId);
-            WriteCString(slotsPkt.AsSpan(eOff + 4, 17), m.Avatar.Name);
-            WriteCString(slotsPkt.AsSpan(eOff + 21, 19), "4LEAF");
-            slotsPkt[eOff + 40] = (byte)i; // +0x24 slotIdx
-            slotsPkt[eOff + 41] = 0;       // +0x25 readyFlag
-            BinaryPrimitives.WriteUInt16LittleEndian(slotsPkt.AsSpan(eOff + 42, 2), (ushort)m.Avatar.CharId);
-        }
-        await SendPacketAsync(session, 10, slotsPkt);
-
-        // op=309 (0x135) mode=0: WaitRoom System Welcome Chat
-        byte[] sysBytes = Cp949.GetBytes($"[{room.Title}] 대기실에 입장했습니다.");
-        var sysPkt = new byte[5 + sysBytes.Length + 1];
-        BinaryPrimitives.WriteUInt32LittleEndian(sysPkt.AsSpan(0, 4), 309);
-        sysPkt[4] = 0;
-        sysBytes.CopyTo(sysPkt.AsSpan(5));
-        await SendPacketAsync(session, 10, sysPkt);
-    }
-
-    private static async Task HandleDiceLobbyPacketAsync(ClientSession session, byte[] payload, WorldState world)
-    {
-        uint op = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(0, 4));
-        Console.WriteLine($"    -> D1Lobby Ch10 op=0x{op:X} ({op}) len={payload.Length} (agent={session.CurrentAgent})");
-
-        if (op == 0xCA && payload.Length > 4) // 202: Lobby Chat
-        {
-            string chatText = ReadCString(payload, 4, payload.Length - 4);
-            byte[] textBytes = Cp949.GetBytes(chatText);
-            var outPkt = new byte[8 + textBytes.Length + 1];
-            BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 209); // 0xD1
-            BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-            textBytes.CopyTo(outPkt.AsSpan(8));
-            foreach (var m in world.GetRoomMembers(session.CurrentAgent))
-                await SendPacketAsync(m, 10, outPkt);
-        }
-        else if (op == 0x135) // 309: User count query
-        {
-            await SendDiceUserCountAsync(session, world);
-        }
-        else if (op == 0xC9 && payload.Length >= 6) // 201: Create Room
-        {
-            int titleLen = payload[4];
-            int titleAvail = Math.Min(titleLen, payload.Length - 5);
-            string title = titleAvail > 0 ? ReadCString(payload, 5, titleAvail) : "주사위의 잔영";
-            int optOff = 5 + titleAvail;
-            byte[] opts = new byte[8];
-            if (payload.Length >= optOff + 8)
-                Array.Copy(payload, optOff, opts, 0, 8);
-            string pass = payload.Length >= optOff + 24 ? ReadCString(payload, optOff + 8, 16) : "";
-
-            byte rid = world.AllocDiceRoomId();
-            var room = new DiceRoom
-            {
-                RoomId = rid,
-                TownAgent = session.CurrentAgent,
-                Title = title,
-                HostSessionId = session.SessionId,
-                State = 0,
-                Options = opts,
-                Password = pass
-            };
-            lock (room) { room.MemberSessionIds.Add(session.SessionId); }
-            world.GetDiceRooms(session.CurrentAgent)[rid] = room;
-            session.CurrentDiceRoomId = rid;
-
-            byte[] titleBytes = Cp949.GetBytes(room.Title);
-            var addPkt = new byte[4 + 1 + 4 + titleBytes.Length + 1];
-            BinaryPrimitives.WriteUInt32LittleEndian(addPkt.AsSpan(0, 4), 205); // 0xCD = RoomAdd
-            addPkt[4] = room.State;
-            BinaryPrimitives.WriteUInt32LittleEndian(addPkt.AsSpan(5, 4), room.RoomId);
-            titleBytes.CopyTo(addPkt.AsSpan(9));
-            foreach (var m in world.GetRoomMembers(session.CurrentAgent))
-                await SendPacketAsync(m, 10, addPkt);
-
-            await EnterDiceWaitRoomAsync(session, room, world);
-        }
-        else if (op == 0x66 && payload.Length >= 5) // 102: Get Room Info in D1Lobby
-        {
-            byte rid = payload[4];
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(rid, out var room))
-            {
-                byte[] titleBytes = Cp949.GetBytes(room.Title);
-                byte titleLen = (byte)Math.Min(titleBytes.Length + 1, 32);
-                string hostName = world.Sessions.TryGetValue(room.HostSessionId, out var host) && host.Avatar is not null
-                    ? host.Avatar.Name
-                    : "Host";
-                byte[] hostBytes = Cp949.GetBytes(hostName);
-                int curPlayers;
-                lock (room) { curPlayers = room.MemberSessionIds.Count; }
-
-                var resp = new byte[4 + 1 + 4 + 1 + titleLen + 12 + hostBytes.Length + 1];
-                BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 102); // 0x66
-                resp[5 + 1] = string.IsNullOrEmpty(room.Password) ? (byte)0 : (byte)1;
-                resp[5 + 2] = 8; // maxPlayers
-                resp[5 + 3] = (byte)curPlayers;
-                resp[9] = titleLen;
-                titleBytes.AsSpan(0, titleLen - 1).CopyTo(resp.AsSpan(10));
-                int off = 10 + titleLen;
-                BinaryPrimitives.WriteUInt16LittleEndian(resp.AsSpan(off + 4, 2), 100);
-                hostBytes.CopyTo(resp.AsSpan(off + 12));
-                await SendPacketAsync(session, 10, resp);
-            }
-        }
-        else if (op == 0xC8 && payload.Length >= 5) // 200: Join Room
-        {
-            byte rid = payload[4];
-            var rooms = world.GetDiceRooms(session.CurrentAgent);
-            if (rooms.TryGetValue(rid, out var room))
-            {
-                lock (room)
-                {
-                    if (!room.MemberSessionIds.Contains(session.SessionId))
-                        room.MemberSessionIds.Add(session.SessionId);
-                }
-                session.CurrentDiceRoomId = rid;
-                await EnterDiceWaitRoomAsync(session, room, world);
-            }
-        }
-        else if (op == 0x130 && payload.Length > 4 && session.CurrentDiceRoomId != 0) // 304: WaitRoom Chat
-        {
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(session.CurrentDiceRoomId, out var room))
-            {
-                string chatText = ReadCString(payload, 4, payload.Length - 4);
-                byte[] textBytes = Cp949.GetBytes(chatText);
-                var chatPkt = new byte[4 + 1 + 4 + textBytes.Length + 1];
-                BinaryPrimitives.WriteUInt32LittleEndian(chatPkt.AsSpan(0, 4), 309); // 0x135
-                chatPkt[4] = 1; // mode=1: user chat
-                BinaryPrimitives.WriteUInt32LittleEndian(chatPkt.AsSpan(5, 4), (uint)session.SessionId);
-                textBytes.CopyTo(chatPkt.AsSpan(9));
-                List<int> memberIds;
-                lock (room) { memberIds = room.MemberSessionIds.ToList(); }
-                foreach (var mid in memberIds)
-                {
-                    if (world.Sessions.TryGetValue(mid, out var m))
-                        await SendPacketAsync(m, 10, chatPkt);
-                }
-            }
-        }
-        else if (op == 0x12F && payload.Length >= 8 && session.CurrentDiceRoomId != 0) // 303: WaitRoom Slot State (Ready/Team/Deck)
-        {
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(session.CurrentDiceRoomId, out var room))
-            {
-                uint subCmd = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-                List<int> memberIds;
-                int slotIdx;
-                lock (room)
-                {
-                    memberIds = room.MemberSessionIds.ToList();
-                    slotIdx = memberIds.IndexOf(session.SessionId);
-                }
-                if (slotIdx >= 0)
-                {
-                    int extraLen = payload.Length - 8;
-                    var outPkt = new byte[4 + 1 + 4 + extraLen];
-                    BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 306); // 0x132 = Slot Update
-                    outPkt[4] = (byte)slotIdx;
-                    BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(5, 4), subCmd);
-                    if (extraLen > 0)
-                        payload.AsSpan(8).CopyTo(outPkt.AsSpan(9));
-                    foreach (var mid in memberIds)
-                    {
-                        if (world.Sessions.TryGetValue(mid, out var m))
-                            await SendPacketAsync(m, 10, outPkt);
-                    }
-                }
-            }
-        }
-        else if (op == 0x67 && payload.Length >= 8) // 103: Dice.dll version report
-        {
-            uint diceVer = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            Console.WriteLine($"    -> D1WaitRoom Dice.dll version=0x{diceVer:X8}");
-        }
-        else if (op == 0x12E && payload.Length >= 5 && session.CurrentDiceRoomId != 0) // 302: Room Settings Update
-        {
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(session.CurrentDiceRoomId, out var room))
-            {
-                var outPkt = new byte[payload.Length];
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 305); // 0x131 = RoomSettingsUpdate
-                payload.AsSpan(4).CopyTo(outPkt.AsSpan(4));
-                List<int> memberIds;
-                lock (room) { memberIds = room.MemberSessionIds.ToList(); }
-                foreach (var mid in memberIds)
-                {
-                    if (world.Sessions.TryGetValue(mid, out var m))
-                        await SendPacketAsync(m, 10, outPkt);
-                }
-            }
-        }
-        else if (op == 0xBC4 && session.CurrentDiceRoomId != 0) // 3012: Start Dice Game
-        {
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(session.CurrentDiceRoomId, out var room))
-            {
-                room.State = 1; // playing
-                List<int> memberIds;
-                lock (room) { memberIds = room.MemberSessionIds.ToList(); }
-                var startPkt = new byte[12];
-                BinaryPrimitives.WriteUInt32LittleEndian(startPkt.AsSpan(0, 4), 0xBC5); // 3013 -> Dice.dll
-                BinaryPrimitives.WriteUInt32LittleEndian(startPkt.AsSpan(4, 4), (uint)room.RoomId);
-                BinaryPrimitives.WriteUInt32LittleEndian(startPkt.AsSpan(8, 4), (uint)memberIds.Count);
-                foreach (var mid in memberIds)
-                {
-                    if (world.Sessions.TryGetValue(mid, out var m))
-                        await SendPacketAsync(m, 10, startPkt);
-                }
-            }
-        }
-        else if (op == 0x138B && payload.Length > 5 && session.CurrentDiceRoomId != 0) // 5003: In-game Dice Chat
-        {
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(session.CurrentDiceRoomId, out var room))
-            {
-                byte color = payload[4];
-                string chatText = ReadCString(payload, 5, payload.Length - 5);
-                byte[] textBytes = Cp949.GetBytes(chatText);
-                var outPkt = new byte[4 + 4 + 1 + textBytes.Length + 1];
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 0x138B);
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-                outPkt[8] = color;
-                textBytes.CopyTo(outPkt.AsSpan(9));
-                List<int> memberIds;
-                lock (room) { memberIds = room.MemberSessionIds.ToList(); }
-                foreach (var mid in memberIds)
-                {
-                    if (world.Sessions.TryGetValue(mid, out var m))
-                        await SendPacketAsync(m, 10, outPkt);
-                }
-            }
-        }
-        else if (op >= 0xFA0 && op <= 0x138A && session.CurrentDiceRoomId != 0) // Dice.dll in-game sync relay
-        {
-            if (world.GetDiceRooms(session.CurrentAgent).TryGetValue(session.CurrentDiceRoomId, out var room))
-            {
-                List<int> memberIds;
-                lock (room) { memberIds = room.MemberSessionIds.ToList(); }
-                foreach (var mid in memberIds)
-                {
-                    if (world.Sessions.TryGetValue(mid, out var m))
-                        await SendPacketAsync(m, 10, payload);
-                }
-            }
-        }
-        else if (op == 0x12C) // 300: Leave WaitRoom -> Return to D1Lobby
-        {
-            await LeaveDiceRoomIfInOneAsync(session, session.CurrentAgent, world);
-            var backLobby = new byte[4];
-            BinaryPrimitives.WriteUInt32LittleEndian(backLobby, 200); // 0xC8 = Show D1Lobby
-            await SendPacketAsync(session, 10, backLobby);
-        }
-    }
-
-    private static async Task HandleChannel3PacketAsync(ClientSession session, byte[] payload, GameRepository repo, WorldState world)
-    {
-        ReadOnlySpan<byte> targetPtr = payload.AsSpan(0, 4);
-        uint op = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-        Console.WriteLine($"    -> Channel 3 op={op} len={payload.Length} (avatar={session.Avatar?.Name})");
-
-        if (op == 6 && payload.Length >= 24 && session.Avatar is not null)
-        {
-            string receiverName = ReadCString(payload, 8, 16);
-            string message = ReadCString(payload, 24, payload.Length - 24);
-            long memoId = repo.SendMemo(session.Avatar.Name, receiverName, message);
-            Console.WriteLine($"    -> Memo #{memoId} saved: '{session.Avatar.Name}' -> '{receiverName}': '{message}'");
-
-            var ack = new byte[8];
-            targetPtr.CopyTo(ack.AsSpan(0, 4));
-            BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4, 4), 0); // 0 = OK
-            await SendPacketAsync(session, 3, ack);
-        }
-        else if (op == 0x0A && payload.Length >= 9)
-        {
-            string targetName = ReadCString(payload, 8, payload.Length - 8);
-            var targetSession = world.Sessions.Values.FirstOrDefault(s =>
-                s.Avatar is not null && s.Avatar.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
-
-            if (targetSession is not null)
-            {
-                string agent = string.IsNullOrEmpty(targetSession.CurrentAgent) ? "MainStreet" : targetSession.CurrentAgent;
-                byte[] agentBytes = Cp949.GetBytes(agent);
-                byte[] infoBytes = Cp949.GetBytes(targetName);
-                var resp = new byte[8 + 1 + agentBytes.Length + 2 + infoBytes.Length + 1];
-                targetPtr.CopyTo(resp.AsSpan(0, 4));
-                BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), 0);
-                resp[8] = (byte)Math.Min(agentBytes.Length, 255);
-                agentBytes.AsSpan(0, resp[8]).CopyTo(resp.AsSpan(9));
-                int off = 9 + resp[8];
-                resp[off] = 0;
-                resp[off + 1] = 0;
-                infoBytes.CopyTo(resp.AsSpan(off + 2));
-                await SendPacketAsync(session, 3, resp);
-            }
+            if (session.InChatRoom) await ChatRoomDepartAsync(session, agent, session.CurrentChatRoomId, world);
             else
             {
-                var resp = new byte[8];
-                targetPtr.CopyTo(resp.AsSpan(0, 4));
-                BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), 3); // 3 = Not found
-                await SendPacketAsync(session, 3, resp);
+                await ReleaseTownSlotAsync(session, agent, world);
+                await SendAllAsync(TownLobbyMembers(world, agent), 11, Pw(2).U32(session.SessionId).ToArray(), session.SessionId);
             }
         }
-        else
-        {
-            var ack = new byte[8];
-            targetPtr.CopyTo(ack.AsSpan(0, 4));
-            BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4, 4), 0);
-            await SendPacketAsync(session, 3, ack);
-        }
+        else if (IsShopAgent(agent))
+            await BroadcastUserLeaveAsync(session, agent, channel: 10, op: 2, world);
+        else if (GetRegionKind(agent) != RegionKind.None)
+            await RegionLeaveAsync(session, agent, world);
+        else if (IsDiceTownAgent(agent))
+            await D1LeaveTownAsync(session, agent, world);
     }
 
     private static async Task SendLobbyInitAsync(ClientSession target, WorldState world)
@@ -1013,9 +563,7 @@ public static class Program
         {
             var m = lobbyMembers[i];
             var entry = listPkt.AsSpan(5 + i * 42, 42);
-            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(0, 4), (uint)m.SessionId);
-            WriteCString(entry.Slice(4, 17), m.Avatar!.Name);
-            WriteCString(entry.Slice(21, 21), m.Avatar.GuildName);
+            WriteUser42(entry, m);
         }
         await SendPacketAsync(target, 11, listPkt);
         await SendTownRoomsAsync(target, world);
@@ -1026,70 +574,25 @@ public static class Program
         if (joined.Avatar is null) return;
         var resp = new byte[4 + 42];
         BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 1); // ChatTownMap Ch11 op=1 UserEnter
-        BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), (uint)joined.SessionId);
-        WriteCString(resp.AsSpan(8, 17), joined.Avatar.Name);
-        WriteCString(resp.AsSpan(25, 21), joined.Avatar.GuildName);
+        WriteUser42(resp.AsSpan(4, 42), joined);
         foreach (var m in world.GetRoomMembers(joined.CurrentAgent).Where(m => !m.InChatRoom && m.SessionId != joined.SessionId))
             await SendPacketAsync(m, 11, resp);
     }
 
-    private static async Task SendTownRoomsAsync(ClientSession target, WorldState world)
-    {
-        var rooms = world.GetTownRooms(target.CurrentAgent);
-        using var ms = new MemoryStream();
-        Span<byte> buf4 = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(buf4, 3); // ChatTownMap Ch11 op=3 RoomList
-        ms.Write(buf4);
-        ms.WriteByte(0x03); // bit0: clear/init, bit1: refresh UI
-        foreach (var rm in rooms)
-        {
-            byte[] titleBytes = Cp949.GetBytes(rm.Title);
-            byte tLen = (byte)Math.Min(titleBytes.Length + 1, 255);
-            BinaryPrimitives.WriteUInt16LittleEndian(buf4.Slice(0, 2), rm.RoomId);
-            ms.Write(buf4.Slice(0, 2)); // uint16 roomId
-            ms.WriteByte(2);            // status = 2 (open)
-            ms.WriteByte(rm.Flags);     // lock/flags
-            ms.WriteByte(0);            // type
-            ms.WriteByte(rm.MaxUsers);
-            ms.WriteByte(rm.CurUsers);
-            ms.WriteByte(tLen);
-            ms.Write(titleBytes, 0, tLen - 1);
-            ms.WriteByte(0);
-        }
-        await SendPacketAsync(target, 11, ms.ToArray());
-    }
-
-    private static byte[] BuildRoomInfoPacket(uint op, TownRoom rm, int ownerSessionId)
-    {
-        byte[] titleBytes = Cp949.GetBytes(rm.Title);
-        byte tLen = (byte)Math.Min(titleBytes.Length + 1, 255);
-        // [uint32 op][uint16 roomId][5B hdr: status=1, flags=1(no pw), type=0, max, cur=0][byte tLen][title\0][uint32 0][uint32 owner]
-        var pkt = new byte[4 + 2 + 5 + 1 + tLen + 8];
-        BinaryPrimitives.WriteUInt32LittleEndian(pkt.AsSpan(0, 4), op);
-        BinaryPrimitives.WriteUInt16LittleEndian(pkt.AsSpan(4, 2), rm.RoomId);
-        pkt[6] = 1;           // status
-        pkt[7] = 0x01;        // bit 0 = 1 (no 16B password follows)
-        pkt[8] = 0;           // type
-        pkt[9] = rm.MaxUsers;
-        pkt[10] = 0;          // 0 inline user structs (members sent via Ch11 op=2)
-        pkt[11] = tLen;
-        titleBytes.AsSpan(0, tLen - 1).CopyTo(pkt.AsSpan(12));
-        BinaryPrimitives.WriteUInt32LittleEndian(pkt.AsSpan(12 + tLen + 4, 4), (uint)ownerSessionId);
-        return pkt;
-    }
-
-    private static byte[] BuildChatRoomUserEntry(ClientSession m, byte slot, uint opPrefix = 0, bool includeOp = false)
+    /// <summary>
+    /// ChatRoom 83B 유저 엔트리: [u32 sid][계정 ID 16B][아바타 128B 구조의 앞 60B][방향][자리][표정].
+    /// 클라는 ID 칸을 이름표로 쓰고 로그인 계정 ID 와 비교해 '나'를 판별하며, sid 가 아니라 ID 로 스프라이트를 찾는다.
+    /// </summary>
+    private static byte[] BuildChatRoomUserEntry(ClientSession m, uint opPrefix = 0, bool includeOp = false)
     {
         int offset = includeOp ? 4 : 0;
         var buf = new byte[offset + 83];
         if (includeOp) BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), opPrefix);
         var entry = buf.AsSpan(offset, 83);
         BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(0, 4), (uint)m.SessionId);
-        WriteCString(entry.Slice(4, 17), m.Avatar!.Name);
-        WriteCString(entry.Slice(21, 21), m.Avatar.GuildName);
-        m.Avatar.EquipBlob.AsSpan(0, Math.Min(16, m.Avatar.EquipBlob.Length)).CopyTo(entry.Slice(44, 16));
-        entry[80] = 0;
-        entry[81] = slot;
+        WriteAvatarInfo76(entry.Slice(4, 76), m);
+        entry[80] = m.ChatDir;
+        entry[81] = m.ChatSeat;
         entry[82] = 0;
         return buf;
     }
@@ -1099,28 +602,20 @@ public static class Program
         ushort roomId = target.CurrentChatRoomId == 0 ? (ushort)1 : target.CurrentChatRoomId;
         var rooms = world.GetTownRooms(target.CurrentAgent);
         var rm = rooms.FirstOrDefault(r => r.RoomId == roomId) ?? rooms.FirstOrDefault()
-            ?? new TownRoom(roomId, target.CurrentAgent, "4LEAF 자유방", 1, 8, 0x01);
+            ?? new TownRoom(roomId, target.CurrentAgent, "4LEAF 자유방", 8);
 
         // Ch11 op=0 Room Info
-        await SendPacketAsync(target, 11, BuildRoomInfoPacket(0, rm, target.SessionId));
+        await SendPacketAsync(target, 11, BuildRoomInfoPacket(0, rm, world));
 
         // Ch11 op=2 Room UserList: [uint32 2][N * 83B]
-        var members = world.GetRoomMembers(target.CurrentAgent)
-            .Where(m => m.InChatRoom && m.CurrentChatRoomId == roomId && m.Avatar is not null)
-            .ToList();
+        var members = ChatRoomMembers(world, target.CurrentAgent, roomId);
         var listPkt = new byte[4 + members.Count * 83];
         BinaryPrimitives.WriteUInt32LittleEndian(listPkt.AsSpan(0, 4), 2);
         for (int i = 0; i < members.Count; i++)
-            BuildChatRoomUserEntry(members[i], (byte)i).CopyTo(listPkt.AsSpan(4 + i * 83, 83));
+            BuildChatRoomUserEntry(members[i]).CopyTo(listPkt.AsSpan(4 + i * 83, 83));
         await SendPacketAsync(target, 11, listPkt);
 
-        // Ch11 op=7 System Chat: [uint32 7][byte 0][text\0]
-        byte[] msgBytes = Cp949.GetBytes($"[{rm.Title}] 채팅방에 입장했습니다.");
-        var sysPkt = new byte[5 + msgBytes.Length + 1];
-        BinaryPrimitives.WriteUInt32LittleEndian(sysPkt.AsSpan(0, 4), 7);
-        sysPkt[4] = 0;
-        msgBytes.CopyTo(sysPkt.AsSpan(5));
-        await SendPacketAsync(target, 11, sysPkt);
+        // 입장 안내는 보내지 않는다: op7 [0][text] 는 클라가 "- text 님은 이 방에 없습니다. -" 로 찍는 귓속말 실패 알림이다(실클라 확인).
     }
 
     private static async Task SendUserListPacketAsync(ClientSession target, ushort channel, uint op, byte flagByte, WorldState world)
@@ -1136,9 +631,7 @@ public static class Program
         {
             var m = members[i];
             var entry = resp.AsSpan(5 + i * 42, 42);
-            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(0, 4), (uint)m.SessionId);
-            WriteCString(entry.Slice(4, 17), m.Avatar!.Name);
-            WriteCString(entry.Slice(21, 21), m.Avatar.GuildName);
+            WriteUser42(entry, m);
         }
         await SendPacketAsync(target, channel, resp);
     }
@@ -1149,9 +642,7 @@ public static class Program
         var resp = new byte[4 + 42];
         BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), op);
         var entry = resp.AsSpan(4, 42);
-        BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(0, 4), (uint)joined.SessionId);
-        WriteCString(entry.Slice(4, 17), joined.Avatar.Name);
-        WriteCString(entry.Slice(21, 21), joined.Avatar.GuildName);
+        WriteUser42(entry, joined);
 
         foreach (var m in world.GetRoomMembers(joined.CurrentAgent))
         {
@@ -1182,300 +673,23 @@ public static class Program
         await SendPacketAsync(target, channel, outPkt);
     }
 
-    private static async Task HandleShopPacketAsync(ClientSession session, byte[] payload, GameRepository repo, WorldState world)
-    {
-        uint shopOp = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(0, 4));
-        bool isCardShop = session.CurrentAgent.Equals("CardShop", StringComparison.OrdinalIgnoreCase);
-        Console.WriteLine($"    -> Shop Ch10 op=0x{shopOp:X} len={payload.Length} (agent={session.CurrentAgent})");
-
-        if (isCardShop)
-        {
-            await HandleCardShopPacketAsync(session, shopOp, payload, repo, world);
-            return;
-        }
-
-        if (shopOp == 1 && payload.Length >= 6)
-        {
-            byte subType = payload[5];
-            var items = world.Catalog.GetBySubType(subType, limit: 50);
-            var resp = new byte[4 + items.Count * 4];
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 6); // opcode 6 = ItemList
-            for (int i = 0; i < items.Count; i++)
-                BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4 + i * 4, 4), items[i].ItemId);
-            await SendPacketAsync(session, 10, resp);
-        }
-        else if (shopOp == 2 && payload.Length >= 8 && session.Avatar is not null)
-        {
-            // Select/Inspect shop item -> respond with op=7 [uint32 7][uint32 itemId][uint32 gp][uint32 price][byte flag=0]
-            uint itemId = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            const uint defaultPrice = 500;
-            var resp = new byte[17];
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 7);
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), itemId);
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(8, 4), session.Avatar.Gp);
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(12, 4), defaultPrice);
-            resp[16] = 0;
-            await SendPacketAsync(session, 10, resp);
-        }
-        else if (shopOp == 3 && payload.Length >= 8 && session.Avatar is not null)
-        {
-            // Sell owned item -> remove from avatar_items, sync blobs, and refund 250 GP
-            uint itemId = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            if (repo.RemoveAvatarItem(session.Avatar.Id, itemId))
-            {
-                const int refundGp = 250;
-                var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, refundGp, 0, $"Sell item {itemId}");
-                if (ok)
-                {
-                    session.Avatar = SyncBagAndEquipBlobs(session.Avatar with { Gp = newGp, Fp = newFp }, repo);
-                    Console.WriteLine($"    -> Shop Sell OK: item={itemId} newGP={newGp}");
-                }
-            }
-        }
-        else if (shopOp == 4 && payload.Length >= 8 && session.Avatar is not null)
-        {
-            // Buy shop item -> deduct GP, persist to avatar_items, and sync EquipBlob + ExtraBlob
-            uint itemId = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            if (world.Catalog.TryGetItem(itemId, out var item))
-            {
-                const int defaultPrice = 500;
-                var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, -defaultPrice, 0, $"Buy {item.Name}");
-                if (ok)
-                {
-                    int nextPos = repo.GetAvatarItems(session.Avatar.Id).Count;
-                    repo.AddAvatarItem(session.Avatar.Id, itemId, pos: nextPos, subType: item.SubType, isEquipped: true);
-                    session.Avatar = SyncBagAndEquipBlobs(session.Avatar with { Gp = newGp, Fp = newFp }, repo);
-                    Console.WriteLine($"    -> Shop Buy OK: item={itemId} '{item.Name}' newGP={newGp}");
-                }
-            }
-        }
-    }
-
-    private static async Task HandleCardShopPacketAsync(ClientSession session, uint shopOp, byte[] payload, GameRepository repo, WorldState world)
-    {
-        if (shopOp == 1 && payload.Length >= 5)
-        {
-            byte subType = payload[4];
-            var cards = world.Catalog.GetCardsBySubType(subType, limit: 50);
-            var resp = new byte[4 + cards.Count * 4];
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 6); // CardList
-            for (int i = 0; i < cards.Count; i++)
-                BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4 + i * 4, 4), cards[i].CardId);
-            await SendPacketAsync(session, 10, resp);
-        }
-        else if (shopOp == 2 && payload.Length >= 8 && session.Avatar is not null)
-        {
-            uint cardId = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            const uint cardPrice = 300;
-            var resp = new byte[17];
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 7);
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), cardId);
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(8, 4), session.Avatar.Gp);
-            BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(12, 4), cardPrice);
-            resp[16] = 0;
-            await SendPacketAsync(session, 10, resp);
-        }
-        else if (shopOp == 3 && payload.Length >= 8 && session.Avatar is not null)
-        {
-            uint cardId = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            var owned = repo.GetAvatarCards(session.Avatar.Id).FirstOrDefault(c => c.CardId == cardId && c.Quantity > 0);
-            if (owned is not null)
-            {
-                const int sellPrice = 150;
-                repo.AddAvatarCard(session.Avatar.Id, cardId, -1);
-                var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, sellPrice, 0, $"Sell Card {cardId}");
-                if (ok)
-                {
-                    session.Avatar = session.Avatar with { Gp = newGp, Fp = newFp };
-                    Console.WriteLine($"    -> CardShop Sell OK: card={cardId} newGP={newGp}");
-                }
-            }
-        }
-        else if (shopOp == 4 && payload.Length >= 5 && session.Avatar is not null)
-        {
-            byte subType = payload[4];
-            var pool = world.Catalog.GetCardsBySubType(subType, limit: 150);
-            if (pool.Count > 0)
-            {
-                var card = pool[Random.Shared.Next(pool.Count)];
-                const int packPrice = 300;
-                var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, -packPrice, 0, $"Buy CardPack {card.Name}");
-                if (ok)
-                {
-                    session.Avatar = session.Avatar with { Gp = newGp, Fp = newFp };
-                    repo.AddAvatarCard(session.Avatar.Id, card.CardId, 1);
-                    Console.WriteLine($"    -> CardShop Pack OK: card={card.CardId} '{card.Name}' newGP={newGp}");
-                }
-            }
-        }
-        else if (shopOp == 5 && payload.Length >= 8 && session.Avatar is not null)
-        {
-            uint cardId = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4));
-            if (world.Catalog.TryGetCard(cardId, out var card))
-            {
-                const int cardPrice = 300;
-                var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, -cardPrice, 0, $"Buy Card {card.Name}");
-                if (ok)
-                {
-                    session.Avatar = session.Avatar with { Gp = newGp, Fp = newFp };
-                    repo.AddAvatarCard(session.Avatar.Id, cardId, 1);
-                    Console.WriteLine($"    -> CardShop Buy OK: card={cardId} '{card.Name}' newGP={newGp}");
-                }
-            }
-        }
-    }
-
     private static async Task HandleChatTownPacketAsync(ClientSession session, ushort ch, byte[] payload, WorldState world)
     {
         uint op = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(0, 4));
         Console.WriteLine($"    -> ChatTown Ch{ch} op=0x{op:X} len={payload.Length} (agent={session.CurrentAgent}, inRoom={session.InChatRoom})");
 
-        if (ch == 11 && !session.InChatRoom)
+        if (session.Avatar is null) return;
+        if (ch == 11)
         {
-            if (op == 0 && payload.Length >= 6 && session.Avatar is not null)
-            {
-                // Enter ChatRoom from ChatTownMap: [uint32 0][uint16 roomId]
-                ushort reqId = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(4, 2));
-                var rooms = world.GetTownRooms(session.CurrentAgent);
-                var rm = rooms.FirstOrDefault(r => r.RoomId == reqId) ?? rooms.FirstOrDefault();
-                if (rm is null) return;
-                ushort roomId = rm.RoomId;
-
-                var leavePkt = new byte[8];
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(0, 4), 2); // ChatTownMap Ch11 op=2 UserLeave
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(4, 4), (uint)session.SessionId);
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => !m.InChatRoom && m.SessionId != session.SessionId))
-                    await SendPacketAsync(m, 11, leavePkt);
-
-                session.InChatRoom = true;
-                session.CurrentChatRoomId = roomId;
-
-                // Close Ch11 and send Ch10 op=4 so ChatTown::OnConnected(11) toggles 0->1 (ChatRoom)
-                await SendPacketAsync(session, 0, [0x03, 0x00, 0x0B, 0x00]); // CloseChannel(11)
-                await SendPacketAsync(session, 10, [0x04, 0x00, 0x00, 0x00]); // Ch10 op=4 -> OpenCh(11)
-
-                byte slot = (byte)Math.Max(0, world.GetRoomMembers(session.CurrentAgent).Count(m => m.InChatRoom && m.CurrentChatRoomId == roomId) - 1);
-                var enterPkt = BuildChatRoomUserEntry(session, slot, opPrefix: 3, includeOp: true); // ChatRoom Ch11 op=3 UserEnter
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => m.InChatRoom && m.CurrentChatRoomId == roomId && m.SessionId != session.SessionId))
-                    await SendPacketAsync(m, 11, enterPkt);
-                return;
-            }
-            if (op == 1 && payload.Length >= 6 && session.Avatar is not null)
-            {
-                // Empty slot clicked -> reserve slot and reply Ch11 op=4 (6B) to open CreateRoom dialog
-                ushort slotId = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(4, 2));
-                session.PendingChatRoomSlot = slotId;
-                var resp = new byte[6];
-                BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 4); // ChatTownMap Ch11 op=4 RoomAdd/Reserve
-                BinaryPrimitives.WriteUInt16LittleEndian(resp.AsSpan(4, 2), slotId);
-                await SendPacketAsync(session, 11, resp);
-                return;
-            }
-            if (op == 2)
-            {
-                // Cancel CreateRoom -> remove reserved slot via Ch11 op=5
-                if (session.PendingChatRoomSlot != 0)
-                {
-                    var remPkt = new byte[6];
-                    BinaryPrimitives.WriteUInt32LittleEndian(remPkt.AsSpan(0, 4), 5); // ChatTownMap Ch11 op=5 RoomRemove
-                    BinaryPrimitives.WriteUInt16LittleEndian(remPkt.AsSpan(4, 2), session.PendingChatRoomSlot);
-                    await SendPacketAsync(session, 11, remPkt);
-                    session.PendingChatRoomSlot = 0;
-                }
-                return;
-            }
-            if (op == 3 && payload.Length >= 8 && session.Avatar is not null)
-            {
-                // CreateRoom from ChatTownMap: [uint32 3][byte roomType][byte maxUsers][byte lockFlag][byte titleLen][title\0][optional 16B pw]
-                byte maxUsers = payload[5] == 0 ? (byte)8 : payload[5];
-                byte lockFlag = payload[6];
-                byte titleLen = payload[7];
-                string title = titleLen > 0 && 8 + titleLen <= payload.Length
-                    ? ReadCString(payload, 8, titleLen)
-                    : $"{session.Avatar.Name}의 방";
-                if (string.IsNullOrWhiteSpace(title)) title = $"{session.Avatar.Name}의 방";
-
-                var rooms = world.GetTownRooms(session.CurrentAgent);
-                ushort newId = session.PendingChatRoomSlot != 0
-                    ? session.PendingChatRoomSlot
-                    : (rooms.Count == 0 ? (ushort)1 : (ushort)(rooms.Max(r => r.RoomId) + 1));
-                session.PendingChatRoomSlot = 0;
-                byte flags = (byte)(lockFlag == 0 ? 0x01 : 0x00);
-                var rm = new TownRoom(newId, session.CurrentAgent, title, 1, maxUsers, flags);
-                lock (rooms) { rooms.Add(rm); }
-
-                var leavePkt = new byte[8];
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(0, 4), 2); // ChatTownMap Ch11 op=2 UserLeave
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(4, 4), (uint)session.SessionId);
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => !m.InChatRoom && m.SessionId != session.SessionId))
-                    await SendPacketAsync(m, 11, leavePkt);
-
-                session.InChatRoom = true;
-                session.CurrentChatRoomId = newId;
-
-                await SendPacketAsync(session, 0, [0x03, 0x00, 0x0B, 0x00]); // CloseChannel(11)
-                await SendPacketAsync(session, 10, [0x04, 0x00, 0x00, 0x00]); // Ch10 op=4 -> OpenCh(11) in ChatRoom
-                return;
-            }
-            if (op == 4 && payload.Length > 4)
-            {
-                // Lobby Chat: [uint32 4][text\0] -> broadcast Ch11 op=8 [uint32 8][uint32 sessionId][text\0]
-                string chatText = ReadCString(payload, 4, payload.Length - 4);
-                byte[] textBytes = Cp949.GetBytes(chatText);
-                var outPkt = new byte[8 + textBytes.Length + 1];
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 8);
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-                textBytes.CopyTo(outPkt.AsSpan(8));
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => !m.InChatRoom))
-                    await SendPacketAsync(m, 11, outPkt);
-                return;
-            }
+            if (session.InChatRoom) await HandleChatRoomAsync(session, op, payload, world);
+            else await HandleTownMapAsync(session, op, payload, world);
+            return;
         }
-        else if (ch == 11 && session.InChatRoom)
+        // 지도에서 방 정보 보기: Ch10 [u32 0][u32 2][u16 slot]
+        if (ch == 10 && op == 0 && payload.Length >= 10 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 2)
         {
-            if (op == 1 && payload.Length > 4)
-            {
-                // ChatRoom Chat: [uint32 1][text\0] -> broadcast Ch11 op=6 [uint32 6][uint32 sessionId][byte chatType=1][text\0]
-                string chatText = ReadCString(payload, 4, payload.Length - 4);
-                byte[] textBytes = Cp949.GetBytes(chatText);
-                var outPkt = new byte[9 + textBytes.Length + 1];
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 6);
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-                outPkt[8] = 1; // normal chat
-                textBytes.CopyTo(outPkt.AsSpan(9));
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => m.InChatRoom && m.CurrentChatRoomId == session.CurrentChatRoomId))
-                    await SendPacketAsync(m, 11, outPkt);
-                return;
-            }
-            if (op == 3 && payload.Length >= 5)
-            {
-                // ChatRoom Action/Move: [uint32 3][byte subOp][data...] -> broadcast Ch11 op=8 [uint32 8][uint32 sessionId][byte subOp][data...]
-                if (payload.Length >= 6 && payload[4] == 2)
-                    session.PosX = payload[5];
-                var outPkt = new byte[8 + (payload.Length - 4)];
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 8);
-                BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
-                payload.AsSpan(4).CopyTo(outPkt.AsSpan(8));
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => m.InChatRoom && m.CurrentChatRoomId == session.CurrentChatRoomId))
-                    await SendPacketAsync(m, 11, outPkt);
-                return;
-            }
-            if (op == 0)
-            {
-                // ChatRoom Exit: [uint32 0]
-                ushort oldRoom = session.CurrentChatRoomId;
-                var leavePkt = new byte[8];
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(0, 4), 4); // ChatRoom Ch11 op=4 UserLeave
-                BinaryPrimitives.WriteUInt32LittleEndian(leavePkt.AsSpan(4, 4), (uint)session.SessionId);
-                foreach (var m in world.GetRoomMembers(session.CurrentAgent).Where(m => m.InChatRoom && m.CurrentChatRoomId == oldRoom && m.SessionId != session.SessionId))
-                    await SendPacketAsync(m, 11, leavePkt);
-
-                session.InChatRoom = false;
-                session.CurrentChatRoomId = 0;
-                await SendPacketAsync(session, 0, [0x03, 0x00, 0x0B, 0x00]); // CloseChannel(11)
-                await SendPacketAsync(session, 10, [0x04, 0x00, 0x00, 0x00]); // Ch10 op=4 -> OpenCh(11) in ChatTownMap
-                return;
-            }
+            await SendTownRoomDetailAsync(session, BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(8, 2)), world);
+            return;
         }
 
         // Legacy/fallback chat (op=8) or move (op=5)
@@ -1507,45 +721,6 @@ public static class Program
         }
     }
 
-    private static AvatarRecord SyncBagAndEquipBlobs(AvatarRecord av, GameRepository repo)
-    {
-        var items = repo.GetAvatarItems(av.Id);
-        var extra = new byte[160];
-        var equip = new byte[16];
-
-        int count = Math.Min(items.Count, 32);
-        for (int i = 0; i < count; i++)
-        {
-            var item = items[i];
-            int slotOff = 4 + i * 4;
-            BinaryPrimitives.WriteUInt16LittleEndian(extra.AsSpan(slotOff, 2), (ushort)item.ItemId);
-            BinaryPrimitives.WriteUInt16LittleEndian(extra.AsSpan(slotOff + 2, 2), (ushort)item.SubType);
-            if (item.IsEquipped)
-            {
-                extra[i >> 3] |= (byte)(1 << (i & 7));
-                int slotIdx = item.SubType >= 3 && item.SubType <= 9 ? item.SubType - 3 : -1;
-                if (slotIdx < 0 || BinaryPrimitives.ReadUInt16LittleEndian(equip.AsSpan(slotIdx * 2, 2)) != 0)
-                {
-                    slotIdx = -1;
-                    for (int s = 0; s < 8; s++)
-                    {
-                        if (BinaryPrimitives.ReadUInt16LittleEndian(equip.AsSpan(s * 2, 2)) == 0)
-                        {
-                            slotIdx = s;
-                            break;
-                        }
-                    }
-                }
-                if (slotIdx >= 0)
-                    BinaryPrimitives.WriteUInt16LittleEndian(equip.AsSpan(slotIdx * 2, 2), (ushort)item.ItemId);
-            }
-        }
-
-        repo.UpdateAvatarEquipBlob(av.Id, equip);
-        repo.UpdateAvatarExtraBlob(av.Id, extra);
-        return av with { EquipBlob = equip, ExtraBlob = extra };
-    }
-
     private static (uint ElapsedSeconds, uint EarnedGp) AwardSessionTimeGp(ClientSession session, GameRepository repo)
     {
         if (session.Avatar is null) return (0, 0);
@@ -1554,6 +729,7 @@ public static class Program
         if (!session.SessionGpAwarded)
         {
             session.SessionGpAwarded = true;
+            if (session.AccountId is not null) repo.AddPlaySeconds(session.AccountId, elapsedSec);
             var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, (int)earnedGp, 0, $"SessionTime ({elapsedSec}s)");
             if (ok)
             {
@@ -1570,11 +746,42 @@ public static class Program
         dest[0x00] = av.CharId;
         WriteCString(dest.Slice(0x01, 20), av.Name);
         dest[0x15] = (byte)Math.Clamp(av.Level - 1, 0, 254);
-        av.EquipBlob.AsSpan(0, Math.Min(16, av.EquipBlob.Length)).CopyTo(dest.Slice(0x1C, 16));
+        av.EquipBlob.AsSpan(0, Math.Min(32, av.EquipBlob.Length)).CopyTo(dest.Slice(0x1C, 32));
         if (!string.IsNullOrEmpty(av.GuildName))
             WriteCString(dest.Slice(0x54, 24), av.GuildName);
         BinaryPrimitives.WriteUInt32LittleEndian(dest.Slice(0x6C, 4), av.Gp);
         BinaryPrimitives.WriteUInt16LittleEndian(dest.Slice(0x70, 2), av.Fp);
+    }
+
+    /// <summary>
+    /// 42B 유저 엔트리: [u32 sid][ID 17B][NickName 21B]. ID 칸 = 계정 ID(목록 표시·채팅 화자명), NickName 칸 = 아바타 이름(클라는 표시하지 않음).
+    /// </summary>
+    private static void WriteUser42(Span<byte> entry, ClientSession s)
+    {
+        entry.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(0, 4), (uint)s.SessionId);
+        WriteCString(entry.Slice(4, 16), IdOf(s));
+        WriteCString(entry.Slice(21, 21), s.Avatar?.Name ?? "");
+    }
+
+    /// <summary>방 안 유저 정보 76B: [계정 ID 16B][아바타 128B 구조의 앞 60B(몸 @0x10, 이름 @0x11, 장착 u16x16 @0x2C)].</summary>
+    private static void WriteAvatarInfo76(Span<byte> dest, ClientSession s)
+    {
+        dest.Clear();
+        WriteCString(dest.Slice(0, 16), IdOf(s));
+        if (s.Avatar is null) return;
+        Span<byte> av = stackalloc byte[128];
+        WriteAvatarStruct(av, s.Avatar);
+        av.Slice(0, 60).CopyTo(dest.Slice(16, 60));
+    }
+
+    /// <summary>로그인 응답 헤더 +0x1C: bit0 = 여성 계정(아바타 생성 화면이 여성 캐릭터 세트를 보여 줌), bit1 = 운영자.</summary>
+    private static byte LoginFlags(GameRepository repo, string accountId, bool isOperator)
+    {
+        // 주민번호 패킹 8B 의 마지막 바이트 = 뒷자리 첫 숫자(4Leaf.dll 40002BD0): 2, 4 = 여성
+        var ssn = repo.GetAccountProfile(accountId)?.SsnBlob;
+        bool female = ssn is { Length: >= 8 } && ssn[7] is 2 or 4;
+        return (byte)((female ? 1 : 0) | (isOperator ? 2 : 0));
     }
 
     private static string ReadCString(byte[] buf, int offset, int maxLen)

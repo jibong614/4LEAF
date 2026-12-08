@@ -5,11 +5,21 @@ using System.Text;
 
 namespace FourLeafServer;
 
-public static class SelfTest
+public static partial class SelfTest
 {
     private static void Assert(bool cond, string msg)
     {
         if (!cond) throw new Exception($"ASSERTION FAILED: {msg}");
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> cond, string msg, int timeoutMs = 5000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!cond())
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs) throw new Exception($"ASSERTION FAILED (timeout {timeoutMs}ms): {msg}");
+            await Task.Delay(20);
+        }
     }
 
     private static string ReadCString(byte[] buf, int offset, int maxLen, Encoding enc)
@@ -64,9 +74,9 @@ public static class SelfTest
         repo.CreateAccount("test", "1234", "테스터", null, "Q", "A");
         repo.CreateAvatar("test", 1, "test", 10, 10000, 500);
 
-        var catalog = ItemCatalog.LoadFromPak(@"C:\4LEAF\DBInfo.pak", cp949);
-        Assert(catalog.Count > 100 && catalog.CardCount > 100, $"ItemCatalog loaded {catalog.Count} items, {catalog.CardCount} cards from DBInfo.pak");
-        var world = new WorldState { Catalog = catalog };
+        var catalog = ItemCatalog.LoadFromPak(ServerConfig.Load().DbInfoPakPath, cp949);
+        Assert(catalog.Count > 900 && catalog.CardCount > 90, $"ItemCatalog loaded {catalog.Count} items, {catalog.CardCount} cards from DBInfo.pak");
+        var world = new WorldState { Catalog = catalog, Repo = repo };
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -135,7 +145,7 @@ public static class SelfTest
             cp949.GetBytes("보리스").CopyTo(mk, 9);
             await SendFrameAsync(s, 1, mk);
             (ch, p) = await RecvFrameAsync(s);
-            Assert(p.Length == 8 + 1 + 128 && p[4] == 0 && p[8] == 0, "Create Avatar");
+            Assert(p.Length == 8 + 1 + 128 && p[4] == 0 && p[8] == 1, "Create Avatar (count after create = 1)");
             Assert(ReadCString(p, 10, 20, cp949) == "보리스", "Avatar Name == 보리스");
             Console.WriteLine("[PASS] 6. Create Avatar (0x06, '보리스' -> SQLite)");
 
@@ -157,6 +167,7 @@ public static class SelfTest
             await SendFrameAsync(s, 1, goodLogin);
             (ch, p) = await RecvFrameAsync(s);
             Assert(p.Length == 8 + 1045 && p[8 + 30] == 1, "Login avatarCount == 1");
+            Assert(ReadCString(p, 8, 16, cp949) == "newuser", "Login header carries account ID (self detection)");
             Assert(ReadCString(p, 8 + 154, 20, cp949) == "보리스", "Loaded Avatar from SQLite");
             Console.WriteLine("[PASS] 7. Login & Password Validation (0x01)");
 
@@ -252,15 +263,18 @@ public static class SelfTest
             Assert(ch == 0 && p[0] == 2 && p[2] == 11, "OpenAck(11) in ChatRoom");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4, 2)) == 0x60, "ChatRoom Ch11 op=0 RoomInfo(0x60)");
+            Assert((p[7] & 1) == 0 && ReadCString(p, p.Length - 16, 16, cp949) == "newuser", "RoomInfo carries host account ID (flags bit0 = 0) -> host buttons");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p.Length == 4 + 83, "ChatRoom Ch11 op=2 Room UserList (83B)");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 7, "ChatRoom Ch11 op=7 Welcome");
+            // 83B = [sid][계정 ID 16][아바타 구조 앞 60B: 몸 @+20, 이름 @+21, 장착 @+48][방향][자리][표정]
+            Assert(ReadCString(p, 4 + 4, 16, cp949) == "newuser" && p[4 + 20] == 2 && ReadCString(p, 4 + 21, 20, cp949) == "보리스" && p[4 + 81] < 15,
+                "ChatRoom entry: ID = account ID (self detection key), body byte, avatar name, seat");
 
             // Room Chat (op=1 -> op=6)
-            var roomChatPkt = new byte[4 + chatMsg.Length];
+            var roomChatPkt = new byte[5 + chatMsg.Length]; // [op 1][type 1 = 글][text]
             BinaryPrimitives.WriteUInt32LittleEndian(roomChatPkt.AsSpan(0, 4), 1);
-            chatMsg.CopyTo(roomChatPkt, 4);
+            roomChatPkt[4] = 1;
+            chatMsg.CopyTo(roomChatPkt, 5);
             await SendFrameAsync(s, 11, roomChatPkt);
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 6 && p[8] == 1 && ReadCString(p, 9, p.Length - 9, cp949) == "안녕하세요 포립!", "ChatRoom Ch11 Korean Chat broadcast (op=6)");
@@ -270,14 +284,6 @@ public static class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 8 && p.Length == 10 && p[8] == 2 && p[9] == 9, "ChatRoom Ch11 Move broadcast (op=8)");
 
-            // Move (op=5)
-            var movePkt = new byte[8];
-            BinaryPrimitives.WriteUInt32LittleEndian(movePkt.AsSpan(0, 4), 5);
-            BinaryPrimitives.WriteUInt16LittleEndian(movePkt.AsSpan(4, 2), 400);
-            BinaryPrimitives.WriteUInt16LittleEndian(movePkt.AsSpan(6, 2), 300);
-            await SendFrameAsync(s, 11, movePkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 5 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(6, 2)) == 400, "Ch11 Move broadcast");
             Console.WriteLine("[PASS] 11. ChatTown Ch10->Ch11, RoomList, Lobby Chat & ChatRoom Entry");
 
             // 12. SQLite Items, Cards & Point Logs
@@ -302,79 +308,8 @@ public static class SelfTest
             Assert(repo.GetMemos(av.Name)[0].IsRead, "MarkMemoRead updates is_read");
             Console.WriteLine("[PASS] 12. SQLite Items, Cards, Memos & Point Logs");
 
-            // 13. DressShop Ch10 UserList (op=3)
-            var dsReq = cp949.GetBytes("/WorldMap/MainStreet/DressShop\0");
-            var dsFrame = new byte[8 + dsReq.Length];
-            dsReq.CopyTo(dsFrame, 8);
-            await SendFrameAsync(s, 2, dsFrame);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 2 && ReadCString(p, 8, 32, cp949) == "DressShop", "Ch2 DressShop");
-            await SendFrameAsync(s, 0, [0x01, 0x00, 0x0A, 0x00]); // OpenCh(10)
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for DressShop");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 5 + 42, "DressShop Ch10 op=3 UserList (42B entry)");
-            // Request category subType=5 (Top) -> expects op=6 item list
-            await SendFrameAsync(s, 10, [0x01, 0x00, 0x00, 0x00, 0x01, 0x05]);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 6 && p.Length >= 8, "DressShop Ch10 op=1 -> op=6 ItemList");
-            uint firstItemId = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4));
-            var inspectPkt = new byte[8];
-            BinaryPrimitives.WriteUInt32LittleEndian(inspectPkt.AsSpan(0, 4), 2);
-            BinaryPrimitives.WriteUInt32LittleEndian(inspectPkt.AsSpan(4, 4), firstItemId);
-            await SendFrameAsync(s, 10, inspectPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 7 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == firstItemId, "DressShop op=2 -> op=7 ItemPrice");
-
-            var buyPkt = new byte[8];
-            BinaryPrimitives.WriteUInt32LittleEndian(buyPkt.AsSpan(0, 4), 4);
-            BinaryPrimitives.WriteUInt32LittleEndian(buyPkt.AsSpan(4, 4), firstItemId);
-            await SendFrameAsync(s, 10, buyPkt);
-            await Task.Delay(50);
-            Assert(repo.GetAvatarItems(av.Id).Any(i => i.ItemId == firstItemId), "DressShop op=4 persists purchased item to SQLite");
-            var eqAfterBuy = repo.GetAvatars("newuser")[0].EquipBlob;
-            Assert(BinaryPrimitives.ReadUInt16LittleEndian(eqAfterBuy.AsSpan((5 - 3) * 2, 2)) == firstItemId, "DressShop op=4 updates EquipBlob slot");
-
-            var sellPkt = new byte[8];
-            BinaryPrimitives.WriteUInt32LittleEndian(sellPkt.AsSpan(0, 4), 3);
-            BinaryPrimitives.WriteUInt32LittleEndian(sellPkt.AsSpan(4, 4), firstItemId);
-            await SendFrameAsync(s, 10, sellPkt);
-            await Task.Delay(50);
-            Assert(!repo.GetAvatarItems(av.Id).Any(i => i.ItemId == firstItemId), "DressShop op=3 removes sold item from SQLite");
-            var eqAfterSell = repo.GetAvatars("newuser")[0].EquipBlob;
-            Assert(BinaryPrimitives.ReadUInt16LittleEndian(eqAfterSell.AsSpan((5 - 3) * 2, 2)) == 0, "DressShop op=3 clears EquipBlob slot");
-            Console.WriteLine("[PASS] 13. DressShop Ch10 UserList, Catalog op=1->op=6, Inspect op=2->op=7, Buy op=4, Sell op=3 & EquipBlob");
-
-            // 14. CardShop Ch10 UserList, Catalog op=1->op=6 & Buy op=5
-            var csReq = cp949.GetBytes("/WorldMap/MainStreet/CardShop\0");
-            var csFrame = new byte[8 + csReq.Length];
-            csReq.CopyTo(csFrame, 8);
-            await SendFrameAsync(s, 2, csFrame);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 2 && ReadCString(p, 8, 32, cp949) == "CardShop", "Ch2 CardShop");
-            await SendFrameAsync(s, 0, [0x01, 0x00, 0x0A, 0x00]); // OpenCh(10)
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for CardShop");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3, "CardShop Ch10 op=3 UserList");
-            await SendFrameAsync(s, 10, [0x01, 0x00, 0x00, 0x00, 0x00]); // subType=0 (all cards)
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 6 && p.Length >= 8, "CardShop Ch10 op=1 -> op=6 CardList");
-            uint firstCardId = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4));
-            var buyCardPkt = new byte[8];
-            BinaryPrimitives.WriteUInt32LittleEndian(buyCardPkt.AsSpan(0, 4), 5);
-            BinaryPrimitives.WriteUInt32LittleEndian(buyCardPkt.AsSpan(4, 4), firstCardId);
-            await SendFrameAsync(s, 10, buyCardPkt);
-            await Task.Delay(50);
-            Assert(repo.GetAvatarCards(av.Id).Any(c => c.CardId == firstCardId), "CardShop op=5 persists purchased card to SQLite");
-
-            var sellCardPkt = new byte[8];
-            BinaryPrimitives.WriteUInt32LittleEndian(sellCardPkt.AsSpan(0, 4), 3);
-            BinaryPrimitives.WriteUInt32LittleEndian(sellCardPkt.AsSpan(4, 4), firstCardId);
-            await SendFrameAsync(s, 10, sellCardPkt);
-            await Task.Delay(50);
-            Assert(!repo.GetAvatarCards(av.Id).Any(c => c.CardId == firstCardId), "CardShop op=3 removes sold card from SQLite");
-            Console.WriteLine("[PASS] 14. CardShop Ch10 UserList, Catalog op=1->op=6, Buy op=5 & Sell op=3");
+            // 13~14. 상점 (DressShop / CardShop) — SelfTest.Shops.cs
+            await RunShopTestsAsync(s, cp949, repo, av);
 
             // 15. MainStreet Ch10 Enable (op=0), UserList (op=2) & Welcome Chat (op=5)
             var msReq = cp949.GetBytes("/WorldMap/MainStreet\0");
@@ -387,12 +322,22 @@ public static class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for MainStreet");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0, "MainStreet Ch10 op=0 Enable UI");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && p.Length == 4 + 10 * 36, "MainStreet Ch10 op=0 10 building records (36B)");
+            Assert(ReadCString(p, 4 + 7 * 36, 34, cp949) == "매직카덴", "MainStreet building #8 = 매직카덴 (CardShop)");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p.Length == 5 + 42, "MainStreet Ch10 op=2 UserList (42B entry)");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 9 && p[4] == 1, "MainStreet Ch10 op=9 channel counts");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 5, "MainStreet Ch10 op=5 Welcome Chat");
-            Console.WriteLine("[PASS] 15. MainStreet Ch10 Enable, UserList & Korean Welcome Chat");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 8 && p[4] == 0, "MainStreet Ch10 op=8 current channel");
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p[4] == 1 && p.Length == 5 + 42, "MainStreet Ch10 op=2 UserList (flag=1, 42B entry)");
+            Assert(ReadCString(p, 5 + 4, 17, cp949) == "newuser" && ReadCString(p, 5 + 21, 21, cp949) == "보리스", "42B entry: ID = account ID, NickName = avatar name");
+            await SendFrameAsync(s, 10, [0, 0, 0, 0, .. cp949.GetBytes("광장 채팅\0")]); // C->S 채팅은 op0
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 5 && ReadCString(p, 8, 64, cp949) == "광장 채팅", "MainStreet chat op0 -> op5");
+            await SendFrameAsync(s, 10, [3, 0, 0, 0, 0]); // 같은 채널 선택
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == 3, "MainStreet channel op3 -> op10 err=3");
+            Console.WriteLine("[PASS] 15. MainStreet buildings, channels, UserList, chat(op0->op5)");
 
             // 16. D1Region Ch10 UserList (op=3) & TownCounts (op=2)
             var d1Req = cp949.GetBytes("/WorldMap/D1Region\0");
@@ -405,121 +350,31 @@ public static class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for D1Region");
             (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 1 && p.Length == 4 + 28 * 36, "D1Region Ch10 op=1 28 room counts (7x4)");
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && ReadCString(p, 8, 200, cp949).Contains("\\n"), "D1Region Ch10 op=0 notice (title/body)");
+            (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 5 + 42, "D1Region Ch10 op=3 UserList (42B entry)");
+            await SendFrameAsync(s, 10, [0, 0, 0, 0, .. cp949.GetBytes("지역 채팅\0")]);
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p.Length >= 8, "D1Region Ch10 op=2 TownCounts");
-            Console.WriteLine("[PASS] 16. D1Region Ch10 UserList (op=3) & TownCounts (op=2)");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 6 && ReadCString(p, 8, 64, cp949) == "지역 채팅", "D1Region chat op0 -> op6");
+            Console.WriteLine("[PASS] 16. D1Region room counts, notice, UserList & chat(op0->op6)");
 
-            // 17. D1Lobby (D1_Ispin_1) Ch10 UserList, RoomList, Chat & Create/Leave Room
-            var d1TownReq = cp949.GetBytes("/WorldMap/D1Region/D1_Ispin_1\0");
-            var d1TownFrame = new byte[8 + d1TownReq.Length];
-            d1TownReq.CopyTo(d1TownFrame, 8);
-            await SendFrameAsync(s, 2, d1TownFrame);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 2 && ReadCString(p, 8, 32, cp949) == "D1_Ispin_1", "Ch2 D1_Ispin_1");
-            await SendFrameAsync(s, 0, [0x01, 0x00, 0x0A, 0x00]); // OpenCh(10)
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for D1_Ispin_1");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 201 && p.Length == 5 + 42, "D1Lobby Ch10 op=201 UserList");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 204 && p[4] == 0x03, "D1Lobby Ch10 op=204 RoomList");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 210 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 1, "D1Lobby Ch10 op=210 UserCount=1");
-
-            // Lobby Chat (0xCA -> 209)
-            var d1ChatMsg = cp949.GetBytes("주사위 한판!\0");
-            var d1ChatPkt = new byte[4 + d1ChatMsg.Length];
-            BinaryPrimitives.WriteUInt32LittleEndian(d1ChatPkt.AsSpan(0, 4), 0xCA);
-            d1ChatMsg.CopyTo(d1ChatPkt, 4);
-            await SendFrameAsync(s, 10, d1ChatPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 209 && ReadCString(p, 8, p.Length - 8, cp949) == "주사위 한판!", "D1Lobby Ch10 op=209 Chat broadcast");
-
-            // Create Room (0xC9 -> 205 RoomAdd + 300 EnterWaitRoom + 304 RoomInfo + 303 SlotList + 309 SystemChat)
-            var roomTitle = cp949.GetBytes("즐거운 주사위\0");
-            var createPkt = new byte[4 + 1 + roomTitle.Length + 8];
-            BinaryPrimitives.WriteUInt32LittleEndian(createPkt.AsSpan(0, 4), 0xC9);
-            createPkt[4] = (byte)roomTitle.Length;
-            roomTitle.CopyTo(createPkt, 5);
-            await SendFrameAsync(s, 10, createPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 205 && ReadCString(p, 9, p.Length - 9, cp949) == "즐거운 주사위", "D1Lobby Ch10 op=205 RoomAdd");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 300, "D1Lobby Ch10 op=300 EnterWaitRoom");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 304 && ReadCString(p, 9, p[8], cp949) == "즐거운 주사위", "D1WaitRoom Ch10 op=304 RoomInfo");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 303 && p.Length == 5 + 44, "D1WaitRoom Ch10 op=303 SlotList (44B)");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 309 && p[4] == 0, "D1WaitRoom Ch10 op=309 System Welcome");
-
-            // WaitRoom Chat (0x130 -> 309 mode=1)
-            var wrChat = cp949.GetBytes("준비하세요!\0");
-            var wrChatPkt = new byte[4 + wrChat.Length];
-            BinaryPrimitives.WriteUInt32LittleEndian(wrChatPkt.AsSpan(0, 4), 0x130);
-            wrChat.CopyTo(wrChatPkt, 4);
-            await SendFrameAsync(s, 10, wrChatPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 309 && p[4] == 1 && ReadCString(p, 9, p.Length - 9, cp949) == "준비하세요!", "D1WaitRoom Ch10 op=309 Chat broadcast");
-
-            // WaitRoom Team Change (0x12F subCmd=1 -> op=306 slot=0 subCmd=1 team=2)
-            await SendFrameAsync(s, 10, [0x2F, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02]);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 306 && p[4] == 0 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5, 4)) == 1 && p[9] == 2, "D1WaitRoom Ch10 op=306 Team broadcast");
-
-            // WaitRoom Settings Update (0x12E -> op=305)
-            await SendFrameAsync(s, 10, [0x2E, 0x01, 0x00, 0x00, 0x01, 0x00]);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 305 && p[4] == 0x01, "D1WaitRoom Ch10 op=305 Settings broadcast");
-
-            // Query D1Lobby RoomInfo (0x66 -> op=102)
-            await SendFrameAsync(s, 10, [0x66, 0x00, 0x00, 0x00, 0x01]);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 102 && ReadCString(p, 10, p[9], cp949) == "즐거운 주사위", "D1Lobby Ch10 op=102 RoomInfo");
-
-            // Start Dice Game (0xBC4 -> 0xBC5) & In-game Dice Chat (0x138B)
-            await SendFrameAsync(s, 10, [0xC4, 0x0B, 0x00, 0x00]);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0xBC5, "D1WaitRoom Ch10 op=0xBC5 StartGame");
-
-            var diceMsg = cp949.GetBytes("주사위 굴려!\0");
-            var diceChatPkt = new byte[5 + diceMsg.Length];
-            BinaryPrimitives.WriteUInt32LittleEndian(diceChatPkt.AsSpan(0, 4), 0x138B);
-            diceChatPkt[4] = 1;
-            diceMsg.CopyTo(diceChatPkt, 5);
-            await SendFrameAsync(s, 10, diceChatPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0x138B && ReadCString(p, 9, p.Length - 9, cp949) == "주사위 굴려!", "Dice In-game Ch10 op=0x138B Chat");
-
-            // Dice.dll in-game sync relay (0xFA6)
-            var syncPkt = new byte[12];
-            BinaryPrimitives.WriteUInt32LittleEndian(syncPkt.AsSpan(0, 4), 0xFA6);
-            BinaryPrimitives.WriteUInt32LittleEndian(syncPkt.AsSpan(4, 4), 1);
-            BinaryPrimitives.WriteUInt32LittleEndian(syncPkt.AsSpan(8, 4), 6);
-            await SendFrameAsync(s, 10, syncPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0xFA6 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(8, 4)) == 6, "Dice In-game Ch10 op=0xFA6 Sync relay");
-
-            // Leave WaitRoom (0x12C -> 206 RoomRemove + 200 ShowLobby)
-            await SendFrameAsync(s, 10, [0x2C, 0x01, 0x00, 0x00]);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 206, "D1Lobby Ch10 op=206 RoomRemove");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 200, "D1Lobby Ch10 op=200 ReturnLobby");
-            Console.WriteLine("[PASS] 17. D1Lobby & D1WaitRoom Ch10 RoomCreate, RoomInfo, SlotList, Chat & Leave");
+            // 17. 주사위의 잔영 로비·대기실 (1인) — SelfTest.Dice.cs
+            await RunDiceSoloTestAsync(s, cp949);
 
             // 18. Channel 3 Memo Send (op=6 -> SQLite memos)
             var memoReceiver = cp949.GetBytes("test");
             var memoBody = cp949.GetBytes("채널3 쪽지 테스트!\0");
-            var memoPkt = new byte[24 + memoBody.Length];
+            var memoPkt = new byte[25 + memoBody.Length];
             BinaryPrimitives.WriteUInt32LittleEndian(memoPkt.AsSpan(0, 4), 0x55667788);
             BinaryPrimitives.WriteUInt32LittleEndian(memoPkt.AsSpan(4, 4), 6);
             memoReceiver.CopyTo(memoPkt, 8);
-            memoBody.CopyTo(memoPkt, 24);
+            memoPkt[24] = 1; // kind 1 = 일반 쪽지
+            memoBody.CopyTo(memoPkt, 25);
             await SendFrameAsync(s, 3, memoPkt);
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)) == 0x55667788 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Ch3 Memo op=6 ack");
+            Assert(ch == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)) == 0x55667788 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0x15, "Ch3 Memo op=6 to offline user -> code 0x15");
             var savedMemos = repo.GetMemos("test");
             Assert(savedMemos.Any(m => m.SenderName == "보리스" && m.Content == "채널3 쪽지 테스트!"), "Ch3 Memo saved to SQLite");
             Console.WriteLine("[PASS] 18. Channel 3 Memo Send (op=6) & SQLite Persistence");
@@ -535,9 +390,9 @@ public static class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for KnightsRegion");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 5 + 42, "KnightsRegion Ch10 op=3 UserList");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 1 && p.Length == 4 + 6 * 36 && ReadCString(p, 4, 34, cp949) == "KT_Plain01", "KnightsRegion Ch10 op=1 6 town records");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2, "KnightsRegion Ch10 op=2 TownCounts");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 5 + 42, "KnightsRegion Ch10 op=3 UserList");
 
             var ehReq = cp949.GetBytes("/WorldMap/MainStreet/EventHall\0");
             var ehFrame = new byte[8 + ehReq.Length];
@@ -552,8 +407,6 @@ public static class SelfTest
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0, "EventHall Ch10 op=0 Enable");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p.Length == 5 + 42, "EventHall Ch10 op=2 UserList");
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 5, "EventHall Ch10 op=5 Welcome Chat");
 
             var shReq = cp949.GetBytes("/WorldMap/MainStreet/EventHall/SpeechHall\0");
             var shFrame = new byte[8 + shReq.Length];
@@ -565,137 +418,38 @@ public static class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 0 && p[0] == 2 && p[2] == 10, "OpenAck(10) for SpeechHall");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 4, "SpeechHall Ch10 op=4 OpenCh11");
-            Console.WriteLine("[PASS] 19. KnightsRegion, EventHall/Office & SpeechHall/SeminarHall Handlers");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && p.Length == 4, "SpeechHall Ch10 op=0 (Map init -> OpenCh11)");
+            Console.WriteLine("[PASS] 19. KnightsRegion, EventHall & SpeechHall Ch10 init");
 
-            // 20. Two-Client Concurrent Broadcast (D1Lobby UserEnter, RoomAdd, D1WaitRoom Join & Dice Sync)
-            var c1D1Req = cp949.GetBytes("/WorldMap/D1Region/D1_Ispin_1\0");
-            var c1D1Frame = new byte[8 + c1D1Req.Length];
-            c1D1Req.CopyTo(c1D1Frame, 8);
-            await SendFrameAsync(s, 2, c1D1Frame);
-            (ch, p) = await RecvFrameAsync(s);
-            await SendFrameAsync(s, 0, [0x01, 0x00, 0x0A, 0x00]); // OpenCh(10)
-            (ch, p) = await RecvFrameAsync(s); // OpenAck
-            (ch, p) = await RecvFrameAsync(s); // op=201 UserList
-            (ch, p) = await RecvFrameAsync(s); // op=204 RoomList
-            (ch, p) = await RecvFrameAsync(s); // op=210 UserCount
+            await RunHallTestsAsync(s, cp949, repo, world);
 
-            var accept2 = Task.Run(async () =>
+            // 20. 주사위의 잔영 2인 게임 흐름 — SelfTest.Dice.cs
+            await RunDiceMultiTestAsync(s, cp949, repo, world, listener, port);
+
+            // 21. 마법가방(Ch3 op7) / 친구찾기(Ch3 op5) — SelfTest.Shops.cs
+            await RunBagAndFriendTestsAsync(s, cp949, repo, av);
+
+            // 21a~c. 사무실 회원 검색·정보 수정, 강제 로그인 — SelfTest.Office.cs
+            await RunOfficeTestsAsync(s, cp949, repo, world, listener, port);
+            await RunChatTownMultiTestAsync(s, cp949, repo, world, listener, port);
+
+            // 21e. DNet Shutdown (Ch0 cmd 4): 로그인·가입 창 취소 → 서버가 연결을 끊어야 클라가 종료한다
             {
-                var sc2 = await listener.AcceptTcpClientAsync();
-                _ = Program.HandleClientAsync(sc2, repo, world);
-            });
-            using var cli2 = new TcpClient();
-            await cli2.ConnectAsync(IPAddress.Loopback, port);
-            using var s2 = cli2.GetStream();
-
-            // Client 2 login as 'test' (pw '1234') & select avatar
-            var login2 = new byte[8 + 1 + 20];
-            BinaryPrimitives.WriteUInt32LittleEndian(login2.AsSpan(4, 4), 1);
-            login2[8] = 4;
-            Encoding.ASCII.GetBytes("test").CopyTo(login2, 9);
-            Encoding.ASCII.GetBytes("1234").CopyTo(login2, 13);
-            await SendFrameAsync(s2, 1, login2);
-            (ch, p) = await RecvFrameAsync(s2);
-            Assert(ch == 1 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Client2 Login OK");
-
-            await SendFrameAsync(s2, 1, [0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00]);
-            (ch, p) = await RecvFrameAsync(s2);
-            Assert(ch == 1 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Client2 SelectAvatar OK");
-
-            await SendFrameAsync(s2, 2, c1D1Frame);
-            (ch, p) = await RecvFrameAsync(s2); // Ch2 ack
-            await SendFrameAsync(s2, 0, [0x01, 0x00, 0x0A, 0x00]); // OpenCh(10)
-            (ch, p) = await RecvFrameAsync(s2); // OpenAck
-            (ch, p) = await RecvFrameAsync(s2); // op=201 UserList (2 users)
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 201 && p.Length == 5 + 2 * 42, "Client2 sees 2 users in D1_Ispin_1");
-            (ch, p) = await RecvFrameAsync(s2); // op=204 RoomList
-            (ch, p) = await RecvFrameAsync(s2); // op=210 UserCount=2
-
-            // Client 1 receives UserEnter (op=202) for 'test'
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 202 && ReadCString(p, 8, 17, cp949) == "test", "Client1 receives UserEnter for Client2");
-
-            // Client 1 creates a room -> Client 2 receives op=205 RoomAdd
-            var mpTitle = cp949.GetBytes("멀티 주사위\0");
-            var mpCreate = new byte[4 + 1 + mpTitle.Length + 8];
-            BinaryPrimitives.WriteUInt32LittleEndian(mpCreate.AsSpan(0, 4), 0xC9);
-            mpCreate[4] = (byte)mpTitle.Length;
-            mpTitle.CopyTo(mpCreate, 5);
-            await SendFrameAsync(s, 10, mpCreate);
-
-            (ch, p) = await RecvFrameAsync(s); // op=205 RoomAdd
-            byte mpRoomId = p[5];
-            (ch, p) = await RecvFrameAsync(s); // op=300 EnterWaitRoom
-            (ch, p) = await RecvFrameAsync(s); // op=304 RoomInfo
-            (ch, p) = await RecvFrameAsync(s); // op=303 SlotList
-            (ch, p) = await RecvFrameAsync(s); // op=309 System
-
-            (ch, p) = await RecvFrameAsync(s2);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 205 && p[5] == mpRoomId, "Client2 receives RoomAdd broadcast");
-
-            // Client 2 joins room -> Client 1 sends 0xFA6 sync -> both receive 0xFA6
-            await SendFrameAsync(s2, 10, [0xC8, 0x00, 0x00, 0x00, mpRoomId]);
-            (ch, p) = await RecvFrameAsync(s2); // op=300
-            (ch, p) = await RecvFrameAsync(s2); // op=304
-            (ch, p) = await RecvFrameAsync(s2); // op=303
-            (ch, p) = await RecvFrameAsync(s2); // op=309
-
-            var mpSync = new byte[12];
-            BinaryPrimitives.WriteUInt32LittleEndian(mpSync.AsSpan(0, 4), 0xFA6);
-            BinaryPrimitives.WriteUInt32LittleEndian(mpSync.AsSpan(4, 4), 2);
-            BinaryPrimitives.WriteUInt32LittleEndian(mpSync.AsSpan(8, 4), 5);
-            await SendFrameAsync(s, 10, mpSync);
-
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0xFA6, "Client1 receives 0xFA6 sync");
-            (ch, p) = await RecvFrameAsync(s2);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0xFA6 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(8, 4)) == 5, "Client2 receives 0xFA6 sync broadcast");
-
-            cli2.Close();
-            await accept2;
-            (ch, p) = await RecvFrameAsync(s); // op=310 slot leave
-            (ch, p) = await RecvFrameAsync(s); // op=203 user leave
-            Console.WriteLine("[PASS] 20. Two-Client Concurrent Broadcast (D1Lobby, WaitRoom & Dice Sync)");
-
-            // 21. Bag Equip / Unequip (Ch1 op=7 with 5-byte bitmask) & Menu Find Friend (Ch3 op=0x0A)
-            repo.AddAvatarItem(av.Id, 498, pos: 0, subType: 5, isEquipped: true);
-            var bagUnequip = new byte[13];
-            BinaryPrimitives.WriteUInt32LittleEndian(bagUnequip.AsSpan(4, 4), 7);
-            // bitmask = 0 (unequip all)
-            await SendFrameAsync(s, 1, bagUnequip);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 1 && p.Length == 8 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Bag Unequip OK");
-            var avAfterUnequip = repo.GetAvatars("newuser").First();
-            Assert(avAfterUnequip.EquipBlob.All(b => b == 0), "EquipBlob cleared on unequip");
-
-            // Re-equip the 498 item slot
-            int slot498 = repo.GetAvatarItems(av.Id).FindIndex(i => i.ItemId == 498);
-            bagUnequip[8] = (byte)(1 << slot498);
-            await SendFrameAsync(s, 1, bagUnequip);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 1 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Bag Re-equip OK");
-            var avAfterEquip = repo.GetAvatars("newuser").First();
-            Assert(avAfterEquip.ExtraBlob[0] == (byte)(1 << slot498) && BinaryPrimitives.ReadUInt16LittleEndian(avAfterEquip.EquipBlob.AsSpan((5 - 3) * 2, 2)) == 498, "ExtraBlob bitmask & EquipBlob persisted");
-
-            // Find Friend (Ch3 op=0x0A) - offline user
-            var findName = cp949.GetBytes("nobody_online\0");
-            var findPkt = new byte[8 + findName.Length];
-            BinaryPrimitives.WriteUInt32LittleEndian(findPkt.AsSpan(4, 4), 0x0A);
-            findName.CopyTo(findPkt, 8);
-            await SendFrameAsync(s, 3, findPkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 3, "Find Friend offline -> op=3");
-
-            // Find Friend (Ch3 op=0x0A) - online user ('보리스')
-            var findOnline = cp949.GetBytes("보리스\0");
-            var findOnlinePkt = new byte[8 + findOnline.Length];
-            BinaryPrimitives.WriteUInt32LittleEndian(findOnlinePkt.AsSpan(4, 4), 0x0A);
-            findOnline.CopyTo(findOnlinePkt, 8);
-            await SendFrameAsync(s, 3, findOnlinePkt);
-            (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0 && p[8] > 0, "Find Friend online -> op=0 with agent");
-            Console.WriteLine("[PASS] 21. Bag Equip/Unequip (ExtraBlob) & Menu Find Friend (Ch3 op=0x0A)");
+                var accept = Task.Run(async () => { var sc = await listener.AcceptTcpClientAsync(); _ = Program.HandleClientAsync(sc, repo, world); });
+                using var cli3 = new TcpClient();
+                await cli3.ConnectAsync(IPAddress.Loopback, port);
+                await accept;
+                var s3 = cli3.GetStream();
+                await SendFrameAsync(s3, 0, [0x01, 0x00, 0x01, 0x00]);
+                var (ch3, p3) = await RecvFrameAsync(s3);
+                Assert(ch3 == 0 && p3.Length == 4 && p3[0] == 2 && p3[2] == 1, "OpenAck(1) before shutdown");
+                await SendFrameAsync(s3, 0, [0x04, 0x00, 0x01, 0x00]);
+                bool shut;
+                try { var rd = s3.ReadAsync(new byte[1]).AsTask(); shut = await Task.WhenAny(rd, Task.Delay(3000)) == rd && rd.Result == 0; }
+                catch (IOException) { shut = true; }
+                Assert(shut, "Server closes connection on Ch0 cmd 4 (Shutdown)");
+                Console.WriteLine("[PASS] 21e. DNet Shutdown (Ch0 cmd 4) closes the connection");
+            }
 
             // 22. Session-Time GP Reward (Ch1 op=9 -> replyOp=7)
             uint gpBeforeSession = repo.GetAvatars("newuser").First().Gp;
@@ -706,7 +460,11 @@ public static class SelfTest
             uint earnedGp = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(16, 4));
             uint gpAfterSession = repo.GetAvatars("newuser").First().Gp;
             Assert(elapsedSec >= 1 && earnedGp >= 1 && gpAfterSession == gpBeforeSession + earnedGp, $"Session GP awarded (+{earnedGp} GP, {elapsedSec}s)");
-            Console.WriteLine($"[PASS] 22. Session-Time GP Reward (+{earnedGp} GP for {elapsedSec}s)");
+            bool closed;
+            try { var rd = s.ReadAsync(new byte[1]).AsTask(); closed = await Task.WhenAny(rd, Task.Delay(3000)) == rd && rd.Result == 0; }
+            catch (IOException) { closed = true; }
+            Assert(closed, "Server closes connection after op9 (client shows play-time dialog on disconnect)");
+            Console.WriteLine($"[PASS] 22. Session-Time GP Reward (+{earnedGp} GP for {elapsedSec}s) & disconnect");
 
             cli.Close();
             await acceptTask;

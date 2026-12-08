@@ -1,0 +1,25 @@
+# 사용법 (E:\4LEAF\Server 에서):
+#   docker compose up -d --build server          # 서버 실행 (Windows 의 127.0.0.1:33000 으로 접속)
+#   docker compose run --rm selftest             # 통합 셀프 테스트
+#   docker compose logs -f server                # 패킷 로그 보기
+name: fourleaf
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: Server/Dockerfile
+    image: fourleaf-server:local
+    ports:
+      - "127.0.0.1:33000:33000"
+    volumes:
+      - fourleaf-data:/data
+    restart: unless-stopped
+
+  selftest:
+    image: fourleaf-server:local
+    profiles: ["test"]
+    command: ["--test"]
+
+volumes:
+  fourleaf-data:

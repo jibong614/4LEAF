@@ -1,0 +1,178 @@
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+
+namespace FourLeafServer;
+
+/// <summary>
+/// 가방(마법가방) 35칸과 장착 목록.
+/// 클라 구조(4Leaf.dll 분석):
+///   가방 160B = [u32 0][35 x u32 아이템 키][16B]. 키 = (class &lt;&lt; 16) | id, class 1 = 의상(DSItemInfo), 3/4 = 카드(CSItemInfo).
+///   아바타 +0x1C = u16 x 16 장착 의상 id 목록(앞에서부터, 위치 의미 없음).
+///   장착 마스크 = 35비트(5B), bit i = 가방 슬롯 i 장착. Ch1 op7(상점) / Ch3 op7(마법가방 적용)으로 온다.
+/// DB: avatar_items.item_id = 키, pos = 슬롯(0..34, 고정), sub_type = class.
+/// </summary>
+public static partial class Program
+{
+    internal const int BagSlots = 35;
+    internal const int MaxEquipped = 16;
+
+    /// <summary>가방을 슬롯 배열로 읽고, 구버전 행(class 없는 id, 중복 pos)을 정규화해 저장한다.</summary>
+    internal static AvatarItemRecord?[] LoadBag(long avatarId, GameRepository repo)
+    {
+        var bag = new AvatarItemRecord?[BagSlots];
+        var unplaced = new List<AvatarItemRecord>();
+        foreach (var it in repo.GetAvatarItems(avatarId))
+        {
+            uint key = it.ItemId < 0x10000 ? 0x10000u | it.ItemId : it.ItemId;
+            var norm = it with { ItemId = key, SubType = (int)(key >> 16) };
+            if (it.Pos >= 0 && it.Pos < BagSlots && bag[it.Pos] is null)
+            {
+                bag[it.Pos] = norm;
+                if (norm.ItemId != it.ItemId || norm.SubType != it.SubType)
+                    repo.UpdateItemSlot(it.Id, norm.ItemId, it.Pos, norm.SubType);
+            }
+            else unplaced.Add(norm);
+        }
+        foreach (var it in unplaced)
+        {
+            int slot = Array.FindIndex(bag, b => b is null);
+            if (slot < 0) break; // 35칸 초과분은 보이지 않는다
+            bag[slot] = it with { Pos = slot };
+            repo.UpdateItemSlot(it.Id, it.ItemId, slot, it.SubType);
+        }
+        return bag;
+    }
+
+    /// <summary>
+    /// 구버전 avatar_cards 행을 가방으로 옮긴다(카드도 가방 35칸에 키 0x30000|id 로 들어가야 주사위 대기실에서 고를 수 있다).
+    /// 카탈로그에 없는 카드와 가방에 자리가 없는 분량은 그대로 둔다.
+    /// </summary>
+    internal static void MigrateLegacyCards(long avatarId, GameRepository repo, ItemCatalog catalog)
+    {
+        var cards = repo.GetAvatarCards(avatarId);
+        if (cards.Count == 0) return;
+        var bag = LoadBag(avatarId, repo);
+        foreach (var c in cards)
+        {
+            if (!catalog.TryGetCard(c.CardId, out var info)) continue;
+            int left = c.Quantity;
+            while (left > 0)
+            {
+                int slot = Array.FindIndex(bag, b => b is null);
+                if (slot < 0) break;
+                long rowId = repo.AddAvatarItem(avatarId, info.Key, slot, (int)(info.Key >> 16));
+                bag[slot] = new AvatarItemRecord(rowId, avatarId, info.Key, slot, (int)(info.Key >> 16), false);
+                left--;
+            }
+            if (left != c.Quantity)
+            {
+                repo.SetAvatarCardQuantity(c.Id, left);
+                Console.WriteLine($"    -> Legacy card {c.CardId} x{c.Quantity - left} moved to bag (avatar={avatarId})");
+            }
+        }
+    }
+
+    internal static byte[] BuildBagBlob(AvatarItemRecord?[] bag)
+    {
+        var extra = new byte[160];
+        for (int i = 0; i < BagSlots; i++)
+            if (bag[i] is { } it) BinaryPrimitives.WriteUInt32LittleEndian(extra.AsSpan(4 + i * 4, 4), it.ItemId);
+        return extra;
+    }
+
+    internal static byte[] BuildEquipBlob(AvatarItemRecord?[] bag)
+    {
+        var equip = new byte[MaxEquipped * 2];
+        int n = 0;
+        foreach (var it in bag)
+        {
+            if (it is null || !it.IsEquipped || it.ItemId >> 16 != 1 || n >= MaxEquipped) continue;
+            BinaryPrimitives.WriteUInt16LittleEndian(equip.AsSpan(n++ * 2, 2), (ushort)(it.ItemId & 0xFFFF));
+        }
+        return equip;
+    }
+
+    internal static byte[] BuildEquipMask(AvatarItemRecord?[] bag)
+    {
+        var mask = new byte[5];
+        for (int i = 0; i < BagSlots; i++)
+            if (bag[i] is { IsEquipped: true }) mask[i >> 3] |= (byte)(1 << (i & 7));
+        return mask;
+    }
+
+    private static AvatarRecord SyncBagAndEquipBlobs(AvatarRecord av, GameRepository repo)
+    {
+        var bag = LoadBag(av.Id, repo);
+        var extra = BuildBagBlob(bag);
+        var equip = BuildEquipBlob(bag);
+        repo.UpdateAvatarEquipBlob(av.Id, equip);
+        repo.UpdateAvatarExtraBlob(av.Id, extra);
+        return av with { EquipBlob = equip, ExtraBlob = extra };
+    }
+
+    /// <summary>장착 마스크 적용. 반환: 0 성공, 그 외 클라 오류 코드(0x12C 더 이상 장착 불가, 6 거부).</summary>
+    internal static uint ApplyEquipMask(ClientSession session, ReadOnlySpan<byte> maskSpan, GameRepository repo)
+    {
+        byte[] mask = maskSpan.ToArray();
+        if (session.Avatar is null) return 0x0A;
+        var bag = LoadBag(session.Avatar.Id, repo);
+        bool Bit(int i) => (i >> 3) < mask.Length && (mask[i >> 3] & (1 << (i & 7))) != 0;
+
+        int count = 0;
+        for (int i = 0; i < BagSlots; i++)
+        {
+            if (!Bit(i)) continue;
+            if (bag[i] is null || bag[i]!.ItemId >> 16 != 1) return 6; // 빈 칸·카드는 장착 불가
+            count++;
+        }
+        if (count > MaxEquipped) return 0x12C;
+
+        for (int i = 0; i < BagSlots; i++)
+            if (bag[i] is { } it && it.IsEquipped != Bit(i)) repo.SetItemEquippedById(it.Id, Bit(i));
+        session.Avatar = SyncBagAndEquipBlobs(session.Avatar, repo);
+        return 0;
+    }
+
+    // ───────────────────────── 가격 / 상점 진열 ─────────────────────────
+    // DSItemInfo/CSItemInfo 에는 가격·재고·시리즈 필드가 없다 → 서버 규칙으로 정한다.
+
+    private static readonly uint[] TypeBasePrice = [0, 2000, 500, 700, 800, 1200, 1000, 600, 1500, 500];
+
+    internal static uint PriceOf(CatalogItem i)
+        => (i.SubType < TypeBasePrice.Length ? TypeBasePrice[i.SubType] : 800) + (uint)(i.ItemId % 5) * 100;
+
+    internal static uint PriceOf(CatalogCard c)
+        => (c.SubType == 0 ? 300u : 1500u) + (uint)Math.Max(0, (int)c.Summon) * 10 + (c.CardId % 5) * 50;
+
+    internal static uint UsedPrice(uint price) => price / 2; // 상점 대사: 중고가 = 구입가의 50%
+
+    internal const uint ShopStock = 99;
+
+    /// <summary>시리즈 코드 진열 순서 (클라 버튼 순). 의상은 클래식 8 + 모던 4 시리즈에 같은 부위 아이템을 돌려 나눈다.</summary>
+    internal static readonly int[] DressClassicSeries = [1, 2, 3, 4, 5, 6, 10, 12];
+    internal static readonly int[] DressModernSeries = [7, 8, 9, 11];
+    internal static readonly int[] AllDressSeries = [.. DressClassicSeries, .. DressModernSeries];
+    internal static readonly int[] HairSeries = [1, 7, 8, 9, 12, 11];
+    internal static readonly int[] AccessoryDecoCategories = [13, 15, 11, 16, 14]; // 17(무기) = type 8 전부
+
+    internal sealed class ShopData
+    {
+        public readonly Dictionary<uint, int> IndexInType = new();
+        public readonly Dictionary<byte, List<CatalogItem>> ByType = new();
+
+        public ShopData(ItemCatalog catalog)
+        {
+            foreach (var g in catalog.AllItems.GroupBy(i => i.SubType))
+            {
+                var list = g.OrderBy(i => i.ItemId).ToList();
+                ByType[g.Key] = list;
+                for (int k = 0; k < list.Count; k++) IndexInType[list[k].ItemId] = k;
+            }
+        }
+
+        public List<CatalogItem> Type(byte t) => ByType.TryGetValue(t, out var l) ? l : [];
+    }
+
+    private static readonly ConditionalWeakTable<ItemCatalog, ShopData> ShopDataCache = new();
+    internal static ShopData ShopDataOf(ItemCatalog c) => ShopDataCache.GetValue(c, cat => new ShopData(cat));
+}

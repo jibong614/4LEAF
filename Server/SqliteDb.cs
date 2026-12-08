@@ -75,6 +75,22 @@ public sealed class SqliteDb : IDisposable
     private IntPtr _db;
     private readonly object _sync = new();
 
+    // Windows 는 OS 내장 winsqlite3.dll, Linux(Docker) 는 libsqlite3.so.0 을 쓴다.
+    static SqliteDb()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(SqliteDb).Assembly, (name, assembly, searchPath) =>
+        {
+            if (name != Dll || OperatingSystem.IsWindows())
+                return IntPtr.Zero;
+            foreach (var candidate in new[] { "libsqlite3.so.0", "libsqlite3.so", "libsqlite3.dylib" })
+            {
+                if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out IntPtr handle))
+                    return handle;
+            }
+            return IntPtr.Zero;
+        });
+    }
+
     public SqliteDb(string path)
     {
         var pathBytes = NullTerminatedUtf8(path);
