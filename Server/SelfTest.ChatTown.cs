@@ -47,8 +47,8 @@ public static partial class SelfTest
 
         // c1 = newuser(방장), c2 = test
         var (_, rooms1) = await EnterTownMapAsync(s, cp949, Path, Town);
-        Assert(rooms1[4] == 0x03 && U16At(rooms1, 5) == 1 && rooms1[7] == 3 && (rooms1[8] & 1) == 0 && rooms1[11] == 0,
-            "room list entry: [slot][state 3 = open][flags][shape][max][cur 0]");
+        Assert(rooms1[4] == 0x03 && U16At(rooms1, 5) == 96 && rooms1[7] == 3 && (rooms1[8] & 1) == 0 && rooms1[11] == 0,
+            "room list entry: [slot 96 = CT_Sea01 map center][state 3 = open][flags][shape][max][cur 0]");
 
         var accept = Task.Run(async () => { var sc = await listener.AcceptTcpClientAsync(); _ = Program.HandleClientAsync(sc, repo, world); });
         using var cli2 = new TcpClient();

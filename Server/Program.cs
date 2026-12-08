@@ -68,7 +68,7 @@ public sealed class WorldState
     {
         return TownRooms.GetOrAdd(townAgent, _ =>
         [
-            new TownRoom(1, townAgent, "4LEAF 자유방", 8) { Permanent = true }
+            new TownRoom(Program.DefaultTownSlot(townAgent), townAgent, "4LEAF 자유방", 8) { Permanent = true }
         ]);
     }
 }
@@ -631,7 +631,7 @@ public static partial class Program
 
     private static async Task SendChatRoomInitAsync(ClientSession target, WorldState world)
     {
-        ushort roomId = target.CurrentChatRoomId == 0 ? (ushort)1 : target.CurrentChatRoomId;
+        ushort roomId = target.CurrentChatRoomId == 0 ? DefaultTownSlot(target.CurrentAgent) : target.CurrentChatRoomId;
         var rooms = world.GetTownRooms(target.CurrentAgent);
         var rm = rooms.FirstOrDefault(r => r.RoomId == roomId) ?? rooms.FirstOrDefault()
             ?? new TownRoom(roomId, target.CurrentAgent, "4LEAF 자유방", 8);

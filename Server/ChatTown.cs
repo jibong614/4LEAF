@@ -23,6 +23,22 @@ public static partial class Program
 
     private static int SeatsOf(TownRoom rm) => ChatRoomSeatTable[rm.Kind < ChatRoomSeatTable.Length ? rm.Kind : 0];
 
+    /// <summary>
+    /// 마을마다 기본 방(4LEAF 자유방)을 둘 집터 번호. 집터는 MapInfo.pak 의 `{마을}.map` 끝에 있는 0x128B 레코드 목록이고
+    /// 방 번호(slot)는 그 목록의 순번이다(지도 표시 번호는 slot+1). 지도는 14×30 타일(256×128)로 화면보다 훨씬 커서
+    /// 처음에는 가운데가 보인다. 예전처럼 slot 1 에 두면 맨 위(타일 5,2)라 첫 화면에 없었다(실클라 확인).
+    /// 그래서 지도 가운데에 가장 가까운 집터를 골라 둔다(지도 파일에서 계산한 값).
+    /// </summary>
+    private static readonly Dictionary<string, ushort> DefaultTownSlots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CT_Plain01"] = 80, ["CT_Plain02"] = 124, ["CT_Plain03"] = 237, ["CT_Plain04"] = 81, ["CT_Plain05"] = 100, ["CT_Plain06"] = 91,
+        ["CT_Sea01"] = 96, ["CT_Sea02"] = 83, ["CT_Sea03"] = 83, ["CT_Sea04"] = 94, ["CT_Sea05"] = 89,
+        ["CT_Snow01"] = 99, ["CT_Snow02"] = 110, ["CT_Snow03"] = 106, ["CT_Snow04"] = 92, ["CT_Snow05"] = 87,
+        ["KT_Plain01"] = 86, ["KT_Plain02"] = 80, ["KT_Sea01"] = 82, ["KT_Sea02"] = 81, ["KT_Sea03"] = 81, ["KT_Snow01"] = 94,
+    };
+
+    internal static ushort DefaultTownSlot(string townAgent) => DefaultTownSlots.TryGetValue(townAgent, out var slot) ? slot : (ushort)1;
+
     private static TownRoom? FindTownRoom(WorldState world, string agent, ushort roomId)
     {
         var rooms = world.GetTownRooms(agent);
