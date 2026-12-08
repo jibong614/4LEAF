@@ -229,6 +229,9 @@ public static partial class SelfTest
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && p.Length == 5 + 42, "Ch11 op=0 UserList (42B entry)");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p[4] == 0x03, "Ch11 op=3 RoomList");
+            (ch, p) = await RecvFrameAsync(s);
+            // op9 하늘색: 속도가 0 이면 클라가 매 틱 색 단계를 넘겨 배경이 반짝인다
+            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 9 && p.Length == 9 && p[4] != 0, "Ch11 op=9 sky (speed != 0)");
 
             // Lobby Chat (op=4 -> op=8)
             var chatMsg = cp949.GetBytes("안녕하세요 포립!\0");

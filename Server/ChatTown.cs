@@ -11,7 +11,7 @@ namespace FourLeafServer;
 ///   집모양 0~6 (지도의 집 그림), 방 종류 0~5 (방 안 배경과 자리 수) 는 따로 간다
 ///
 /// 지도 S→C  op3 목록 [flags]{[u16 slot][5B][tLen][title\0]}, op4 예약 [slot] / [slot][이름\0], op5 제거 [slot],
-///           op6 부분 갱신 [slot][mask]{0x01 상태, 0x02 플래그, 0x04 집모양, 0x08 최대, 0x10 현재, 0x20 title\0}, op7 입장 실패 [u32 code]
+///           op6 부분 갱신 [slot][mask]{0x01 상태, 0x02 플래그, 0x04 집모양, 0x08 최대, 0x10 현재, 0x20 title\0}, op7 입장 실패 [u32 code], op9 하늘색 [속도][하루 칸][지금 칸][u16 팔레트]
 /// 지도 C→S  op0 입장 [slot](+pw16), op1 빈 터 [slot], op2 취소, op3 만들기 [집모양][인원][방 종류][tLen][title](+pw16), op4 채팅
 /// 방 S→C    op1 설정 변경 [sub], op6 채팅 [sid][type], op7 귓속말·정보 [k], op8 동작 [sid][sub][v], op9 강퇴 [k], op10 금지 [kind][sub]
 /// 방 C→S    op0 나가기, op1 채팅 [type], op2 귓속말·정보 [ID16][k], op3 동작 [sub][v], op4 방 설정 [sub], op5 강퇴 [ID16], op6 금지 [kind][flag][ID16]
@@ -67,6 +67,20 @@ public static partial class Program
         foreach (var m in TownLobbyMembers(world, target.CurrentAgent).Where(m => m.PendingChatRoomSlot != 0 && m.SessionId != target.SessionId))
             TitleZ(w.U16(m.PendingChatRoomSlot).Bytes([1, 0, 0, 0, 0]), IdOf(m));
         await SendPacketAsync(target, 11, w.ToArray());
+    }
+
+    /// <summary>
+    /// 지도 op9 하늘색(시간대): [u8 속도][u8 하루 칸 수][u8 지금 칸][u16 층별 팔레트(3비트 ×5: >>12, >>9, >>6, >>3, &amp;7)].
+    /// 클라(400526E0)는 단계 = 지금*48/하루(최대 48), 한 단계 길이 = 1800/속도 초로 놓고, 지도 틱(40051820)마다
+    /// 시간이 차면 단계를 하나 올려(48이면 0) 하늘·지형 층의 색을 바꾼다. 처음 받은 op9 는 바로, 이후는 서서히 바뀐다.
+    /// 이것을 받지 못하면 한 단계 길이가 0(생성자 초기값)이라 매 틱 단계가 올라 배경이 반짝인다(실클라 확인).
+    /// 그래서 지도를 열 때 한 번 보낸다: 속도 1(실제 30분마다 한 단계), 하루 48칸, 지금 칸 = 한국 시각 30분 단위.
+    /// </summary>
+    internal static byte[] BuildTownSkyPacket(DateTime utcNow)
+    {
+        var kst = utcNow.AddHours(9);
+        int half = kst.Hour * 2 + (kst.Minute >= 30 ? 1 : 0);
+        return Pw(9).U8(1).U8(48).U8(half).U16(0).ToArray();
     }
 
     /// <summary>

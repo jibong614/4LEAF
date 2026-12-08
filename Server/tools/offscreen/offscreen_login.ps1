@@ -26,6 +26,7 @@ if (-not (Get-Process -Name 4Leaf -ErrorAction SilentlyContinue)) {
 # 로그인 창이 뜨면 바로 숨긴다
 [void](Wait-Window 'DLoginDialog')
 & $ctl 'hideall' | Out-Null
+Start-Sleep -Milliseconds 1500  # 창이 막 떴을 때 입력하면 비밀번호 칸이 비어 '패스워드가 잘못되었습니다'가 뜬다
 $seed = Get-Content (Join-Path $serverDir 'Program.cs') -Raw
 $pw = ([regex]'CreateAccount\("test", "([^"]+)"').Match($seed).Groups[1].Value
 if (-not $pw) { throw 'Program.cs 에서 시드 계정 비밀번호를 찾지 못했다' }

@@ -22,6 +22,8 @@ public static partial class SelfTest
         await ExpectCh0Async(s, 2, 11, "OpenAck(11)");
         var users = await ExpectAsync(s, 11, 0, "map op0 users");
         var rooms = await ExpectAsync(s, 11, 3, "map op3 rooms");
+        var sky = await ExpectAsync(s, 11, 9, "map op9 sky");
+        Assert(sky.Length == 9 && sky[4] != 0 && sky[5] == 48 && sky[6] < 48, "map op9 sky: speed != 0, 48 steps, step < 48");
         return (users, rooms);
     }
 

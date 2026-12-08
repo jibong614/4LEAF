@@ -567,6 +567,7 @@ public static partial class Program
         }
         await SendPacketAsync(target, 11, listPkt);
         await SendTownRoomsAsync(target, world);
+        await SendPacketAsync(target, 11, BuildTownSkyPacket(DateTime.UtcNow));
     }
 
     private static async Task BroadcastLobbyUserEnterAsync(ClientSession joined, WorldState world)
