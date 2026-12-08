@@ -1,7 +1,7 @@
 # 4Leaf.exe 창을 화면 밖에 둔 채 창 메시지로 조작하고 캡처하는 도구.
 # 사용: winctl.ps1 <명령> [인자...]   (여러 명령은 ';' 로 구분한 한 문자열로도 줄 수 있다)
 #   wins | use CLASS | hideall | info | move X Y | shot PATH | click X Y | dbl X Y | sdbl X Y | rclick X Y
-#   hover X Y | drag X1 Y1 X2 Y2 | type TEXT | key VK(16진) | wait MS
+#   hover X Y | drag X1 Y1 X2 Y2 | type TEXT | typeime TEXT | key VK(16진) | wait MS | waitfor CLASS [MS]
 # 좌표는 대상 창의 캡처(shot) 그림 좌표다(창 테두리 포함, 메인 창은 800x600). 그 점 아래의 자식 창으로 보낸다.
 # 자세한 설명은 같은 폴더의 README.md.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args2)
@@ -194,6 +194,27 @@ foreach ($c in $cmds) {
             }
             "typed $($rest.Length)"
         }
+        'typeime' {
+            # Lime LEdit(가입 양식 등)은 WM_IME_CHAR 를 버리고 WM_IME_COMPOSITION 만 받는다(Lime 100148D0 / 10014440).
+            # 글자마다 시작(0x10D) -> 조합 중(0x10F, GCS_COMPSTR 8) -> 완성(0x10F, GCS_RESULTSTR 0x800) -> 끝(0x10E).
+            # wParam = CP949 선행<<8 | 후행. 한 바이트 문자는 WM_CHAR 로 보낸다.
+            if ($script:tw -eq [IntPtr]::Zero) { [void](Resolve-Point 400 300) }
+            [System.Text.Encoding]::RegisterProvider([System.Text.CodePagesEncodingProvider]::Instance)
+            $enc = [System.Text.Encoding]::GetEncoding(949)
+            foreach ($ch in $rest.ToCharArray()) {
+                $bs = $enc.GetBytes([string]$ch)
+                if ($bs.Length -eq 1) { [void][W]::PostMessageA($script:tw, 0x102, [IntPtr][int]$bs[0], [IntPtr]1) }
+                else {
+                    $wp = [IntPtr](([int]$bs[0] -shl 8) -bor [int]$bs[1])
+                    [void][W]::SendMessage($script:tw, 0x10D, [IntPtr]0, [IntPtr]0)
+                    [void][W]::SendMessage($script:tw, 0x10F, $wp, [IntPtr]0x8)
+                    [void][W]::SendMessage($script:tw, 0x10F, $wp, [IntPtr]0x800)
+                    [void][W]::SendMessage($script:tw, 0x10E, [IntPtr]0, [IntPtr]0)
+                }
+                Start-Sleep -Milliseconds 30
+            }
+            "typeime $($rest.Length)"
+        }
         'key' {
             if ($script:tw -eq [IntPtr]::Zero) { [void](Resolve-Point 400 300) }
             $vk = [Convert]::ToInt32($a[0], 16)
@@ -201,6 +222,26 @@ foreach ($c in $cmds) {
             [void][W]::PostMessage($script:tw, 0x101, [IntPtr]$vk, [IntPtr]0xC0000001L); "key $vk"
         }
         'wait' { Start-Sleep -Milliseconds ([int]$a[0]); "wait" }
+        'waitfor' {
+            # 대상 창 안에 그 클래스의 자식 창이 보일 때까지 기다린다(기본 30초). 화면 전환은 창이 보일 때 13~16초까지 걸려
+            # 고정 대기로는 다음 입력이 아직 없는 화면(메인 창)으로 가 엉뚱한 곳으로 이동한다.
+            $limit = if ($a.Count -gt 1 -and $a[1]) { [int]$a[1] } else { 30000 }
+            $sw = [System.Diagnostics.Stopwatch]::StartNew(); $found = $false
+            while (-not $found -and $sw.ElapsedMilliseconds -lt $limit) {
+                $script:seen = $false
+                $cb4 = [W+EnumProc] {
+                    param($ch, $l)
+                    $s4 = New-Object System.Text.StringBuilder 256; [void][W]::GetClassName($ch, $s4, 256)
+                    if ($s4.ToString() -eq $a[0] -and [W]::IsWindowVisible($ch)) { $script:seen = $true }
+                    return $true
+                }
+                [void][W]::EnumChildWindows($h, $cb4, [IntPtr]::Zero)
+                $found = $script:seen
+                if (-not $found) { Start-Sleep -Milliseconds 250 }
+            }
+            if ($found) { Start-Sleep -Milliseconds 1000; "waitfor $($a[0]) $($sw.ElapsedMilliseconds)ms" }
+            else { throw "waitfor: $($a[0]) 이(가) $limit ms 안에 보이지 않았다" }
+        }
         default { "unknown: $name" }
     }
 }
