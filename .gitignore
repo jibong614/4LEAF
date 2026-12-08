@@ -1,5 +1,6 @@
 /*
 !.gitignore
+!.gitattributes
 !servers.ini
 !Start_4LEAF.bat
 !Server/

@@ -1,0 +1,2 @@
+# Windows batch files must keep CRLF in the repository (GitHub archive/Pages serve the stored bytes)
+*.bat -text
