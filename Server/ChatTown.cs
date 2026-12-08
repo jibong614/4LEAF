@@ -27,14 +27,17 @@ public static partial class Program
     /// 마을마다 기본 방(4LEAF 자유방)을 둘 집터 번호. 집터는 MapInfo.pak 의 `{마을}.map` 끝에 있는 0x128B 레코드 목록이고
     /// 방 번호(slot)는 그 목록의 순번이다(지도 표시 번호는 slot+1). 지도는 14×30 타일(256×128)로 화면보다 훨씬 커서
     /// 처음에는 가운데가 보인다. 예전처럼 slot 1 에 두면 맨 위(타일 5,2)라 첫 화면에 없었다(실클라 확인).
-    /// 그래서 지도 가운데에 가장 가까운 집터를 골라 둔다(지도 파일에서 계산한 값).
+    /// 그래서 첫 화면 가운데 조금 위(캡처 기준 이름표 약 (400, 200))에 이름표가 오는 집터를 골라 둔다(지도 파일에서 계산,
+    /// 마을 22곳 실클라 확인). 첫 화면은 지도 가운데이고, 집터 (열, 줄) 의 이름표 캡처 좌표는 약
+    /// (열*256 + 홀수 줄이면 128 - 가로*128 + 462, 줄*64 - 세로*32 + 235) 이다(예 CT_Snow01 (6,15) → (334, 235)).
+    /// 큰 집터(레코드 +0x110 = 2, 예 CT_Plain02 124·CT_Plain03 237)는 이름표가 집보다 약 128px 위에 그려진다.
     /// </summary>
     private static readonly Dictionary<string, ushort> DefaultTownSlots = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["CT_Plain01"] = 80, ["CT_Plain02"] = 124, ["CT_Plain03"] = 237, ["CT_Plain04"] = 81, ["CT_Plain05"] = 100, ["CT_Plain06"] = 91,
-        ["CT_Sea01"] = 96, ["CT_Sea02"] = 83, ["CT_Sea03"] = 83, ["CT_Sea04"] = 94, ["CT_Sea05"] = 89,
-        ["CT_Snow01"] = 99, ["CT_Snow02"] = 110, ["CT_Snow03"] = 106, ["CT_Snow04"] = 92, ["CT_Snow05"] = 87,
-        ["KT_Plain01"] = 86, ["KT_Plain02"] = 80, ["KT_Sea01"] = 82, ["KT_Sea02"] = 81, ["KT_Sea03"] = 81, ["KT_Snow01"] = 94,
+        ["CT_Plain01"] = 80, ["CT_Plain02"] = 124, ["CT_Plain03"] = 237, ["CT_Plain04"] = 72, ["CT_Plain05"] = 100, ["CT_Plain06"] = 97,
+        ["CT_Sea01"] = 96, ["CT_Sea02"] = 83, ["CT_Sea03"] = 91, ["CT_Sea04"] = 94, ["CT_Sea05"] = 98,
+        ["CT_Snow01"] = 99, ["CT_Snow02"] = 111, ["CT_Snow03"] = 99, ["CT_Snow04"] = 98, ["CT_Snow05"] = 93,
+        ["KT_Plain01"] = 94, ["KT_Plain02"] = 89, ["KT_Sea01"] = 99, ["KT_Sea02"] = 91, ["KT_Sea03"] = 90, ["KT_Snow01"] = 100,
     };
 
     internal static ushort DefaultTownSlot(string townAgent) => DefaultTownSlots.TryGetValue(townAgent, out var slot) ? slot : (ushort)1;
