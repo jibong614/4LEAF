@@ -8,10 +8,28 @@ public sealed record AccountRecord(
     string HintAnswer,
     int MaxSlots);
 
+/// <summary>계정 성별(accounts.gender). 주민번호는 보관하지 않고 가입 때 정한 성별만 남긴다.</summary>
+public static class Gender
+{
+    public const int Unknown = 0, Male = 1, Female = 2;
+
+    /// <summary>
+    /// 가입 때 기록할 성별. 가입 양식의 성별 칸(정보 블록 +0x0A: 0 남, 1 여, 4Leaf.dll 40012D1A)이 있으면 그 값을 쓰고,
+    /// 없으면 주민번호 뒷자리 첫 숫자로 정한다(홀수 1·3·5·7·9 남, 짝수 2·4·6·8·0 여).
+    /// 주민번호 패킹 8B 의 마지막 바이트가 그 숫자다(4Leaf.dll 40002BD0).
+    /// </summary>
+    public static int FromRegistration(ReadOnlySpan<byte> ssnPacked, ReadOnlySpan<byte> regInfo)
+    {
+        if (regInfo.Length > 0x0A) return regInfo[0x0A] == 1 ? Female : Male;
+        if (ssnPacked.Length >= 8 && ssnPacked[7] <= 9) return ssnPacked[7] % 2 == 1 ? Male : Female;
+        return Unknown;
+    }
+}
+
 public sealed record AccountProfile(
     string Id,
     string RealName,
-    byte[]? SsnBlob,
+    int Gender,
     string HintQuestion,
     string HintAnswer,
     byte[]? RegInfo,
@@ -75,7 +93,6 @@ CREATE TABLE IF NOT EXISTS accounts (
     id            TEXT PRIMARY KEY COLLATE NOCASE,
     password      TEXT NOT NULL,
     real_name     TEXT NOT NULL DEFAULT '',
-    ssn_blob      BLOB,
     hint_question TEXT NOT NULL DEFAULT '',
     hint_answer   TEXT NOT NULL DEFAULT '',
     max_slots     INTEGER NOT NULL DEFAULT 3,
@@ -140,6 +157,29 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "profile_blob", "BLOB");
         EnsureColumn("accounts", "login_count", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "total_seconds", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn("accounts", "gender", "INTEGER NOT NULL DEFAULT 0");
+        EraseStoredSsn();
+    }
+
+    /// <summary>
+    /// 예전 DB 의 accounts.ssn_blob(주민번호)을 성별로 옮기고 지운다. 지운 값이 빈 페이지나 WAL 에 남지 않도록
+    /// secure_delete 상태에서 VACUUM 으로 파일을 다시 쓰고 WAL 을 비운다. 새 DB 에는 이 열이 없다.
+    /// </summary>
+    private void EraseStoredSsn()
+    {
+        var cols = _db.Query("PRAGMA table_info(accounts);");
+        if (!cols.Any(c => string.Equals(c["name"] as string, "ssn_blob", StringComparison.OrdinalIgnoreCase))) return;
+
+        var rows = _db.Query("SELECT id, ssn_blob, reg_info FROM accounts WHERE ssn_blob IS NOT NULL;");
+        foreach (var r in rows)
+        {
+            int g = Gender.FromRegistration(r["ssn_blob"] as byte[], r["reg_info"] as byte[]);
+            _db.Execute("UPDATE accounts SET gender = ?, ssn_blob = NULL WHERE id = ?;", g, (string)r["id"]!);
+        }
+        if (rows.Count == 0) return;
+        _db.Exec("VACUUM;");
+        _db.Exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        Console.WriteLine($"[DB] 저장돼 있던 주민번호 {rows.Count}건을 성별로 옮기고 지웠습니다.");
     }
 
     /// <summary>기존 DB 에 없는 열을 추가한다(ALTER TABLE 은 IF NOT EXISTS 가 없다).</summary>
@@ -191,19 +231,20 @@ CREATE TABLE IF NOT EXISTS memos (
         _db.Execute("UPDATE accounts SET last_login_at = CURRENT_TIMESTAMP, login_count = login_count + 1 WHERE id = ?;", id);
     }
 
-    public void CreateAccount(string id, string password, string realName, byte[]? ssnBlob, string hintQ, string hintA, byte[]? regInfo = null)
+    /// <summary>계정을 만든다. 주민번호는 받지 않는다: 호출자가 <see cref="Gender.FromRegistration"/> 으로 성별만 뽑아 넘긴다.</summary>
+    public void CreateAccount(string id, string password, string realName, int gender, string hintQ, string hintA, byte[]? regInfo = null)
     {
         _db.Execute(
-            @"INSERT INTO accounts (id, password, real_name, ssn_blob, hint_question, hint_answer, max_slots, reg_info)
+            @"INSERT INTO accounts (id, password, real_name, gender, hint_question, hint_answer, max_slots, reg_info)
               VALUES (?, ?, ?, ?, ?, ?, 3, ?);",
-            id, password, realName, ssnBlob, hintQ, hintA, regInfo);
+            id, password, realName, gender, hintQ, hintA, regInfo);
     }
 
     /// <summary>사무실(회원 검색·내 정보 수정)용 계정 상세.</summary>
     public AccountProfile? GetAccountProfile(string id)
     {
         var rows = _db.Query(
-            @"SELECT id, real_name, ssn_blob, hint_question, hint_answer, reg_info, profile_blob, login_count, total_seconds,
+            @"SELECT id, real_name, gender, hint_question, hint_answer, reg_info, profile_blob, login_count, total_seconds,
                      CAST(strftime('%s', created_at) AS INTEGER) AS created_unix,
                      CAST(strftime('%s', last_login_at) AS INTEGER) AS last_login_unix
               FROM accounts WHERE id = ? LIMIT 1;",
@@ -214,7 +255,7 @@ CREATE TABLE IF NOT EXISTS memos (
         return new AccountProfile(
             Id: (string)(r["id"] ?? ""),
             RealName: (string)(r["real_name"] ?? ""),
-            SsnBlob: r["ssn_blob"] as byte[],
+            Gender: (int)L(r["gender"]),
             HintQuestion: (string)(r["hint_question"] ?? ""),
             HintAnswer: (string)(r["hint_answer"] ?? ""),
             RegInfo: r["reg_info"] as byte[],

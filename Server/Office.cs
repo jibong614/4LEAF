@@ -86,7 +86,7 @@ public static partial class Program
         }
         else
         {
-            if (acc.SsnBlob is { Length: >= 8 } ssn) { mask |= 0x00080000; body.Bytes(ssn.AsSpan(0, 8)); }
+            // 주민번호(0x00080000)는 보관하지 않으므로 보내지 않는다. 수정 창의 주민번호 칸은 비고, 저장(op3)에는 영향이 없다.
             mask |= 0x00010000; body.Bytes(prof.AsSpan(0x000, 4)); // 공개 설정 플래그
             if (reg is not null)
             {
@@ -98,7 +98,10 @@ public static partial class Program
                 {
                     mask |= 0x00400000; body.U8(ZodiacByte(year, month0 + 1, day));
                 }
-                mask |= 0x00100000; body.U8(reg[0x0A]);            // 성별
+            }
+            if (acc.Gender != Gender.Unknown)
+            {
+                mask |= 0x00100000; body.U8(acc.Gender == Gender.Female ? 1 : 0); // 성별: 가입 양식과 같은 값(0 남, 1 여)
             }
             mask |= 0x00800000; body.U8(prof[0x00C]);              // 거주지
             mask |= 0x01000000; body.U32(0).Bytes(prof.AsSpan(0x012, 64)).Bytes(prof.AsSpan(0x052, 48)); // 수정 화면은 0x74 바이트

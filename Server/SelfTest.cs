@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -71,7 +71,7 @@ public static partial class SelfTest
 
         var sqlite = new SqliteDb(tempDb);
         var repo = new GameRepository(sqlite);
-        repo.CreateAccount("test", "1234", "테스터", null, "Q", "A");
+        repo.CreateAccount("test", "1234", "테스터", Gender.Unknown, "Q", "A");
         repo.CreateAvatar("test", 1, "test", 10, 10000, 500);
 
         var catalog = ItemCatalog.LoadFromPak(ServerConfig.Load().DbInfoPakPath, cp949);
@@ -140,9 +140,21 @@ public static partial class SelfTest
             cp949.GetBytes("newuser").CopyTo(reg, 8);
             cp949.GetBytes("홍길동").CopyTo(reg, 24);
             cp949.GetBytes("pass123").CopyTo(reg, 44);
+            reg[36 + 7] = 1;     // 주민번호 뒷자리 첫 숫자 1(남)
+            reg[60 + 0x0A] = 1;  // 가입 양식 성별 칸 '여' → 이쪽이 우선
             await SendFrameAsync(s, 1, reg);
             (ch, p) = await RecvFrameAsync(s);
             Assert(p.Length == 8 + 1045 && p[4] == 0 && p[8 + 30] == 0, "Register Submit");
+            Assert((p[8 + 0x1C] & 1) == 1 && repo.GetAccountProfile("newuser")!.Gender == Gender.Female, "Register: chosen gender wins over SSN digit");
+            var acctCols = sqlite.Query("PRAGMA table_info(accounts);").Select(c => c["name"] as string).ToList();
+            Assert(!acctCols.Contains("ssn_blob"), "Register: SSN is not stored");
+            Assert(Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 3 }, default) == Gender.Male
+                   && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 4 }, default) == Gender.Female
+                   && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 }, default) == Gender.Female
+                   && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 7 }, default) == Gender.Male
+                   && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 2 }, new byte[508]) == Gender.Male,
+                   "Gender: SSN digit (odd male, even female) only when the form has no gender");
+            TestLegacySsnErasure();
             Console.WriteLine("[PASS] 5. Registration Submit (0x05, Korean name -> SQLite)");
 
             // 6. Create Avatar (0x06) with Korean name

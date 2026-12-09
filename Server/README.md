@@ -5,7 +5,7 @@
 ## 실행 방법
 - 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
 - 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
-- 셀프 테스트 실행: `FourLeafServer.exe --test` (30개 통합 테스트, Docker 실행은 아래 참고)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (31개 통합 테스트, Docker 실행은 아래 참고)
 - 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
@@ -19,7 +19,7 @@
 - [Dice.cs](Dice.cs): 주사위의 잔영 로비·대기실·인게임 lockstep 중계
 - [GameRepository.cs](GameRepository.cs): `winsqlite3.dll` 기반 SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`)
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 30개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 31개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기

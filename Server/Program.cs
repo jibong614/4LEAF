@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -99,7 +99,7 @@ public static partial class Program
 
         if (repo.CountAccounts() == 0)
         {
-            repo.CreateAccount("test", "1234", "테스터", null, "기본계정", "test");
+            repo.CreateAccount("test", "1234", "테스터", Gender.Unknown, "기본계정", "test");
             repo.CreateAvatar("test", charId: 1, name: "test", level: 10, gp: 10000, fp: 500);
             Console.WriteLine("[DB] Seeded default 'test' / '1234' account.");
         }
@@ -175,7 +175,9 @@ public static partial class Program
                 var payload = len > 0 ? new byte[len] : Array.Empty<byte>();
                 if (len > 0 && !await ReadExactAsync(stream, payload)) break;
 
-                LogPacket("C->S", ch, payload);
+                // 가입 제출(Ch1 op5)은 주민번호·비밀번호가 들어 있어 머리 8바이트만 남긴다
+                bool sensitive = ch == 1 && len >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 5;
+                LogPacket("C->S", ch, payload, sensitive ? 8 : 36);
 
                 if (ch == 0 && len == 4)
                 {
@@ -337,7 +339,6 @@ public static partial class Program
                         {
                             string regId = ReadCString(payload, 8, 16);
                             string realName = ReadCString(payload, 24, 12);
-                            byte[] ssnBlob = payload.AsSpan(36, 8).ToArray();
                             string regPw = ReadCString(payload, 44, 16);
                             string hintQ = len >= 518 ? ReadCString(payload, 428, 90) : "";
                             string hintA = len >= 548 ? ReadCString(payload, 518, 30) : "";
@@ -350,7 +351,9 @@ public static partial class Program
                             else
                             {
                                 byte[]? regInfo = len >= 568 ? payload.AsSpan(60, 508).ToArray() : null;
-                                repo.CreateAccount(regId, regPw, realName, ssnBlob, hintQ, hintA, regInfo);
+                                // 주민번호(+36, 8B)는 성별을 정하는 데만 쓰고 저장하지 않는다
+                                int gender = Gender.FromRegistration(payload.AsSpan(36, 8), regInfo);
+                                repo.CreateAccount(regId, regPw, realName, gender, hintQ, hintA, regInfo);
                                 session.AccountId = regId;
 
                                 var resp = new byte[8 + 1045];
@@ -830,9 +833,7 @@ public static partial class Program
     /// <summary>로그인 응답 헤더 +0x1C: bit0 = 여성 계정(아바타 생성 화면이 여성 캐릭터 세트를 보여 줌), bit1 = 운영자.</summary>
     private static byte LoginFlags(GameRepository repo, string accountId, bool isOperator)
     {
-        // 주민번호 패킹 8B 의 마지막 바이트 = 뒷자리 첫 숫자(4Leaf.dll 40002BD0): 2, 4 = 여성
-        var ssn = repo.GetAccountProfile(accountId)?.SsnBlob;
-        bool female = ssn is { Length: >= 8 } && ssn[7] is 2 or 4;
+        bool female = repo.GetAccountProfile(accountId)?.Gender == Gender.Female;
         return (byte)((female ? 1 : 0) | (isOperator ? 2 : 0));
     }
 
@@ -882,9 +883,9 @@ public static partial class Program
         LogPacket("S->C", ch, payload);
     }
 
-    private static void LogPacket(string dir, ushort ch, byte[] payload)
+    private static void LogPacket(string dir, ushort ch, byte[] payload, int maxShow = 36)
     {
-        int showLen = Math.Min(payload.Length, 36);
+        int showLen = Math.Min(payload.Length, maxShow);
         string hex = BitConverter.ToString(payload, 0, showLen).Replace("-", " ");
         string more = payload.Length > showLen ? $" ... ({payload.Length}B)" : "";
         Console.WriteLine($"  {dir} [ch={ch} len={payload.Length}]: {hex}{more}");

@@ -97,7 +97,8 @@ public sealed class SqliteDb : IDisposable
         int rc = sqlite3_open(pathBytes, out _db);
         if (rc != SQLITE_OK)
             throw new InvalidOperationException($"sqlite3_open failed ({rc}): {GetErrMsg()}");
-        Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
+        // secure_delete: 지우거나 바꾼 값을 빈 페이지에 남기지 않고 0 으로 덮는다(주민번호 같은 값이 파일에 남지 않게).
+        Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
     }
 
     private static byte[] NullTerminatedUtf8(string s)

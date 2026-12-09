@@ -90,6 +90,7 @@ public static partial class SelfTest
         Assert(U32At(p, 4) == 0, "Office edit auth ok");
         f = ParseMemberRecord(p, 8, edit: true);
         Assert(f[0] == p.Length && f.ContainsKey(0x02000000) && f.ContainsKey(0x01000000) && !f.ContainsKey(0x200000), "edit record: hint + 0x74 address block, no join date");
+        Assert(!f.ContainsKey(0x80000) && f.ContainsKey(0x100000) && p[f[0x100000]] == 1, "edit record: no SSN, gender radio = 여(1)");
 
         // 저장 op3 (484B) → 다시 읽으면 반영
         var prof = new byte[Program.ProfileSize];
