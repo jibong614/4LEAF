@@ -465,6 +465,7 @@ public static partial class SelfTest
 
             // 20. 주사위의 잔영 2인 게임 흐름 — SelfTest.Dice.cs
             await RunDiceMultiTestAsync(s, cp949, repo, world, listener, port);
+            await RunDiceBotTestAsync(s, cp949, world);
 
             // 21. 마법가방(Ch3 op7) / 친구찾기(Ch3 op5) — SelfTest.Shops.cs
             await RunBagAndFriendTestsAsync(s, cp949, repo, av);

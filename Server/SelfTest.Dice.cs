@@ -257,4 +257,73 @@ public static partial class SelfTest
         Assert(U32At(p, 4) == id2 && U32At(p, 8) == 1 && U32At(p, 12) == 0, "302 [id][slot][newHostSlot]");
         Console.WriteLine("[PASS] 20. D1 two players: private room, 208 codes, deck(306/307), start(312), barrier(3003), relay, vote, result(3013), return(314), leave(302)");
     }
+
+    /// <summary>20b. 방장 혼자 남은 대기실에서 /봇 추가·빼기, 봇과 게임 시작, 봇 차례에 3006.</summary>
+    private static async Task RunDiceBotTestAsync(NetworkStream s, Encoding cp949, WorldState world)
+    {
+        byte[] Chat(string t) => [48, 1, 0, 0, .. cp949.GetBytes(t + "\0")];
+        Assert(Program.D1BotCommand("/봇 추가") == true && Program.D1BotCommand(" /봇  빼기 ") == false && Program.D1BotCommand("/봇") is null && Program.D1BotCommand("봇 추가") is null, "bot command parse");
+        var room = world.D1.Town("D1_Ispin_1").Values.Single();
+
+        await SendFrameAsync(s, 10, Chat("/봇 추가"));
+        var p = await ExpectAsync(s, 10, 301, "/봇 추가 -> 301 join");
+        uint botId = U32At(p, 4);
+        Assert(botId > 0x40000000 && ReadCString(p, 8, 16, cp949) == "컴퓨터1" && ReadCString(p, 24, 19, cp949) == "컴퓨터1" && p[43] == 1, "301 [botId][컴퓨터1][컴퓨터1][slot 1]");
+        p = await ExpectAsync(s, 10, 306, "bot ready 306");
+        Assert(p[4] == 1 && U32At(p, 5) == 0, "306 [1][0] bot is ready");
+
+        await SendFrameAsync(s, 10, Chat("/봇 빼기"));
+        p = await ExpectAsync(s, 10, 302, "/봇 빼기 -> 302 leave");
+        Assert(U32At(p, 4) == botId && U32At(p, 8) == 1 && U32At(p, 12) == 0, "302 [botId][slot 1][host 0]");
+        await SendFrameAsync(s, 10, Chat("/봇 빼기"));
+        p = await ExpectAsync(s, 10, 308, "no bot -> notice 308");
+        Assert(ReadCString(p, 8, 64, cp949) == "뺄 봇이 없습니다.", "notice text");
+
+        await SendFrameAsync(s, 10, Chat("/봇 추가"));
+        p = await ExpectAsync(s, 10, 301, "bot re-added");
+        botId = U32At(p, 4);
+        await ExpectAsync(s, 10, 306, "bot ready again");
+
+        // 방장 + 봇 = 2인 게임. 봇은 배리어를 보내지 않으므로 활성 참가자는 방장뿐
+        await SendFrameAsync(s, 10, Req(308));
+        await ExpectAsync(s, 10, 306, "host auto-ready");
+        p = await ExpectAsync(s, 10, 312, "start with bot -> 312");
+        Assert(p.Length == 8 + 2 * 38 && p[8 + 38] == 0, "312 has 2 players, bot deck empty");
+        Assert(room.Playing && room.Active.Count == 1 && room.Players[1].IsBot, "bot is a player but not in the barrier set");
+
+        // 차례가 봇(gameIdx 1)일 때 배리어가 풀리면 잠시 뒤 3006
+        await SendFrameAsync(s, 10, Req(3004, 7, 1));
+        await ExpectAsync(s, 10, 3003, "barrier (bot turn) -> 3003");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow);
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        await ExpectAsync(s, 10, 3006, "bot turn -> 3006 auto");
+
+        // 사람 차례(gameIdx 0)면 봇 자동 진행이 없다 (다음 프레임이 곧바로 2000 중계여야 한다)
+        await SendFrameAsync(s, 10, Req(3004, 7, 0));
+        await ExpectAsync(s, 10, 3003, "barrier (human turn) -> 3003");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        await SendFrameAsync(s, 10, Req(2000));
+        await ExpectAsync(s, 10, 2000, "human roll relayed, no bot 3006");
+
+        await SendFrameAsync(s, 10, Chat("/봇 빼기"));
+        p = await ExpectAsync(s, 10, 308, "bot change during game refused");
+        Assert(ReadCString(p, 8, 64, cp949).StartsWith("게임 중에는"), "playing notice");
+
+        // 결과 → 게임 창 닫기: 봇은 돌아오지 않아도 방이 대기 상태로 돌아간다
+        await SendFrameAsync(s, 10, [0xC1, 0x0B, 0, 0, (byte)'A', 100, 0, 1, 1, (byte)'B', 50, 0, 1, 0]);
+        await ExpectAsync(s, 10, 3003, "result barrier");
+        await ExpectAsync(s, 10, 3013, "game over");
+        await SendFrameAsync(s, 10, Req(3012));
+        await ExpectAsync(s, 10, 314, "returned -> 314");
+        Assert(!room.Playing, "room waiting again with bot inside");
+
+        // 방장이 나가면 봇만 남은 방은 닫힌다
+        await SendFrameAsync(s, 10, Req(300));
+        await ExpectAsync(s, 10, 200, "leave -> lobby");
+        await ExpectAsync(s, 10, 201, "lobby users");
+        p = await ExpectAsync(s, 10, 204, "lobby rooms");
+        Assert(p.Length == 5 && world.D1.Town("D1_Ispin_1").IsEmpty, "room with only bots removed");
+        await ExpectAsync(s, 10, 210, "lobby count");
+        Console.WriteLine("[PASS] 20b. D1 bot: /봇 추가·빼기(301/306/302), start with bot(312), bot turn -> 3006, human turn untouched, room closes without humans");
+    }
 }

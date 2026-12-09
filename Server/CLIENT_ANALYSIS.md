@@ -101,9 +101,10 @@ MainFrame(로그인·Ch1/Ch2/Ch3·공통 다이얼로그)은 [mainframe.md](docs
 | ID 칸 | 42B·76B·83B 엔트리와 주사위 이름 칸을 계정 ID 로 통일(클라가 로그인 ID 와 비교해 '나'를 판별) | `Program.cs`, `Halls.cs`, `Dice.cs` |
 | 채팅마을 | 방 만들기 `[집모양][인원][방 종류]`, 방 머리 5B·방 종류 전달, 지도 부분 갱신(op6)·입장 실패(op7), 방 설정 변경·귓속말·정보·강퇴·금지·방장 위임, 빈 방 제거 | `ChatTown.cs` |
 | 주사위(보강) | 진입 시 로비 표시 op 200, 투표 4/5, 채팅 색, 314 FP, 무입력 3006, GP 공식, `/재산` | `Dice.cs` |
+| 주사위 봇 | 대기실 `/봇 추가`·`/봇 빼기`(가짜 세션, 301/306/302), 봇 차례(3004 val) 3006 자동 진행, 봇만 남은 방 닫기 | `Dice.cs` |
 | 실행 환경 | Docker 이미지·compose, 바인드 주소·DB 경로 환경 변수, 정적 분석 도구 | `Dockerfile`, `docker-compose.yml`, `ServerConfig.cs`, `tools/re/` |
 
-셀프 테스트는 Docker 에서 31개(1~22, 5b, 14a, 19a, 19b, 21a~21e) 모두 통과한다. 영역별 시험은 `SelfTest.Halls.cs`, `SelfTest.Shops.cs`, `SelfTest.Dice.cs`, `SelfTest.Office.cs`, `SelfTest.ChatTown.cs`.
+셀프 테스트는 Docker 에서 32개(1~22, 5b, 14a, 19a, 19b, 20b, 21a~21e) 모두 통과한다. 영역별 시험은 `SelfTest.Halls.cs`, `SelfTest.Shops.cs`, `SelfTest.Dice.cs`, `SelfTest.Office.cs`, `SelfTest.ChatTown.cs`.
 운영자 계정은 환경 변수 `FOURLEAF_OPERATORS`(쉼표로 구분한 계정 ID)로 지정한다.
 
 ```sh

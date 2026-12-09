@@ -61,7 +61,7 @@
 | 🛍️ 상점 | 드레스샵 2곳, 악세사리샵, 헤어샵, 카드샵 — 진열, 가격 문의, 구매, 중고 판매 |
 | 👜 마법가방 | 35칸 가방, 장착 마스크, 장착 결과가 채팅방 모습에 반영 |
 | 🎤 강연·세미나홀 | 강연 예약·시작·종료, 세미나 방장 기능(제목, 주인공, 조명, 전체 발언 금지, 보너스 GP) |
-| 🎲 주사위의 잔영 | 로비, 대기실(팀·카드 덱·레디·옵션), 게임 시작과 인게임 중계, 결과와 GP 보상 |
+| 🎲 주사위의 잔영 | 로비, 대기실(팀·카드 덱·레디·옵션), 게임 시작과 인게임 중계, 결과와 GP 보상, 대기실 `/봇 추가`·`/봇 빼기`로 컴퓨터와 혼자 하기 |
 | 📨 툴바 | 쪽지(E 카드), 친구 찾기, 사무실 회원 검색·내 정보 수정 |
 
 자세한 진행 상황과 아직 확인하지 못한 기능은 [HANDOFF.md](Server/HANDOFF.md) 와 [CLIENT_ANALYSIS.md](Server/CLIENT_ANALYSIS.md) 에 있습니다.
@@ -172,6 +172,29 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 원본 클라이언트의 소리 처리 스레드가 잠금을 오래 쥐고 있어 생기는 문제입니다(처음 듣는 효과음마다 멈춤).
 게임을 켠 뒤 `pwsh Server/tools/offscreen/fix_sound_lock.ps1` 을 실행하면 실행 중인 클라이언트의 메모리만 고쳐서 바로 반응합니다.
 게임 파일은 바뀌지 않으므로 게임을 다시 켜면 다시 실행해야 합니다. 자세한 원인은 [도구 설명](Server/tools/offscreen/README.md#소리-잠금-처음-쓰는-효과음마다-몇-초수십-초-멈춤)에 있습니다.
+</details>
+
+<details>
+<summary><b>주사위 게임 화면 색이 깨지거나 "Can't recognize color depth" 창이 떠요</b></summary>
+
+주사위 게임 화면(`Dice.dll`)은 800×600, 16비트 색 전체 화면을 요구합니다. 요즘 Windows 에서는 이 화면 모드로 바꾸지 못해 오류 창이 뜨고 색이 깨진 채 진행됩니다.
+공개 DirectDraw 대체 프로그램 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw/releases)(v7.1.0.0 에서 확인)의 `ddraw.dll` 과 `ddraw.ini` 를 게임 폴더(`4Leaf.exe` 옆)에 넣으면 창 모드로 제 색이 나옵니다.
+`ddraw.ini` 의 `[ddraw]` 부분에서 아래 세 값을 바꿉니다. `hook=2` 가 꼭 필요합니다(압축된 `Dice.dll` 이 창 위치를 직접 계산해서, 기본값 `hook=4` 로는 그림이 창 오른쪽 아래로 밀려 그려집니다).
+
+```ini
+windowed=true
+maintas=true
+hook=2
+```
+
+빼려면 두 파일을 지우면 됩니다.
+</details>
+
+<details>
+<summary><b>주사위 게임을 혼자 할 수 있나요?</b></summary>
+
+방을 만든 뒤 대기실 채팅에 `/봇 추가` 를 치면 빈 자리에 컴퓨터 참가자("컴퓨터1" 등)가 준비 상태로 들어옵니다. `/봇 빼기` 로 마지막에 넣은 봇을 뺍니다(방장만).
+봇은 자기 차례에 자동으로 굴리고 고릅니다. 아이템(손패 카드)은 쓰지 않습니다. 시작하려면 방장도 말 카드를 하나 골라야 합니다.
 </details>
 
 <details>

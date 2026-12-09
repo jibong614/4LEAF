@@ -9,7 +9,8 @@ namespace FourLeafServer;
 public sealed class ClientSession
 {
     public required int SessionId { get; init; }
-    public required NetworkStream Stream { get; init; }
+    public required Stream Stream { get; init; }
+    public bool IsBot { get; init; }              // 주사위 대기실의 컴퓨터 참가자(연결 없음, 보내는 패킷은 버린다)
     public string? AccountId { get; set; }
     public AvatarRecord? Avatar { get; set; }
     public string CurrentAgent { get; set; } = "";
@@ -866,6 +867,7 @@ public static partial class Program
 
     private static async Task SendPacketAsync(ClientSession session, ushort ch, byte[] payload)
     {
+        if (session.IsBot) return;
         var frame = new byte[4 + payload.Length];
         BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(0, 2), ch);
         BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(2, 2), (ushort)payload.Length);

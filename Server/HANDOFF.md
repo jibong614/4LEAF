@@ -88,13 +88,15 @@
 - Docker 실행 환경(`Dockerfile`, `docker-compose.yml`)과 정적 분석 도구(`tools/re/`)를 추가했다.
 
 ### 5.2 테스트
-- Docker 에서 셀프 테스트 31개(1~22, 5b, 14a, 19a, 19b, 21a~21e) 전부 통과.
+- Docker 에서 셀프 테스트 32개(1~22, 5b, 14a, 19a, 19b, 20b, 21a~21e) 전부 통과.
 
 ### 5.3 같은 날 이어서 한 일
 - 사무실(`Office.cs`): 회원 검색, 접속 위치, 내 정보 수정, 비밀번호 변경. 로그인 op 와 번호가 겹쳐 아바타 선택 뒤에만 이 분기를 탄다.
 - 중복 로그인 0x14 → 강제 로그인(Ch1 op2) → 기존 접속에 푸시 2 후 끊기. 로그인 플래그(여성 계정 bit0, 운영자 bit1 = 환경 변수 `FOURLEAF_OPERATORS`).
 - 유저 엔트리의 ID 칸을 전부 계정 ID 로 통일(클라가 로그인 ID 와 비교해 '나'를 판별한다).
 - 주사위: 투표 결과 4/5, 채팅 색, 314 의 FP, 무입력 3006, GP 공식, `/재산`, **진입 시 로비 표시 op 200**.
+- 주사위 봇: 대기실 채팅 `/봇 추가`·`/봇 빼기`(방장). 봇 차례(3004 val = 현재 차례 gameIdx)에 서버가 2초 뒤 3006 을 보내 자동 진행한다. 아이템 사용은 하지 않는다. 명세는 [docs/protocol/dice.md](docs/protocol/dice.md) §3.5a.
+- 주사위 게임 화면(Dice.dll)은 16비트 색 전체 화면을 요구한다. 32비트 바탕 화면에서는 "SetDisplayMode FAILED / DDERR_UNSUPPORTED", "Can't recognize color depth" 창이 뜬 뒤 색이 깨진 채 진행된다(로직은 정상). 해결: cnc-ddraw v7.1.0.0 의 `ddraw.dll` + `ddraw.ini`(`windowed=true`, `maintas=true`, **`hook=2`**)를 게임 폴더에 넣으면 창 모드로 정상 표시된다(실클라 확인). `Dice.dll` 은 UPX 압축이라 가져오기 표 후킹(기본 `hook=4`)이 `GetClientRect`/`ClientToScreen`(410390E0, 41039839) 을 잡지 못해 그림이 창 시작 위치만큼 밀린다. 화면 밖 조작에서는 버튼을 `hover` 한 뒤 `click` 해야 눌린다.
 - 채팅마을(`ChatTown.cs`)을 다시 썼다: 방 만들기 `[집모양][인원][방 종류]`, 방 머리 5B, 지도 부분 갱신 op6, 입장 실패 op7, 방 설정·귓속말·정보·강퇴·금지·방장 위임, 빈 방 제거. 명세는 [docs/protocol/chattown.md](docs/protocol/chattown.md).
 
 ### 5.4 실제 `4Leaf.exe` 확인 (1인)

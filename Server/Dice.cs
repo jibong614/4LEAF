@@ -46,9 +46,12 @@ public sealed class D1Room
     public Dictionary<int, uint> GpAward { get; } = new();   // 3013 시점에 계산한 참가자별 GP
     public byte[] TeamAtStart { get; set; } = [];             // gameIdx → 팀
     public DateTimeOffset? InputDeadline { get; set; }       // 이때까지 입력이 없으면 3006(자동 진행)
+    public int TurnIdx { get; set; } = -1;                   // 마지막 3004 val = 그때 차례인 참가자의 gameIdx (Dice.dll 410271F0)
+    public DateTimeOffset? BotActAt { get; set; }            // 봇 차례: 이때 3006 을 보내 봇 대신 자동 진행
     public readonly SemaphoreSlim Lock = new(1, 1);
 
     public int Cur => Slots.Count(x => x is not null);
+    public bool HasHuman => Slots.Any(x => x is not null && !x.S.IsBot);
     public byte Flags => (byte)((Password.Length > 0 ? 1 : 0) | (Playing ? 2 : 0));
     public int SlotOf(int sid) => Array.FindIndex(Slots, x => x?.S.SessionId == sid);
     public IEnumerable<ClientSession> Members => Slots.Where(x => x is not null).Select(x => x!.S);
@@ -298,13 +301,17 @@ public static partial class Program
         session.D1Room = null;
         if (r.HostSlot == slot)
         {
-            int next = Array.FindIndex(r.Slots, x => x is not null);
+            // 방장은 사람에게만 넘긴다
+            int next = Array.FindIndex(r.Slots, x => x is not null && !x.S.IsBot);
             r.HostSlot = next < 0 ? 0 : next;
         }
 
         var rooms = world.D1.Town(r.Town);
-        if (r.Cur == 0)
+        if (!r.HasHuman)
         {
+            // 봇만 남은 방은 닫는다
+            Array.Clear(r.Slots);
+            r.Playing = false;
             rooms.TryRemove(r.No, out _);
             await D1ToLobbyAsync(world, r.Town, Pw(206).U8(r.No).ToArray(), session.SessionId);
         }
@@ -352,9 +359,14 @@ public static partial class Program
                 break;
 
             case 304 when p.Length > 4: // 채팅
+            {
+                string text = ReadCString(p, 4, p.Length - 4);
+                // 클라는 모르는 슬래시 명령을 일반 채팅으로 보낸다(4Leaf.dll 400A7240) → /봇 은 서버 명령
+                if (D1BotCommand(text) is { } add) { await D1BotCommandAsync(session, r, add, isHost, world); break; }
                 if (me.ChatBanned) { await Err(10); break; }
-                await D1ToRoomAsync(r, Pw(308).U32(session.SessionId).CStr(ReadCString(p, 4, p.Length - 4)).ToArray());
+                await D1ToRoomAsync(r, Pw(308).U32(session.SessionId).CStr(text).ToArray());
                 break;
+            }
 
             case 305 when p.Length >= 20: // 귓속말 [name16][msg]
             {
@@ -402,6 +414,12 @@ public static partial class Program
                 var t = ByName(4);
                 if (t is null || t.SessionId == session.SessionId) { await SendPacketAsync(session, 10, Pw(310).U8(0).U8(0).U32(0).ToArray()); break; }
                 int ts = r.SlotOf(t.SessionId);
+                if (t.IsBot)
+                {
+                    if (r.Playing) break;
+                    await D1RemoveBotAsync(r, ts, world);
+                    break;
+                }
                 await D1ToRoomAsync(r, Pw(310).U8(1).U8(ts).U32(t.SessionId).ToArray(), t.SessionId);
                 await SendPacketAsync(t, 10, Pw(310).U8(2).U8(ts).U32(session.SessionId).ToArray());
                 // 대상 클라는 스스로 로비 화면으로 돌아간다 → 서버는 소속만 정리하고 로비 데이터를 다시 보낸다
@@ -484,6 +502,102 @@ public static partial class Program
         await D1RoomUpdateAsync(world, r, (byte)(0x01 | ((mask & 0x02) != 0 ? 0x02 : 0) | ((mask & 0x04) != 0 ? 0x04 : 0)));
     }
 
+    // ───────────────────────── 봇(컴퓨터 참가자) ─────────────────────────
+    //  대기실 채팅 "/봇 추가" · "/봇 빼기"(방장). 봇은 연결 없는 가짜 세션이라 클라 화면은 그대로 쓴다.
+    //  게임은 각 클라가 같은 seed 로 똑같이 돌리므로(lockstep) 봇 차례에 서버가 3006(자동 진행)만 보내면
+    //  모든 클라가 그 차례를 자동 굴림/자동 선택으로 똑같이 진행한다(Dice.dll 4101DAC0).
+
+    private static int _nextBotId = 0x40000000;
+
+    /// <summary>"/봇 추가" → true, "/봇 빼기" → false, 봇 명령이 아니면 null.</summary>
+    internal static bool? D1BotCommand(string text)
+    {
+        var t = text.Trim();
+        if (!t.StartsWith("/봇")) return null;
+        var arg = t[2..].Trim();
+        return arg switch
+        {
+            "추가" or "넣기" or "+" => true,
+            "빼기" or "제거" or "삭제" or "-" => false,
+            _ => null,
+        };
+    }
+
+    private static Task D1NoticeAsync(ClientSession to, string text)
+        => SendPacketAsync(to, 10, Pw(308).U32(to.SessionId).CStr(text).ToArray());
+
+    private static async Task D1BotCommandAsync(ClientSession session, D1Room r, bool add, bool isHost, WorldState world)
+    {
+        if (!isHost) { await SendPacketAsync(session, 10, Pw(307).U32(8).ToArray()); return; }
+        if (r.Playing) { await D1NoticeAsync(session, "게임 중에는 봇을 바꿀 수 없습니다."); return; }
+        if (!add)
+        {
+            int last = Array.FindLastIndex(r.Slots, x => x is not null && x.S.IsBot);
+            if (last < 0) { await D1NoticeAsync(session, "뺄 봇이 없습니다."); return; }
+            await D1RemoveBotAsync(r, last, world);
+            return;
+        }
+
+        int slot = Array.FindIndex(r.Slots, x => x is null);
+        if (slot < 0 || r.Cur >= r.Max) { await D1NoticeAsync(session, "빈 자리가 없습니다. 방 인원을 늘려 주세요."); return; }
+
+        int n = 1;
+        while (r.Slots.Any(x => x is not null && x.S.Avatar?.Name == $"컴퓨터{n}")) n++;
+        string name = $"컴퓨터{n}";
+        var host = session.Avatar!;
+        var bot = new ClientSession
+        {
+            SessionId = Interlocked.Increment(ref _nextBotId),
+            Stream = Stream.Null,
+            IsBot = true,
+            AccountId = name,
+            CurrentAgent = r.Town,
+            // 외형은 방장 것을 빌린다(검증된 장비 조합이어야 게임 화면이 안전하다)
+            Avatar = new AvatarRecord(0, name, 0, name, host.CharId, 1, 0, 0, 0, "", host.EquipBlob, []),
+        };
+        bot.D1Room = r;
+        var sl = new D1Slot { S = bot, Ready = true, Team = D1BotTeam(r) };
+        r.Slots[slot] = sl;
+        Console.WriteLine($"    -> D1 room #{r.No} bot '{name}' added at slot {slot} (team {sl.Team})");
+
+        // 301 입장(클라는 ready/team 을 0 으로 초기화) → 306 으로 레디·팀을 맞춘다
+        await D1ToRoomAsync(r, Pw(301).U32(bot.SessionId).Fixed(IdOf(bot), 16).Fixed(name, 19).U8(slot).ToArray());
+        await D1ToRoomAsync(r, Pw(306).U8(slot).U32(0).ToArray());
+        if (sl.Team != 0) await D1ToRoomAsync(r, Pw(306).U8(slot).U32(1).U8(sl.Team).ToArray());
+        await D1RoomUpdateAsync(world, r, 0x08);
+    }
+
+    /// <summary>팀전이면 인원이 가장 적은 팀(1~4), 아니면 0.</summary>
+    private static byte D1BotTeam(D1Room r)
+    {
+        if (r.TeamMode == 0) return 0;
+        var counts = new int[5];
+        foreach (var s in r.Slots) if (s is not null && s.Team is >= 1 and <= 4) counts[s.Team]++;
+        byte best = 1;
+        for (byte t = 2; t <= 4; t++) if (counts[t] < counts[best]) best = t;
+        return best;
+    }
+
+    private static async Task D1RemoveBotAsync(D1Room r, int slot, WorldState world)
+    {
+        if (r.Slots[slot] is not { S.IsBot: true } sl) return;
+        r.Slots[slot] = null;
+        sl.S.D1Room = null;
+        Console.WriteLine($"    -> D1 room #{r.No} bot '{sl.S.Avatar?.Name}' removed from slot {slot}");
+        await D1ToRoomAsync(r, Pw(302).U32(sl.S.SessionId).U32(slot).U32(r.HostSlot).ToArray());
+        await D1RoomUpdateAsync(world, r, 0x08);
+    }
+
+    /// <summary>봇이 차례를 받고 자동 진행할 때까지의 간격(화면을 따라갈 수 있게 조금 둔다).</summary>
+    internal static readonly TimeSpan D1BotDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>배리어가 풀린 직후: 지금 차례가 봇이면 잠시 뒤 3006 을 보내도록 예약한다.</summary>
+    private static void D1ScheduleBotLocked(D1Room r)
+    {
+        bool botTurn = r.TurnIdx >= 0 && r.TurnIdx < r.Players.Count && r.Players[r.TurnIdx].IsBot;
+        r.BotActAt = botTurn && r.ElapsedAtEnd == 0 ? DateTimeOffset.UtcNow + D1BotDelay : null;
+    }
+
     // ───────────────────────── 게임 ─────────────────────────
 
     private static async Task D1StartGameAsync(ClientSession session, D1Room r, bool isHost, WorldState world)
@@ -520,13 +634,15 @@ public static partial class Program
             r.Results = null;
             r.GpAward.Clear();
             r.InputDeadline = null;
+            r.TurnIdx = -1;
+            r.BotActAt = null;
             r.TeamAtStart = slots.Select(x => x.sl!.Team).ToArray();
             var w = Pw(312).U32(r.Seed);
             foreach (var (sl, _) in slots)
             {
                 var av = sl!.S.Avatar!;
                 r.Players.Add(sl.S);
-                r.Active.Add(sl.S.SessionId);
+                if (!sl.S.IsBot) r.Active.Add(sl.S.SessionId); // 봇은 배리어·투표를 보내지 않는다
                 var look = new byte[32];
                 av.EquipBlob.AsSpan(0, Math.Min(32, av.EquipBlob.Length)).CopyTo(look);
                 w.Bytes(sl.Cards).U8(av.CharId).U8(0).Bytes(look);
@@ -554,12 +670,23 @@ public static partial class Program
                 await SendAllAsync(D1ActivePlayers(r), 10, p);
                 // 클라의 20초 입력 타이머가 멈추는 명령(굴림 2000, 4010[0x7D1], 4008)이면 자동 진행 대기도 끝낸다
                 if (op is 2000 or 4008 || (op == 4010 && p.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == 0x7D1))
+                {
                     r.InputDeadline = null;
+                    r.BotActAt = null; // 사람이 입력 중이면 봇 차례로 잘못 본 것 → 자동 진행하지 않는다
+                }
             }
             else if (D1BarrierOps.Contains(op))
             {
                 r.Arrived.Add(session.SessionId);
                 r.InputDeadline = null; // 다음 배리어까지 진행 중
+                r.BotActAt = null;
+                // 3004 [kind][val]: 대부분 val = 현재 차례 참가자의 gameIdx (410271F0 → 4100EB10). kind 12 는 초기화 값(8)
+                if (op == 3004 && p.Length >= 12)
+                {
+                    uint kind = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4));
+                    uint val = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(8));
+                    if (kind != 12 && val < (uint)r.Players.Count) r.TurnIdx = (int)val;
+                }
                 if (op == 3009)
                 {
                     r.ResultPending = true;
@@ -618,7 +745,23 @@ public static partial class Program
         foreach (var town in world.D1.Rooms.Values)
         foreach (var r in town.Values)
         {
-            if (!r.Playing || r.InputDeadline is not { } due || now < due) continue;
+            if (!r.Playing) continue;
+            if (r.BotActAt is { } botDue && now >= botDue)
+            {
+                await r.Lock.WaitAsync();
+                try
+                {
+                    if (r.BotActAt is null || !r.Playing || r.ElapsedAtEnd != 0 || r.Active.Count == 0) { r.BotActAt = null; continue; }
+                    r.BotActAt = null;
+                    r.Votes.Clear();
+                    r.InputDeadline = now.AddSeconds(D1InputTimeoutSec); // 봇 차례에 입력이 더 필요하면 평소처럼 시간 초과로 다시
+                    Console.WriteLine($"    -> D1 room #{r.No} bot turn (gameIdx {r.TurnIdx}): 3006 (auto)");
+                    await SendAllAsync(D1ActivePlayers(r), 10, Op(3006));
+                }
+                finally { r.Lock.Release(); }
+                continue;
+            }
+            if (r.InputDeadline is not { } due || now < due) continue;
             await r.Lock.WaitAsync();
             try
             {
@@ -683,6 +826,7 @@ public static partial class Program
         else if (r.ElapsedAtEnd == 0)
         {
             r.InputDeadline = DateTimeOffset.UtcNow.AddSeconds(D1InputTimeoutSec); // 클라의 20초 카운트다운 시작점
+            D1ScheduleBotLocked(r);
         }
     }
 
@@ -735,7 +879,7 @@ public static partial class Program
     private static async Task D1MaybeEndPlayingAsync(D1Room r, WorldState world, int leavingId = 0)
     {
         if (!r.Playing) return;
-        bool allBack = r.Players.All(p => r.Returned.Contains(p.SessionId) || p.SessionId == leavingId || r.SlotOf(p.SessionId) < 0);
+        bool allBack = r.Players.All(p => p.IsBot || r.Returned.Contains(p.SessionId) || p.SessionId == leavingId || r.SlotOf(p.SessionId) < 0);
         if (!allBack) return;
         r.Playing = false;
         await D1RoomUpdateAsync(world, r, 0x01);
