@@ -84,6 +84,12 @@
                 <TextBox x:Name="HostBox" Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" Padding="6,4" Width="200"
                          HorizontalAlignment="Left" BorderBrush="{StaticResource Line}" />
               </Grid>
+              <CheckBox x:Name="GraphicsFixBox" Margin="0,14,0,0" IsChecked="True" VerticalContentAlignment="Center">
+                <TextBlock TextWrapping="Wrap">
+                  <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">주사위 게임 화면 보정</Run>
+                  <LineBreak /><Run Foreground="{StaticResource Muted}">공개 프로그램 cnc-ddraw 의 ddraw.dll 을 내려받아 넣습니다. 주사위 게임이 색이 깨지지 않고 창 모드로 뜹니다.</Run>
+                </TextBlock>
+              </CheckBox>
               <TextBlock x:Name="Status2" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Text="1단계를 마치면 누를 수 있습니다." />
               <WrapPanel Margin="0,14,0,0">
                 <Button x:Name="PatchButton" Style="{StaticResource Primary}" Content="패치하기" Click="PatchButton_Click" IsEnabled="False" />

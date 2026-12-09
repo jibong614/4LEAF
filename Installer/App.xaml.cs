@@ -26,21 +26,29 @@ namespace FourLeafInstaller
             int si = Array.FindIndex(args, a => a.Equals("--selftest-patch", StringComparison.OrdinalIgnoreCase));
             if (si >= 0 && si + 1 < args.Length)
             {
-                Shutdown(RunSelfTest(args[si + 1], si + 2 < args.Length ? args[si + 2] : InstallerConfig.DefaultServerHost));
+                string host = si + 2 < args.Length && !args[si + 2].StartsWith("--") ? args[si + 2] : InstallerConfig.DefaultServerHost;
+                bool graphicsFix = !args.Any(a => a.Equals("--no-graphics-fix", StringComparison.OrdinalIgnoreCase));
+                Shutdown(RunSelfTest(args[si + 1], host, graphicsFix));
                 return;
             }
 
             new MainWindow().Show();
         }
 
-        private static int RunSelfTest(string dir, string host)
+        private static int RunSelfTest(string dir, string host, bool graphicsFix)
         {
             var log = new StringBuilder();
             int code;
             try
             {
                 InstallerCore.Patch(dir, host, m => log.AppendLine("LOG " + m));
-                var items = InstallerCore.Verify(dir, host, fixShortcut: false, m => log.AppendLine("LOG " + m));
+                if (graphicsFix)
+                {
+                    // UI 스레드에서 기다리면 교착되므로 스레드 풀에서 돌린다
+                    var zip = System.Threading.Tasks.Task.Run(() => InstallerCore.DownloadCncDdrawAsync(m => { lock (log) log.AppendLine("LOG " + m); }, System.Threading.CancellationToken.None)).GetAwaiter().GetResult();
+                    InstallerCore.InstallCncDdraw(dir, zip, m => log.AppendLine("LOG " + m));
+                }
+                var items = InstallerCore.Verify(dir, host, fixShortcut: false, m => log.AppendLine("LOG " + m), graphicsFix);
                 foreach (var i in items) log.AppendLine((i.Ok ? "OK   " : "FAIL ") + i.Text);
                 // 바탕화면 바로가기는 시험 환경에 없을 수 있으므로 판정에서 뺀다
                 code = items.Where(i => !i.Text.Contains("바로가기")).All(i => i.Ok) ? 0 : 1;

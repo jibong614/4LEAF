@@ -87,7 +87,8 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 1. 클라이언트 폴더를 찾고(현재 폴더 → `C:\4LEAF` → 폴더 선택 창), 이 저장소를 내려받아 `Server/`, `servers.ini`, `Start_4LEAF.bat` 을 넣습니다. 원래 `servers.ini` 는 `servers.ini.orig` 로 보관합니다.
 2. [패치 도구](Server/tools/client-patch/Patch-WinCore.ps1)로 **가지고 있는 원본 `WinCore.dll`** 에 로컬 접속 수정을 적용합니다. 원본(SHA256 확인)일 때만 적용하고, 원본은 `WinCore.dll.orig` 로 보관합니다.
 3. Docker 가 켜져 있으면 서버 컨테이너를 띄우고, 없으면 .NET 10 SDK 로 빌드합니다.
-4. 바탕화면에 **4LEAF (로컬 서버)** 바로가기를 만듭니다.
+4. 주사위 게임 화면 보정으로 공개 프로그램 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) v7.1.0.0 을 내려받아(SHA256 확인) `ddraw.dll`, `ddraw.ini` 를 넣습니다([Install-CncDdraw.ps1](Server/tools/client-patch/Install-CncDdraw.ps1)). 건너뛰려면 환경 변수 `FOURLEAF_NOGRAPHICSFIX=1`.
+5. 바탕화면에 **4LEAF (로컬 서버)** 바로가기를 만듭니다.
 
 게임 파일은 내려받지 않으며, 수정된 `WinCore.dll` 도 배포하지 않습니다.
 
@@ -187,7 +188,12 @@ maintas=true
 hook=2
 ```
 
-빼려면 두 파일을 지우면 됩니다.
+설치기와 설치 프로그램(`Installer/`)은 이 작업을 자동으로 합니다. 따로 넣거나 빼려면:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Install-CncDdraw.ps1
+powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Install-CncDdraw.ps1 -Restore
+```
 </details>
 
 <details>

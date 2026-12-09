@@ -148,12 +148,20 @@ namespace FourLeafInstaller
             HideError();
             DoneBanner.Visibility = Visibility.Collapsed;
             var host = HostBox.Text.Trim();
-            PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = false;
+            bool graphicsFix = GraphicsFixBox.IsChecked == true;
+            PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = GraphicsFixBox.IsEnabled = false;
             Status2.Text = "패치하는 중...";
             try
             {
                 var dir = _gameDir;
                 await Task.Run(() => InstallerCore.Patch(dir, host, LogFromWorker));
+                if (graphicsFix)
+                {
+                    Status2.Text = "주사위 게임 화면 보정(cnc-ddraw)을 내려받는 중...";
+                    _cts = new CancellationTokenSource();
+                    var zip = await InstallerCore.DownloadCncDdrawAsync(Log, _cts.Token);
+                    await Task.Run(() => InstallerCore.InstallCncDdraw(dir, zip, LogFromWorker));
+                }
                 SetStep(2, StepState.Done);
                 Status2.Text = "패치를 마쳤습니다.";
                 await VerifyAsync();
@@ -168,7 +176,7 @@ namespace FourLeafInstaller
             }
             finally
             {
-                PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = true;
+                PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = GraphicsFixBox.IsEnabled = true;
             }
         }
 
@@ -180,9 +188,10 @@ namespace FourLeafInstaller
             VerifyButton.IsEnabled = false;
             var dir = _gameDir;
             var host = HostBox.Text.Trim();
+            bool graphicsFix = GraphicsFixBox.IsChecked == true;
             try
             {
-                var items = await Task.Run(() => InstallerCore.Verify(dir, host, fixShortcut: !App.NoShortcut, LogFromWorker));
+                var items = await Task.Run(() => InstallerCore.Verify(dir, host, fixShortcut: !App.NoShortcut, LogFromWorker, graphicsFix));
                 CheckList.ItemsSource = items;
                 foreach (var i in items) Log((i.Ok ? "[확인] " : "[문제] ") + i.Text);
                 if (items.All(i => i.Ok))

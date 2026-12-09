@@ -9,6 +9,7 @@
 #   FOURLEAF_BRANCH   받을 저장소 분기(기본 main)
 #   FOURLEAF_NOSERVER 1 이면 서버 실행(Docker/빌드)을 건너뛴다
 #   FOURLEAF_NOSHORTCUT 1 이면 바탕화면 바로가기를 만들지 않는다
+#   FOURLEAF_NOGRAPHICSFIX 1 이면 주사위 게임 화면 보정(cnc-ddraw)을 넣지 않는다
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Repo = 'jibong614/4LEAF'
@@ -77,6 +78,14 @@ try {
 Write-Step 'WinCore.dll 에 로컬 접속 패치 적용'
 & (Join-Path $GameDir 'Server\tools\client-patch\Patch-WinCore.ps1') -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
 
+# 4b. 주사위 게임 화면 보정 (cnc-ddraw: 16비트 전체 화면 → 창 모드). 실패해도 설치는 계속한다
+if ($env:FOURLEAF_NOGRAPHICSFIX -ne '1') {
+    Write-Step '주사위 게임 화면 보정 (cnc-ddraw) 넣기'
+    try {
+        & (Join-Path $GameDir 'Server\tools\client-patch\Install-CncDdraw.ps1') -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
+    } catch { Write-Warn2 "화면 보정을 넣지 못했습니다(게임은 실행되지만 주사위 게임 색이 깨질 수 있음): $($_.Exception.Message)" }
+}
+
 # 5. 서버 준비: Docker 가 있으면 컨테이너로, 없으면 .NET 10 SDK 로 빌드
 $serverReady = $false
 if ($env:FOURLEAF_NOSERVER -ne '1') {
@@ -125,5 +134,6 @@ Write-Host '=========================================================='
 Write-Host '   설치 완료! 바탕화면의 "4LEAF (로컬 서버)" 로 실행하세요.'
 Write-Host '   계정은 로그인 창의 [가입] 버튼으로 만듭니다.'
 Write-Host '   되돌리기: Server\tools\client-patch\Patch-WinCore.ps1 -Restore,'
-Write-Host '             servers.ini.orig 를 servers.ini 로 복사'
+Write-Host '             servers.ini.orig 를 servers.ini 로 복사,'
+Write-Host '             Server\tools\client-patch\Install-CncDdraw.ps1 -Restore'
 Write-Host '=========================================================='

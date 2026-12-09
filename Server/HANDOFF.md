@@ -96,7 +96,7 @@
 - 유저 엔트리의 ID 칸을 전부 계정 ID 로 통일(클라가 로그인 ID 와 비교해 '나'를 판별한다).
 - 주사위: 투표 결과 4/5, 채팅 색, 314 의 FP, 무입력 3006, GP 공식, `/재산`, **진입 시 로비 표시 op 200**.
 - 주사위 봇: 대기실 채팅 `/봇 추가`·`/봇 빼기`(방장). 봇 차례(3004 val = 현재 차례 gameIdx)에 서버가 2초 뒤 3006 을 보내 자동 진행한다. 아이템 사용은 하지 않는다. 명세는 [docs/protocol/dice.md](docs/protocol/dice.md) §3.5a.
-- 주사위 게임 화면(Dice.dll)은 16비트 색 전체 화면을 요구한다. 32비트 바탕 화면에서는 "SetDisplayMode FAILED / DDERR_UNSUPPORTED", "Can't recognize color depth" 창이 뜬 뒤 색이 깨진 채 진행된다(로직은 정상). 해결: cnc-ddraw v7.1.0.0 의 `ddraw.dll` + `ddraw.ini`(`windowed=true`, `maintas=true`, **`hook=2`**)를 게임 폴더에 넣으면 창 모드로 정상 표시된다(실클라 확인). `Dice.dll` 은 UPX 압축이라 가져오기 표 후킹(기본 `hook=4`)이 `GetClientRect`/`ClientToScreen`(410390E0, 41039839) 을 잡지 못해 그림이 창 시작 위치만큼 밀린다. 화면 밖 조작에서는 버튼을 `hover` 한 뒤 `click` 해야 눌린다.
+- 주사위 게임 화면(Dice.dll)은 16비트 색 전체 화면을 요구한다. 32비트 바탕 화면에서는 "SetDisplayMode FAILED / DDERR_UNSUPPORTED", "Can't recognize color depth" 창이 뜬 뒤 색이 깨진 채 진행된다(로직은 정상). 해결: cnc-ddraw v7.1.0.0 의 `ddraw.dll` + `ddraw.ini`(`windowed=true`, `maintas=true`, **`hook=2`**)를 게임 폴더에 넣으면 창 모드로 정상 표시된다(실클라 확인). 웹 설치기(`docs/install.ps1` → `Server/tools/client-patch/Install-CncDdraw.ps1`)와 WPF 설치 프로그램(`Installer/`, 2단계 '주사위 게임 화면 보정')이 공식 zip 을 받아 SHA256 확인 후 자동으로 넣는다. `Dice.dll` 은 UPX 압축이라 가져오기 표 후킹(기본 `hook=4`)이 `GetClientRect`/`ClientToScreen`(410390E0, 41039839) 을 잡지 못해 그림이 창 시작 위치만큼 밀린다. 화면 밖 조작에서는 버튼을 `hover` 한 뒤 `click` 해야 눌린다.
 - 채팅마을(`ChatTown.cs`)을 다시 썼다: 방 만들기 `[집모양][인원][방 종류]`, 방 머리 5B, 지도 부분 갱신 op6, 입장 실패 op7, 방 설정·귓속말·정보·강퇴·금지·방장 위임, 빈 방 제거. 명세는 [docs/protocol/chattown.md](docs/protocol/chattown.md).
 
 ### 5.4 실제 `4Leaf.exe` 확인 (1인)
@@ -121,3 +121,9 @@
 1. 강연 평점·종료 GP(청중 필요). (회원 가입 제출·댄디캣 모던·채팅방 제자리 회전은 확인 완료)
 2. 클라이언트 2개(PC 두 대 또는 가상 머신)로 채팅방(귓속말·강퇴·금지·위임)과 주사위 게임(312 → `Dice.dll` → 314 보상).
 3. Ch1 푸시 3/4/6 을 보낼 계기(운영자 공지 등), 다중 채널, Ch2 정원 초과 0xC8. (모르는 경로의 Ch2 실패 응답은 code 0x28 로 해결)
+- **주사위 봇 개선(사용자 요청, 나중에)**:
+  1. 사람이 가진 카드 수준에 맞춰 봇도 비슷한 카드를 들고 입장.
+  2. 봇마다 아바타 무작위(성별, 캐릭터, 옷·장신구 등).
+  3. 봇이 가진 아이템을 무작위로, 또는 상황에 맞게 사용. 4006 카드 사용은 클라가 검증하지 않아(4100CB5C) 잘못 보내면 동기가 깨질 수 있으므로, 사용 가능한 시점·대상 규칙부터 역분석해야 한다.
+  4. 갈래길 선택 자동(지금은 23초 무입력 대기 후 진행).
+  5. 봇 대화: 방 입장 인사, 이긴 뒤 놀리기, 사람이 진행하지 않을 때 재촉, 게임 시작·끝 인사 등.

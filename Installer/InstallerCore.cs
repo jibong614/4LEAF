@@ -32,6 +32,27 @@ namespace FourLeafInstaller
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "4LEAF");
 
         public static string WorkDir => Path.Combine(Path.GetTempPath(), "4LEAF-Installer");
+
+        /// <summary>
+        /// 주사위 게임 화면 보정: 공개 DirectDraw 대체 프로그램 cnc-ddraw(MIT, https://github.com/FunkyFr3sh/cnc-ddraw) 공식 배포본.
+        /// Dice.dll 은 800x600 16비트 전체 화면을 요구해 요즘 Windows 에서는 오류 창과 함께 색이 깨진다. 이 판으로 실클라를 확인했다.
+        /// </summary>
+        public const string CncDdrawVersion = "v7.1.0.0";
+        public const string CncDdrawZipUrl = "https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/v7.1.0.0/cnc-ddraw.zip";
+        public const long CncDdrawZipSize = 2688079;
+        public const string CncDdrawZipSha256 = "0B13AB89A64C9918189B1DADD449EF6ED3CB3B7B19CABD96D8ADBD95505BB908";
+        public const string CncDdrawDllSha256 = "85E0F7D530DFDA134793A57CB3E76B0287DCC96892EE57162DD68F47283B03A9";
+
+        /// <summary>
+        /// ddraw.ini [ddraw] 에 넣는 값. hook=2(Detours)가 꼭 필요하다: Dice.dll 은 UPX 압축이라 기본값(hook=4, 가져오기 표 후킹)으로는
+        /// GetClientRect/ClientToScreen 을 잡지 못해 그림이 창 시작 위치만큼 밀려 그려진다.
+        /// </summary>
+        public static readonly (string Key, string Value)[] CncDdrawSettings =
+        {
+            ("windowed", "true"),
+            ("maintas", "true"),
+            ("hook", "2"),
+        };
     }
 
     /// <summary>
@@ -283,9 +304,147 @@ namespace FourLeafInstaller
             log("원래 WinCore.dll 을 WinCore_old.dll 로 바꾸고 패치한 WinCore.dll 을 넣었습니다.");
         }
 
+        // ───────────── 2단계(선택): 주사위 게임 화면 보정 cnc-ddraw ─────────────
+
+        public const string DdrawDll = "ddraw.dll";
+        public const string DdrawIni = "ddraw.ini";
+        public const string DdrawDllOld = "ddraw_old.dll";
+        public const string DdrawIniOld = "ddraw_old.ini";
+
+        /// <summary>cnc-ddraw 공식 배포 zip 을 받는다. 이미 받은 파일이 SHA256 까지 맞으면 다시 받지 않는다.</summary>
+        public static async Task<string> DownloadCncDdrawAsync(Action<string> log, CancellationToken ct)
+        {
+            Directory.CreateDirectory(InstallerConfig.WorkDir);
+            var zip = Path.Combine(InstallerConfig.WorkDir, "cnc-ddraw-" + InstallerConfig.CncDdrawVersion + ".zip");
+            if (File.Exists(zip) && Sha256(zip) == InstallerConfig.CncDdrawZipSha256)
+            {
+                log("이미 받은 cnc-ddraw 를 그대로 씁니다.");
+                return zip;
+            }
+
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            log("내려받는 중: " + InstallerConfig.CncDdrawZipUrl);
+            var part = zip + ".part";
+            using (var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true }) { Timeout = TimeSpan.FromMinutes(5) })
+            {
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("4LEAF-Installer/1.0");
+                using (var resp = await http.GetAsync(InstallerConfig.CncDdrawZipUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    using (var src = await resp.Content.ReadAsStreamAsync())
+                    using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
+                        await src.CopyToAsync(dst, 1 << 16, ct);
+                }
+            }
+            var sha = Sha256(part);
+            if (sha != InstallerConfig.CncDdrawZipSha256)
+            {
+                File.Delete(part);
+                throw new InvalidDataException($"받은 cnc-ddraw 가 확인한 배포본({InstallerConfig.CncDdrawVersion})과 다릅니다(SHA256 {sha}). 다시 시도해 주세요.");
+            }
+            if (File.Exists(zip)) File.Delete(zip);
+            File.Move(part, zip);
+            log($"cnc-ddraw {InstallerConfig.CncDdrawVersion} 내려받기 완료 (SHA256 일치)");
+            return zip;
+        }
+
+        /// <summary>
+        /// 게임 폴더에 ddraw.dll 과 ddraw.ini 를 넣는다. 다른 ddraw.dll 이 있으면 ddraw_old.dll 로 비켜 둔다.
+        /// ddraw.ini 에 이미 필요한 값이 들어 있으면(창 크기 등 cnc-ddraw 가 저장한 값 포함) 그대로 둔다.
+        /// </summary>
+        public static void InstallCncDdraw(string gameDir, string zipPath, Action<string> log)
+        {
+            if (!IsGameDir(gameDir)) throw new DirectoryNotFoundException($"4LEAF 설치 폴더가 아닙니다: {gameDir}");
+            if (IsGameRunning(gameDir)) throw new InvalidOperationException("4LEAF 가 실행 중입니다. 게임을 끈 뒤 다시 패치하세요.");
+
+            byte[] dllBytes;
+            string iniText;
+            using (var z = ZipFile.OpenRead(zipPath))
+            {
+                var dllEntry = z.Entries.FirstOrDefault(e => e.FullName.Equals(DdrawDll, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new FileNotFoundException("cnc-ddraw 압축 안에 ddraw.dll 이 없습니다.");
+                var iniEntry = z.Entries.FirstOrDefault(e => e.FullName.Equals(DdrawIni, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new FileNotFoundException("cnc-ddraw 압축 안에 ddraw.ini 가 없습니다.");
+                using (var s = dllEntry.Open()) using (var m = new MemoryStream()) { s.CopyTo(m); dllBytes = m.ToArray(); }
+                using (var s = iniEntry.Open()) using (var r = new StreamReader(s, Encoding.UTF8)) iniText = r.ReadToEnd();
+            }
+            using (var h = SHA256.Create())
+                if (ToHex(h.ComputeHash(dllBytes)) != InstallerConfig.CncDdrawDllSha256)
+                    throw new InvalidDataException("cnc-ddraw 의 ddraw.dll 이 확인한 판과 다릅니다. 아무 파일도 바꾸지 않았습니다.");
+
+            // ddraw.dll
+            var dll = Path.Combine(gameDir, DdrawDll);
+            if (File.Exists(dll) && Sha256(dll) == InstallerConfig.CncDdrawDllSha256)
+                log("ddraw.dll(cnc-ddraw)은 이미 들어 있습니다.");
+            else
+            {
+                if (File.Exists(dll))
+                {
+                    var aside = Path.Combine(gameDir, File.Exists(Path.Combine(gameDir, DdrawDllOld)) ? $"ddraw_old.{DateTime.Now:yyyyMMddHHmmss}.dll" : DdrawDllOld);
+                    File.Move(dll, aside);
+                    log($"기존 ddraw.dll 을 {Path.GetFileName(aside)} 로 옮겼습니다.");
+                }
+                var tmp = dll + ".tmp";
+                File.WriteAllBytes(tmp, dllBytes);
+                File.Move(tmp, dll);
+                log($"ddraw.dll(cnc-ddraw {InstallerConfig.CncDdrawVersion})을 넣었습니다.");
+            }
+
+            // ddraw.ini
+            var ini = Path.Combine(gameDir, DdrawIni);
+            if (File.Exists(ini) && CncDdrawIniOk(File.ReadAllText(ini, Encoding.UTF8)))
+            {
+                log("ddraw.ini 는 이미 창 모드 설정입니다.");
+                return;
+            }
+            if (File.Exists(ini))
+            {
+                var iniOld = Path.Combine(gameDir, DdrawIniOld);
+                if (!File.Exists(iniOld)) { File.Copy(ini, iniOld); log("기존 ddraw.ini 를 ddraw_old.ini 로 보관했습니다."); }
+            }
+            File.WriteAllText(ini, ConfigureCncDdrawIni(iniText), new UTF8Encoding(false));
+            log("ddraw.ini 를 넣었습니다 (" + string.Join(", ", InstallerConfig.CncDdrawSettings.Select(s => s.Key + "=" + s.Value)) + ").");
+        }
+
+        /// <summary>[ddraw] 부분(첫 구역)에서 키 값을 바꾼다. 없는 키는 구역 머리 바로 아래에 넣는다.</summary>
+        public static string ConfigureCncDdrawIni(string text)
+        {
+            var nl = text.Contains("\r\n") ? "\r\n" : "\n";
+            var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
+            int head = lines.FindIndex(l => l.Trim().Equals("[ddraw]", StringComparison.OrdinalIgnoreCase));
+            if (head < 0) { lines.Insert(0, "[ddraw]"); head = 0; }
+            int end = lines.FindIndex(head + 1, l => l.TrimStart().StartsWith("["));
+            if (end < 0) end = lines.Count;
+            foreach (var (key, value) in InstallerConfig.CncDdrawSettings)
+            {
+                int at = -1;
+                for (int i = head + 1; i < end; i++)
+                    if (lines[i].TrimStart().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) { at = i; break; }
+                if (at >= 0) lines[at] = key + "=" + value;
+                else { lines.Insert(head + 1, key + "=" + value); end++; }
+            }
+            return string.Join(nl, lines);
+        }
+
+        /// <summary>[ddraw] 부분에 필요한 값이 모두 들어 있는가.</summary>
+        public static bool CncDdrawIniOk(string text)
+        {
+            string section = null;
+            var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+            {
+                var l = raw.Trim();
+                if (l.StartsWith("[")) { section = l; continue; }
+                if (!string.Equals(section, "[ddraw]", StringComparison.OrdinalIgnoreCase) || l.StartsWith(";")) continue;
+                int eq = l.IndexOf('=');
+                if (eq > 0 && !found.ContainsKey(l.Substring(0, eq).Trim())) found[l.Substring(0, eq).Trim()] = l.Substring(eq + 1).Trim();
+            }
+            return InstallerConfig.CncDdrawSettings.All(s => found.TryGetValue(s.Key, out var v) && v.Equals(s.Value, StringComparison.OrdinalIgnoreCase));
+        }
+
         // ───────────── 3단계: 확인 ─────────────
 
-        public static List<CheckItem> Verify(string gameDir, string host, bool fixShortcut, Action<string> log)
+        public static List<CheckItem> Verify(string gameDir, string host, bool fixShortcut, Action<string> log, bool graphicsFix = false)
         {
             var items = new List<CheckItem>();
             items.Add(new CheckItem(File.Exists(Path.Combine(gameDir, GameExe)), $"게임 실행 파일 {GameExe}"));
@@ -301,6 +460,16 @@ namespace FourLeafInstaller
             var dllOld = Path.Combine(gameDir, WinCoreOld);
             bool oldOk = File.Exists(dllOld) && Sha256(dllOld) == WinCorePatch.OriginalSha256;
             items.Add(new CheckItem(oldOk, "원본을 WinCore_old.dll 로 보관"));
+
+            if (graphicsFix)
+            {
+                var ddll = Path.Combine(gameDir, DdrawDll);
+                items.Add(new CheckItem(File.Exists(ddll) && Sha256(ddll) == InstallerConfig.CncDdrawDllSha256,
+                    $"주사위 게임 화면 보정 ddraw.dll (cnc-ddraw {InstallerConfig.CncDdrawVersion}, SHA256 일치)"));
+                var dini = Path.Combine(gameDir, DdrawIni);
+                items.Add(new CheckItem(File.Exists(dini) && CncDdrawIniOk(File.ReadAllText(dini, Encoding.UTF8)),
+                    "ddraw.ini 창 모드 설정 (windowed, maintas, hook=2)"));
+            }
 
             var lnk = FindShortcut();
             if (lnk == null && fixShortcut)
