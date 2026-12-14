@@ -260,7 +260,7 @@ public static partial class Program
         if (s.AccountId is null) return "로그인 창";
         if (s.Avatar is null) return "아바타 선택";
         string place = MainStreetBuildings.FirstOrDefault(b => IsShopAgent(s.CurrentAgent) && b.Agents.Contains(s.CurrentAgent, StringComparer.OrdinalIgnoreCase)).Name
-            ?? AgentDisplayName(s.CurrentAgent);
+            ?? s.CurrentAgent switch { "ChatRegion" => "북 하이아칸", "ChatRegion2" => "남 하이아칸", var a => AgentDisplayName(a) };
         if (s.D1Room is { } d) return $"{place} · {d.No + 1}번 방{(d.Playing ? " (게임 중)" : "")}";
         if (s.InChatRoom && IsChatTownAgent(s.CurrentAgent)) return $"{place} · '{FindTownRoom(world, s.CurrentAgent, s.CurrentChatRoomId)?.Title}'";
         return place;
@@ -318,7 +318,7 @@ public static partial class Program
             AvatarCount = repo.CountAvatars(),
             Sessions = world.Sessions.Values.OrderBy(s => s.SessionId).Select(s => new AdminSession(
                 s.SessionId, s.AccountId ?? "", s.Avatar?.Name ?? "", s.Avatar?.Level ?? 0, s.Avatar?.Gp ?? 0, s.Avatar?.Fp ?? 0,
-                PlaceOf(s, world), s.Remote, s.OpenedAt, s.LastActiveAt, s.IsOperator)).ToList(),
+                PlaceOf(s, world), s.Remote, s.OpenedAt, s.LastActiveAt, s.IsOperator, s.Avatar?.CharId)).ToList(),
             ChatRooms = chat.OrderByDescending(r => r.Count).ThenBy(r => r.Town).ThenBy(r => r.RoomId).ToList(),
             DiceRooms = dice.OrderByDescending(r => r.Playing).ThenBy(r => r.Town).ThenBy(r => r.RoomId).ToList(),
             Halls = halls,

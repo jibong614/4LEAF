@@ -93,9 +93,10 @@ public sealed record AdminSnapshot
     public List<AdminHall> Halls { get; init; } = [];
 }
 
+/// <summary>CharId 는 캐릭터 번호(0x80 = 여성). 아바타를 고르기 전이면 null.</summary>
 public sealed record AdminSession(
     int Sid, string Account, string Avatar, int Level, long Gp, int Fp, string Place, string Remote,
-    DateTimeOffset ConnectedAt, DateTimeOffset LastActiveAt, bool IsOperator);
+    DateTimeOffset ConnectedAt, DateTimeOffset LastActiveAt, bool IsOperator, int? CharId = null);
 
 public sealed record AdminChatRoom(
     string Town, string TownName, int RoomId, string Title, string Host, int Count, int Max,

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,12 +17,17 @@ using Forms = System.Windows.Forms;
 
 namespace FourLeafManager;
 
-public partial class MainWindow : Window
+/// <summary>
+/// 관리 프로그램의 기능(서버 시작·중지, 상태 읽기, 관리 명령, 설정). 화면은 두 가지이고 둘 다 이 창을 물려받는다.
+/// <see cref="Skin.SkinWindow"/> = 4Leaf 클라이언트 그림을 쓴 화면, <see cref="PlainWindow"/> = 게임 폴더가 없을 때의 기본 화면.
+/// 두 화면의 XAML 은 아래 이름표의 x:Name 을 모두 갖고 있어야 한다.
+/// </summary>
+public abstract class ManagerWindow : Window
 {
-    private const string AppTitle = "4LEAF 서버 관리";
+    protected const string AppTitle = "4LEAF 서버 관리";
     private const int MaxLogLines = 6000;
 
-    private readonly ServerController _server = new();
+    private readonly ServerController _server;
     private readonly ManagerSettings _prefs = ManagerSettings.Load();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Forms.NotifyIcon _tray = new();
@@ -35,9 +41,79 @@ public partial class MainWindow : Window
     private bool _allowClose, _polling;
     private ServerState? _shownState;
 
-    public MainWindow()
+    private T Part<T>([CallerMemberName] string name = "") where T : class
+        => FindName(name) as T ?? throw new InvalidOperationException($"화면에 {name} 이 없습니다.");
+
+    // 화면의 이름표
+    private ListBox Nav => Part<ListBox>();
+    private Button StartButton => Part<Button>();
+    private Button StopButton => Part<Button>();
+    private Button RestartButton => Part<Button>();
+    private Button GameButton => Part<Button>();
+    private FrameworkElement PageHome => Part<FrameworkElement>();
+    private TextBlock TileUsers => Part<TextBlock>();
+    private TextBlock TileUsersSub => Part<TextBlock>();
+    private TextBlock TileChat => Part<TextBlock>();
+    private TextBlock TileChatSub => Part<TextBlock>();
+    private TextBlock TileDice => Part<TextBlock>();
+    private TextBlock TileDiceSub => Part<TextBlock>();
+    private TextBlock TileAccounts => Part<TextBlock>();
+    private TextBlock TileAccountsSub => Part<TextBlock>();
+    private TextBox NoticeText => Part<TextBox>();
+    private Button NoticeButton => Part<Button>();
+    private FrameworkElement PageUsers => Part<FrameworkElement>();
+    private Button UserNoticeButton => Part<Button>();
+    private Button UserKickButton => Part<Button>();
+    private DataGrid UserGrid => Part<DataGrid>();
+    private FrameworkElement PageRooms => Part<FrameworkElement>();
+    private TabItem ChatTab => Part<TabItem>();
+    private TextBox ChatRoomTitle => Part<TextBox>();
+    private Button ChatRenameButton => Part<Button>();
+    private Button ChatPasswordButton => Part<Button>();
+    private Button ChatNoticeButton => Part<Button>();
+    private DataGrid ChatGrid => Part<DataGrid>();
+    private TabItem DiceTab => Part<TabItem>();
+    private Button DiceNoticeButton => Part<Button>();
+    private DataGrid DiceGrid => Part<DataGrid>();
+    private DataGrid HallGrid => Part<DataGrid>();
+    private FrameworkElement PageAccounts => Part<FrameworkElement>();
+    private TextBox AccountSearch => Part<TextBox>();
+    private Button AccountRefreshButton => Part<Button>();
+    private FrameworkElement AccountPanel => Part<FrameworkElement>();
+    private TextBlock AccountTitle => Part<TextBlock>();
+    private FrameworkElement AvatarEdit => Part<FrameworkElement>();
+    private TextBox EditLevel => Part<TextBox>();
+    private TextBox EditGp => Part<TextBox>();
+    private TextBox EditFp => Part<TextBox>();
+    private PasswordBox EditPassword => Part<PasswordBox>();
+    private TextBlock AccountsOff => Part<TextBlock>();
+    private DataGrid AccountGrid => Part<DataGrid>();
+    private FrameworkElement PageLog => Part<FrameworkElement>();
+    private CheckBox LogPacketsBox => Part<CheckBox>();
+    private CheckBox LogFollowBox => Part<CheckBox>();
+    private TextBox LogSearch => Part<TextBox>();
+    private ListBox LogList => Part<ListBox>();
+    private FrameworkElement PageSettings => Part<FrameworkElement>();
+    private Button BuildButton => Part<Button>();
+    private ComboBox SetBind => Part<ComboBox>();
+    private TextBox SetPort => Part<TextBox>();
+    private TextBox SetDb => Part<TextBox>();
+    private TextBox SetClient => Part<TextBox>();
+    private TextBox SetNews => Part<TextBox>();
+    private TextBox SetMapNotice => Part<TextBox>();
+    private TextBox SetOperators => Part<TextBox>();
+    private TextBox SetGp => Part<TextBox>();
+    private TextBox SetFp => Part<TextBox>();
+    private CheckBox SetLogPackets => Part<CheckBox>();
+    private CheckBox SetAutoStart => Part<CheckBox>();
+    private RadioButton CloseMinimize => Part<RadioButton>();
+    private RadioButton CloseTray => Part<RadioButton>();
+
+    private protected ManagerWindow(ServerController server) => _server = server;
+
+    /// <summary>화면(XAML)을 읽은 뒤 파생 창이 한 번 부른다.</summary>
+    protected void Setup()
     {
-        InitializeComponent();
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/clover.ico"));
 
         UserGrid.ItemsSource = _users;
@@ -92,15 +168,15 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowBanner("서버를 중지하지 못했습니다. " + ex.Message, error: true); return false; }
     }
 
-    private async void Start_Click(object sender, RoutedEventArgs e) => await StartServerAsync();
-    private async void Stop_Click(object sender, RoutedEventArgs e) => await StopServerAsync();
+    protected async void Start_Click(object sender, RoutedEventArgs e) => await StartServerAsync();
+    protected async void Stop_Click(object sender, RoutedEventArgs e) => await StopServerAsync();
 
-    private async void Restart_Click(object sender, RoutedEventArgs e)
+    protected async void Restart_Click(object sender, RoutedEventArgs e)
     {
         if (await StopServerAsync()) await StartServerAsync();
     }
 
-    private async void Game_Click(object sender, RoutedEventArgs e)
+    protected async void Game_Click(object sender, RoutedEventArgs e)
     {
         if (_server.State == ServerState.Stopped && !await StartServerAsync()) return;
         if (!File.Exists(_server.GameExe)) { ShowBanner("4Leaf.exe 를 찾지 못했습니다: " + _server.GameExe, error: true); return; }
@@ -108,7 +184,7 @@ public partial class MainWindow : Window
         catch (Win32Exception ex) { ShowBanner("게임을 실행하지 못했습니다. " + ex.Message, error: true); }
     }
 
-    private async void Build_Click(object sender, RoutedEventArgs e)
+    protected async void Build_Click(object sender, RoutedEventArgs e)
     {
         HideBanner();
         try { await _server.BuildAsync(); ShowBanner("서버를 새로 빌드했습니다."); }
@@ -116,6 +192,21 @@ public partial class MainWindow : Window
     }
 
     // ───────────────────────── 상태 표시 ─────────────────────────
+
+    /// <summary>서버 상태 글자를 화면에 맞게 보여 준다. 실행 중이 아니면 snap 은 null.</summary>
+    private protected abstract void ShowServerState(ServerState state, AdminSnapshot? snap, string text, string detail, string color);
+
+    /// <summary>현황 화면의 지역별 접속자와 서버 정보.</summary>
+    private protected abstract void ShowOverview(AdminSnapshot? snap);
+
+    private protected abstract void ShowBanner(string text, bool error = false);
+    private protected abstract void HideBanner();
+
+    /// <summary>확인을 받는 창.</summary>
+    private protected abstract MessageBoxResult ShowQuestion(string text, MessageBoxButton buttons);
+
+    /// <summary>보낼 메시지를 입력받는다. 그만두면 null.</summary>
+    private protected abstract string? AskMessage(string target);
 
     private void ShowState()
     {
@@ -132,11 +223,10 @@ public partial class MainWindow : Window
             ServerState.External => ("관리할 수 없는 서버가 실행 중", "#C62828"),
             _ => ("서버 꺼짐", "#9AA5A0"),
         };
-        StateText.Text = text;
-        StateDot.Fill = (Brush)new BrushConverter().ConvertFromString(color)!;
-        StateDetail.Text = running ? $"{snap!.Bind}:{snap.Port} · 켜진 지 {DurationConverter.Text(DateTimeOffset.Now - snap.StartedAt)} · 접속 {snap.Sessions.Count}명"
+        string detail = running ? $"{snap!.Bind}:{snap.Port} · 켜진 지 {DurationConverter.Text(DateTimeOffset.Now - snap.StartedAt)} · 접속 {snap.Sessions.Count}명"
             : state == ServerState.External ? $"다른 프로그램(Docker 서버 등)이 {_server.ConfiguredPort} 포트를 쓰고 있습니다."
             : state == ServerState.Stopped ? "[서버 시작] 을 누르면 켜집니다." : "";
+        ShowServerState(state, running ? snap : null, text, detail, color);
 
         StartButton.IsEnabled = state is ServerState.Stopped or ServerState.External;
         StopButton.IsEnabled = RestartButton.IsEnabled = running;
@@ -179,11 +269,7 @@ public partial class MainWindow : Window
         TileAccounts.Text = s is null ? "-" : s.AccountCount.ToString("N0");
         TileAccountsSub.Text = s is null ? " " : $"아바타 {s.AvatarCount:N0}";
 
-        Places.ItemsSource = sessions.GroupBy(x => x.Place.Split(" · ")[0]).Select(g => new PlaceRow(g.Key, g.Count())).OrderByDescending(p => p.Count).ToList();
-        PlacesEmpty.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        InfoText.Text = s is null ? "서버가 꺼져 있습니다."
-            : $"시작: {s.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}\n지금까지 접속: {s.TotalConnections:N0}회\n패킷: 받음 {s.PacketsIn:N0} · 보냄 {s.PacketsOut:N0}\n"
-              + $"메모리: {s.MemoryBytes / 1048576.0:N0} MB\nDB: {s.DbPath}";
+        ShowOverview(s);
         ChatTab.Header = $"채팅방 ({chat.Count})";
         DiceTab.Header = $"주사위의 잔영 ({dice.Count})";
     }
@@ -199,9 +285,9 @@ public partial class MainWindow : Window
         DiceNoticeButton.IsEnabled = DiceGrid.SelectedItem is not null;
     }
 
-    private void Selection_Changed(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+    protected void Selection_Changed(object sender, SelectionChangedEventArgs e) => UpdateButtons();
 
-    private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    protected void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UIElement[] pages = [PageHome, PageUsers, PageRooms, PageAccounts, PageLog, PageSettings];
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == Nav.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
@@ -228,52 +314,51 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void Notice_Click(object sender, RoutedEventArgs e)
+    protected async void Notice_Click(object sender, RoutedEventArgs e)
     {
         if (await RunAsync(new("notice") { Text = NoticeText.Text })) NoticeText.Clear();
     }
 
     private async Task SendMessageAsync(string target, AdminRequest to)
     {
-        var dlg = new MessageDialog(this, target);
-        if (dlg.ShowDialog() == true) await RunAsync(to with { Text = dlg.Body });
+        if (AskMessage(target) is { } text) await RunAsync(to with { Text = text });
     }
 
-    private async void UserNotice_Click(object sender, RoutedEventArgs e)
+    protected async void UserNotice_Click(object sender, RoutedEventArgs e)
     {
         if (UserGrid.SelectedItem is AdminSession s) await SendMessageAsync($"{s.Avatar} ({s.Account})", new("notice") { Sid = s.Sid });
     }
 
-    private async void UserKick_Click(object sender, RoutedEventArgs e)
+    protected async void UserKick_Click(object sender, RoutedEventArgs e)
     {
         if (UserGrid.SelectedItem is not AdminSession s) return;
         string who = s.Account.Length > 0 ? $"{s.Avatar} ({s.Account})" : $"#{s.Sid} ({s.Remote})";
         if (Ask($"{who} 의 접속을 끊을까요?")) await RunAsync(new("kick") { Sid = s.Sid });
     }
 
-    private void ChatGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    protected void ChatGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ChatRoomTitle.IsKeyboardFocused) ChatRoomTitle.Text = (ChatGrid.SelectedItem as AdminChatRoom)?.Title ?? "";
         UpdateButtons();
     }
 
-    private async void ChatRename_Click(object sender, RoutedEventArgs e)
+    protected async void ChatRename_Click(object sender, RoutedEventArgs e)
     {
         if (ChatGrid.SelectedItem is AdminChatRoom r) await RunAsync(new("renameRoom") { Town = r.Town, RoomId = r.RoomId, Title = ChatRoomTitle.Text });
     }
 
-    private async void ChatPassword_Click(object sender, RoutedEventArgs e)
+    protected async void ChatPassword_Click(object sender, RoutedEventArgs e)
     {
         if (ChatGrid.SelectedItem is AdminChatRoom r && Ask($"'{r.Title}' 방의 비밀번호를 풀까요? 누구나 들어갈 수 있게 됩니다."))
             await RunAsync(new("clearRoomPassword") { Town = r.Town, RoomId = r.RoomId });
     }
 
-    private async void ChatNotice_Click(object sender, RoutedEventArgs e)
+    protected async void ChatNotice_Click(object sender, RoutedEventArgs e)
     {
         if (ChatGrid.SelectedItem is AdminChatRoom r) await SendMessageAsync($"'{r.Title}' 방 ({r.Count}명)", new("notice") { Town = r.Town, RoomId = r.RoomId });
     }
 
-    private async void DiceNotice_Click(object sender, RoutedEventArgs e)
+    protected async void DiceNotice_Click(object sender, RoutedEventArgs e)
     {
         if (DiceGrid.SelectedItem is AdminDiceRoom r) await SendMessageAsync($"'{r.Title}' 방", new("notice") { Town = r.Town, RoomId = r.RoomId });
     }
@@ -292,7 +377,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowBanner("계정 목록을 읽지 못했습니다. " + ex.Message, error: true); }
     }
 
-    private async void AccountRefresh_Click(object sender, RoutedEventArgs e) => await LoadAccountsAsync();
+    protected async void AccountRefresh_Click(object sender, RoutedEventArgs e) => await LoadAccountsAsync();
 
     private bool AccountFilter(object o)
     {
@@ -300,9 +385,9 @@ public partial class MainWindow : Window
         return q.Length == 0 || o is AccountRow r && new[] { r.Account.Id, r.Account.RealName, r.Avatar?.Name ?? "" }.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void AccountSearch_TextChanged(object sender, TextChangedEventArgs e) => CollectionViewSource.GetDefaultView(_accounts).Refresh();
+    protected void AccountSearch_TextChanged(object sender, TextChangedEventArgs e) => CollectionViewSource.GetDefaultView(_accounts).Refresh();
 
-    private void AccountGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    protected void AccountGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var row = AccountGrid.SelectedItem as AccountRow;
         AccountPanel.IsEnabled = row is not null;
@@ -317,7 +402,7 @@ public partial class MainWindow : Window
     private static bool TryNumber(TextBox box, int min, int max, out int value)
         => int.TryParse(box.Text.Trim(), NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && value >= min && value <= max;
 
-    private async void AvatarSave_Click(object sender, RoutedEventArgs e)
+    protected async void AvatarSave_Click(object sender, RoutedEventArgs e)
     {
         if (AccountGrid.SelectedItem is not AccountRow { Avatar: { } av }) return;
         if (!TryNumber(EditLevel, 1, 255, out int level)) { ShowBanner("레벨은 1 ~ 255 숫자로 입력하세요.", error: true); return; }
@@ -335,7 +420,7 @@ public partial class MainWindow : Window
         if (await RunAsync(req)) await LoadAccountsAsync();
     }
 
-    private async void Password_Click(object sender, RoutedEventArgs e)
+    protected async void Password_Click(object sender, RoutedEventArgs e)
     {
         if (AccountGrid.SelectedItem is not AccountRow row) return;
         if (EditPassword.Password.Length == 0) { EditPassword.Focus(); return; }
@@ -343,7 +428,7 @@ public partial class MainWindow : Window
         if (await RunAsync(new("setPassword") { Account = row.Account.Id, Password = EditPassword.Password })) EditPassword.Clear();
     }
 
-    private async void AccountDelete_Click(object sender, RoutedEventArgs e)
+    protected async void AccountDelete_Click(object sender, RoutedEventArgs e)
     {
         if (AccountGrid.SelectedItem is not AccountRow row) return;
         string avatars = row.Account.Avatars.Count == 0 ? "" : $"\n아바타({string.Join(", ", row.Account.Avatars.Select(a => a.Name))})와 가방·카드도 함께 지워집니다.";
@@ -371,7 +456,7 @@ public partial class MainWindow : Window
         if (LogFollowBox.IsChecked == true && PageLog.IsVisible && LogList.Items.Count > 0) LogList.ScrollIntoView(LogList.Items[^1]);
     }
 
-    private void LogFilter_Changed(object sender, RoutedEventArgs e)
+    protected void LogFilter_Changed(object sender, RoutedEventArgs e)
     {
         CollectionViewSource.GetDefaultView(_log).Refresh();
         ScrollLog();
@@ -380,7 +465,7 @@ public partial class MainWindow : Window
     private static string LogText(System.Collections.IEnumerable lines)
         => string.Join(Environment.NewLine, lines.Cast<AdminLogLine>().Select(l => $"{l.Time.ToLocalTime():yyyy-MM-dd HH:mm:ss} {l.Text}"));
 
-    private void LogList_KeyDown(object sender, KeyEventArgs e)
+    protected void LogList_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.C || Keyboard.Modifiers != ModifierKeys.Control || LogList.SelectedItems.Count == 0) return;
         try { Clipboard.SetText(LogText(LogList.SelectedItems.Cast<AdminLogLine>().OrderBy(l => _log.IndexOf(l)))); }
@@ -388,9 +473,9 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void LogClear_Click(object sender, RoutedEventArgs e) => _log.Clear();
+    protected void LogClear_Click(object sender, RoutedEventArgs e) => _log.Clear();
 
-    private void LogSave_Click(object sender, RoutedEventArgs e)
+    protected void LogSave_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new SaveFileDialog { FileName = $"4leaf-server-{DateTime.Now:yyyyMMdd-HHmmss}.log", Filter = "로그 (*.log)|*.log|모든 파일|*.*" };
         if (dlg.ShowDialog(this) != true) return;
@@ -426,9 +511,9 @@ public partial class MainWindow : Window
         (_prefs.CloseToTray ? CloseTray : CloseMinimize).IsChecked = true;
     }
 
-    private void SettingsReload_Click(object sender, RoutedEventArgs e) { LoadSettingsPage(); HideBanner(); }
+    protected void SettingsReload_Click(object sender, RoutedEventArgs e) { LoadSettingsPage(); HideBanner(); }
 
-    private async void SettingsSave_Click(object sender, RoutedEventArgs e)
+    protected async void SettingsSave_Click(object sender, RoutedEventArgs e)
     {
         if (!TryNumber(SetPort, 1, 65535, out int port)) { ShowBanner("포트는 1 ~ 65535 숫자로 입력하세요.", error: true); return; }
         if (!TryNumber(SetGp, 0, 2_000_000_000, out int gp)) { ShowBanner("시작 GP 는 0 ~ 2,000,000,000 숫자로 입력하세요.", error: true); return; }
@@ -478,14 +563,14 @@ public partial class MainWindow : Window
         else ShowBanner("설정을 저장했습니다. 접속 설정은 서버를 다시 시작하면 적용됩니다.");
     }
 
-    private void BrowseDb_Click(object sender, RoutedEventArgs e)
+    protected void BrowseDb_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new SaveFileDialog { Title = "DB 파일 고르기(없는 이름이면 새로 만듭니다)", Filter = "SQLite DB (*.db)|*.db|모든 파일|*.*", OverwritePrompt = false };
         if (Path.GetDirectoryName(SetDb.Text) is { } d && Directory.Exists(d)) dlg.InitialDirectory = d;
         if (dlg.ShowDialog(this) == true) SetDb.Text = dlg.FileName;
     }
 
-    private void BrowseClient_Click(object sender, RoutedEventArgs e)
+    protected void BrowseClient_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog { Title = "DBInfo.pak 이 있는 클라이언트 폴더 고르기" };
         if (Directory.Exists(SetClient.Text)) dlg.InitialDirectory = SetClient.Text;
@@ -544,7 +629,9 @@ public partial class MainWindow : Window
         Application.Current.Shutdown();
     }
 
-    private async void Exit_Click(object sender, RoutedEventArgs e) => await ExitAsync();
+    protected async void Exit_Click(object sender, RoutedEventArgs e) => await ExitAsync();
+
+    private protected abstract string ExitQuestion { get; }
 
     private async Task ExitAsync()
     {
@@ -552,8 +639,7 @@ public partial class MainWindow : Window
         if (_server.State == ServerState.Running)
         {
             ShowFromTray();
-            var answer = MessageBox.Show(this, "서버도 함께 중지할까요?\n\n예: 서버를 끄고 종료\n아니요: 서버는 켜 둔 채 관리 프로그램만 종료 (다시 켜면 이어서 관리할 수 있습니다)",
-                AppTitle, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var answer = ShowQuestion(ExitQuestion, MessageBoxButton.YesNoCancel);
             if (answer == MessageBoxResult.Cancel) return;
             if (answer == MessageBoxResult.Yes && !await StopServerAsync(confirm: false)) return;
         }
@@ -566,17 +652,8 @@ public partial class MainWindow : Window
     private bool Ask(string text)
     {
         ShowFromTray();
-        return MessageBox.Show(this, text, AppTitle, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+        return ShowQuestion(text, MessageBoxButton.OKCancel) == MessageBoxResult.OK;
     }
 
-    private void ShowBanner(string text, bool error = false)
-    {
-        BannerText.Text = text;
-        BannerText.Foreground = (Brush)FindResource(error ? "Danger" : "GreenDark");
-        Banner.Background = error ? new SolidColorBrush(Color.FromRgb(0xFD, 0xEC, 0xEA)) : (Brush)FindResource("GreenSoft");
-        Banner.Visibility = Visibility.Visible;
-    }
-
-    private void HideBanner() => Banner.Visibility = Visibility.Collapsed;
-    private void BannerClose_Click(object sender, RoutedEventArgs e) => HideBanner();
+    protected void BannerClose_Click(object sender, RoutedEventArgs e) => HideBanner();
 }

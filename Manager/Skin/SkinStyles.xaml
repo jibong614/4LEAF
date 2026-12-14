@@ -1,0 +1,378 @@
+<!-- 4Leaf 화면의 모양. 그림은 SkinAssets 가 게임 폴더에서 읽어 App.Resources 에 넣어 둔 것을 이름으로 쓴다. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:s="clr-namespace:FourLeafManager.Skin">
+  <!-- 색은 원본 그림에서 뽑았다 -->
+  <SolidColorBrush x:Key="Navy" Color="#3040A0" />
+  <SolidColorBrush x:Key="Blue" Color="#3A5AD0" />
+  <SolidColorBrush x:Key="Soft" Color="#DAE5FF" />
+  <SolidColorBrush x:Key="Picked" Color="#DCEE98" />
+  <SolidColorBrush x:Key="HintInk" Color="#4D5A8C" />
+  <s:PlaceConverter x:Key="PlaceName" />
+  <s:CharacterConverter x:Key="Character" />
+
+  <!-- 틀 -->
+  <Style x:Key="FWindow" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource window}" /><Setter Property="Slice" Value="8,8,8,13" /></Style>
+  <Style x:Key="FPanel" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource panel}" /><Setter Property="Slice" Value="6" /></Style>
+  <Style x:Key="FInner" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource inner}" /><Setter Property="Slice" Value="5" /></Style>
+  <Style x:Key="FWhite" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource white}" /><Setter Property="Slice" Value="11" /></Style>
+  <Style x:Key="FDialog" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource dialog}" /><Setter Property="Slice" Value="12,27,12,12" /></Style>
+  <Style x:Key="FRow" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource row}" /><Setter Property="Slice" Value="6" /></Style>
+
+  <Style TargetType="Image"><Setter Property="Stretch" Value="None" /></Style>
+
+  <!-- 제목 띠가 있는 창 모양 -->
+  <Style x:Key="Dialog" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="HeaderedContentControl">
+        <Grid>
+          <s:Frame9 Style="{StaticResource FDialog}"><ContentPresenter Margin="0,16,0,0" /></s:Frame9>
+          <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,11,0,0" />
+        </Grid>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 이름표 + 흰 칸 -->
+  <Style x:Key="Field" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Margin" Value="0,0,0,4" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="HeaderedContentControl">
+        <s:Frame9 Style="{StaticResource FRow}" Padding="0,-1">
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Width="68" TextBlock.Foreground="{StaticResource Navy}" TextBlock.FontWeight="Bold">
+              <ContentPresenter ContentSource="Header" HorizontalAlignment="Left" VerticalAlignment="Center" />
+            </Border>
+            <s:Frame9 Style="{StaticResource FInner}" Padding="0,-3" Height="21"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" /></s:Frame9>
+          </DockPanel>
+        </s:Frame9>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 글자 -->
+  <Style x:Key="Hint" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource HintInk}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="8,3,8,0" />
+  </Style>
+  <Style x:Key="Label" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource Navy}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="Trim" TargetType="TextBlock">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+  </Style>
+  <Style x:Key="Num" TargetType="TextBlock"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
+
+  <!-- 단추: 빈 단추 그림 + 글자 -->
+  <Style TargetType="Button">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Height" Value="25" />
+    <Setter Property="Foreground" Value="{StaticResource Blue}" />
+    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Button">
+        <s:Frame9 x:Name="f" Source="{StaticResource btn_0}" Slice="9" Padding="3,-6">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" />
+        </s:Frame9>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="f" Property="Source" Value="{StaticResource btn_1}" /></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="f" Property="Source" Value="{StaticResource btn_1}" /></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="f" Property="Source" Value="{StaticResource btn_2}" /></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="f" Property="Source" Value="{StaticResource btn_3}" /><Setter Property="Foreground" Value="#6B6B6B" /></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 단추: 글자까지 있는 그림 -->
+  <Style x:Key="Pic" TargetType="Button">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Button">
+        <Image x:Name="i" Stretch="None" Source="{Binding Path=(s:Img.Normal), RelativeSource={RelativeSource TemplatedParent}}" />
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="i" Property="Source" Value="{Binding Path=(s:Img.Hover), RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="i" Property="Source" Value="{Binding Path=(s:Img.Hover), RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="i" Property="Source" Value="{Binding Path=(s:Img.Down), RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="i" Property="Source" Value="{Binding Path=(s:Img.Off), RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="MemoPic" TargetType="Button" BasedOn="{StaticResource Pic}">
+    <Setter Property="s:Img.Normal" Value="{StaticResource b_memo_0}" /><Setter Property="s:Img.Hover" Value="{StaticResource b_memo_1}" />
+    <Setter Property="s:Img.Down" Value="{StaticResource b_memo_2}" /><Setter Property="s:Img.Off" Value="{StaticResource b_memo_3}" />
+  </Style>
+  <Style x:Key="OkPic" TargetType="Button" BasedOn="{StaticResource Pic}">
+    <Setter Property="s:Img.Normal" Value="{StaticResource b_ok_0}" /><Setter Property="s:Img.Hover" Value="{StaticResource b_ok_1}" />
+    <Setter Property="s:Img.Down" Value="{StaticResource b_ok_2}" /><Setter Property="s:Img.Off" Value="{StaticResource b_ok_3}" />
+  </Style>
+  <Style x:Key="CancelPic" TargetType="Button" BasedOn="{StaticResource Pic}">
+    <Setter Property="s:Img.Normal" Value="{StaticResource b_cancel_0}" /><Setter Property="s:Img.Hover" Value="{StaticResource b_cancel_1}" />
+    <Setter Property="s:Img.Down" Value="{StaticResource b_cancel_2}" /><Setter Property="s:Img.Off" Value="{StaticResource b_cancel_3}" />
+  </Style>
+  <Style x:Key="YesPic" TargetType="Button" BasedOn="{StaticResource Pic}">
+    <Setter Property="s:Img.Normal" Value="{StaticResource b_yes_0}" /><Setter Property="s:Img.Hover" Value="{StaticResource b_yes_1}" />
+    <Setter Property="s:Img.Down" Value="{StaticResource b_yes_2}" /><Setter Property="s:Img.Off" Value="{StaticResource b_yes_3}" />
+  </Style>
+  <Style x:Key="NoPic" TargetType="Button" BasedOn="{StaticResource Pic}">
+    <Setter Property="s:Img.Normal" Value="{StaticResource b_no_0}" /><Setter Property="s:Img.Hover" Value="{StaticResource b_no_1}" />
+    <Setter Property="s:Img.Down" Value="{StaticResource b_no_2}" /><Setter Property="s:Img.Off" Value="{StaticResource b_no_3}" />
+  </Style>
+
+  <!-- 위쪽 메뉴 -->
+  <Style x:Key="NavItem" TargetType="ListBoxItem">
+    <Setter Property="Width" Value="54" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ListBoxItem">
+        <StackPanel Background="Transparent">
+          <Grid Height="30"><Image x:Name="i" Stretch="None" Source="{Binding Path=(s:Img.Normal), RelativeSource={RelativeSource TemplatedParent}}" /></Grid>
+          <Border x:Name="b" CornerRadius="7" Height="17" MinWidth="44" HorizontalAlignment="Center" Margin="0,2,0,0" Padding="5,0">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="i" Property="Source" Value="{Binding Path=(s:Img.Hover), RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
+          <Trigger Property="IsSelected" Value="True">
+            <Setter TargetName="i" Property="Source" Value="{Binding Path=(s:Img.Hover), RelativeSource={RelativeSource TemplatedParent}}" />
+            <Setter TargetName="b" Property="Background" Value="{StaticResource Picked}" />
+            <Setter Property="Foreground" Value="#1C2450" />
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 입력 칸 -->
+  <Style TargetType="TextBox">
+    <Setter Property="Height" Value="21" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="SelectionBrush" Value="{StaticResource Blue}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="TextBox">
+        <s:Frame9 x:Name="f" Style="{StaticResource FInner}" Padding="-2,-4"><ScrollViewer x:Name="PART_ContentHost" Focusable="False" /></s:Frame9>
+        <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="f" Property="Opacity" Value="0.6" /></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Area" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="AcceptsReturn" Value="True" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="TextBox">
+        <s:Frame9 Style="{StaticResource FRow}" Padding="0,-1"><ScrollViewer x:Name="PART_ContentHost" Focusable="False" /></s:Frame9>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="PasswordBox">
+    <Setter Property="Height" Value="21" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="PasswordBox"><s:Frame9 Style="{StaticResource FInner}" Padding="-2,-4"><ScrollViewer x:Name="PART_ContentHost" Focusable="False" /></s:Frame9></ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <ControlTemplate x:Key="CheckTemplate" TargetType="ToggleButton">
+    <StackPanel Orientation="Horizontal" Background="Transparent">
+      <Image x:Name="i" Stretch="None" Source="{StaticResource chk0}" VerticalAlignment="Center" />
+      <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="False" />
+    </StackPanel>
+    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="i" Property="Source" Value="{StaticResource chk1}" /></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate>
+  <Style TargetType="CheckBox"><Setter Property="Cursor" Value="Hand" /><Setter Property="Template" Value="{StaticResource CheckTemplate}" /></Style>
+  <Style TargetType="RadioButton"><Setter Property="Cursor" Value="Hand" /><Setter Property="Template" Value="{StaticResource CheckTemplate}" /></Style>
+
+  <Style TargetType="ComboBoxItem">
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="b" Background="Transparent" Padding="4,3"><ContentPresenter /></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Picked}" /></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+    <Setter Property="Height" Value="21" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <DockPanel>
+            <Image DockPanel.Dock="Right" Source="{StaticResource combo}" Stretch="None" Margin="6,0,0,0" />
+            <s:Frame9 Style="{StaticResource FInner}" Padding="0,-3"><ContentPresenter Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center" /></s:Frame9>
+          </DockPanel>
+          <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent" /></ControlTemplate></ToggleButton.Template>
+          </ToggleButton>
+          <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Placement="Bottom" Focusable="False">
+            <s:Frame9 Style="{StaticResource FWhite}" Padding="-6" MinWidth="{TemplateBinding ActualWidth}"><ItemsPresenter /></s:Frame9>
+          </Popup>
+        </Grid>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 스크롤 막대 -->
+  <Style x:Key="Clear" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <ControlTemplate x:Key="VBar" TargetType="ScrollBar">
+    <Grid Width="12" Background="Transparent">
+      <Grid.RowDefinitions><RowDefinition /><RowDefinition Height="20" /></Grid.RowDefinitions>
+      <s:Frame9 Source="{StaticResource sb_track}" Slice="0,4" Width="5" />
+      <Track x:Name="PART_Track" IsDirectionReversed="True">
+        <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.PageUpCommand" /></Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.PageDownCommand" /></Track.IncreaseRepeatButton>
+        <Track.Thumb><Thumb MinHeight="19"><Thumb.Template><ControlTemplate TargetType="Thumb"><s:Frame9 Source="{StaticResource sb_thumb}" Slice="0,6" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+      </Track>
+      <Image Grid.Row="1" Source="{StaticResource sb_arrow}" Stretch="None" VerticalAlignment="Bottom" />
+      <UniformGrid Grid.Row="1" Columns="1" Margin="0,2,0,0">
+        <RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.LineUpCommand" /><RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.LineDownCommand" />
+      </UniformGrid>
+    </Grid>
+  </ControlTemplate>
+  <ControlTemplate x:Key="HBar" TargetType="ScrollBar">
+    <Grid Height="12" Background="Transparent">
+      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="20" /></Grid.ColumnDefinitions>
+      <s:Frame9 Source="{StaticResource sb_track_h}" Slice="4,0" Height="5" />
+      <Track x:Name="PART_Track">
+        <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.PageLeftCommand" /></Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.PageRightCommand" /></Track.IncreaseRepeatButton>
+        <Track.Thumb><Thumb MinWidth="19"><Thumb.Template><ControlTemplate TargetType="Thumb"><s:Frame9 Source="{StaticResource sb_thumb_h}" Slice="6,0" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+      </Track>
+      <Image Grid.Column="1" Source="{StaticResource sb_arrow_h}" Stretch="None" HorizontalAlignment="Right" />
+      <UniformGrid Grid.Column="1" Rows="1" Margin="2,0,0,0">
+        <RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.LineLeftCommand" /><RepeatButton Style="{StaticResource Clear}" Command="ScrollBar.LineRightCommand" />
+      </UniformGrid>
+    </Grid>
+  </ControlTemplate>
+  <Style TargetType="ScrollBar">
+    <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Vertical"><Setter Property="Width" Value="12" /><Setter Property="Template" Value="{StaticResource VBar}" /></Trigger>
+      <Trigger Property="Orientation" Value="Horizontal"><Setter Property="Height" Value="12" /><Setter Property="Template" Value="{StaticResource HBar}" /></Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- 탭 -->
+  <Style TargetType="TabControl">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="TabControl">
+        <DockPanel>
+          <TabPanel DockPanel.Dock="Top" IsItemsHost="True" Margin="0,0,0,8" />
+          <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+        </DockPanel>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TabItem">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template"><Setter.Value>
+      <!-- 글꼴과 글자색은 틀에만 준다. 탭 자체에 주면 탭 안의 내용까지 물려받는다 -->
+      <ControlTemplate TargetType="TabItem">
+        <s:Frame9 x:Name="f" Cursor="Hand" TextBlock.Foreground="{StaticResource Blue}" Source="{StaticResource btn_0}" Slice="9" Padding="12,-5" Height="26" MinWidth="110" Margin="0,0,6,0">
+          <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </s:Frame9>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="f" Property="Source" Value="{StaticResource btn_1}" /></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="f" Property="Source" Value="{StaticResource btn_1}" /><Setter TargetName="f" Property="TextBlock.FontWeight" Value="Bold" /></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 표 -->
+  <Style TargetType="DataGrid">
+    <Setter Property="AutoGenerateColumns" Value="False" />
+    <Setter Property="IsReadOnly" Value="True" />
+    <Setter Property="SelectionMode" Value="Single" />
+    <Setter Property="HeadersVisibility" Value="Column" />
+    <Setter Property="GridLinesVisibility" Value="Horizontal" />
+    <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource Soft}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="RowBackground" Value="Transparent" />
+    <Setter Property="RowHeight" Value="27" />
+    <Setter Property="CanUserResizeRows" Value="False" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+  </Style>
+  <Style x:Key="Grip" TargetType="Thumb">
+    <Setter Property="Width" Value="6" /><Setter Property="Cursor" Value="SizeWE" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="DataGridColumnHeader">
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Foreground" Value="{StaticResource Navy}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="DataGridColumnHeader">
+        <Grid Background="{StaticResource Soft}">
+          <StackPanel Orientation="Horizontal" Margin="6,0" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
+            <ContentPresenter VerticalAlignment="Center" /><TextBlock x:Name="sort" FontSize="9" Margin="2,0,0,0" VerticalAlignment="Center" />
+          </StackPanel>
+          <Thumb x:Name="PART_LeftHeaderGripper" HorizontalAlignment="Left" Style="{StaticResource Grip}" />
+          <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right" Style="{StaticResource Grip}" />
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="sort" Property="Text" Value="▲" /></Trigger>
+          <Trigger Property="SortDirection" Value="Descending"><Setter TargetName="sort" Property="Text" Value="▼" /></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="NumHead" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="HorizontalContentAlignment" Value="Right" /></Style>
+  <Style TargetType="DataGridRow">
+    <Setter Property="Background" Value="Transparent" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F0F5FF" /></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource Picked}" /></Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="DataGridCell">
+    <Setter Property="Foreground" Value="Black" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="DataGridCell"><Border Background="Transparent" Padding="6,0"><ContentPresenter VerticalAlignment="Center" /></Border></ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="LogItem" TargetType="ListBoxItem">
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="b" Background="Transparent" Padding="4,1"><ContentPresenter /></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Picked}" /></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="TownItem" TargetType="ListBoxItem">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="b" BorderThickness="3" CornerRadius="2" BorderBrush="Transparent"><ContentPresenter /></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Soft}" /></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Picked}" /></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+</ResourceDictionary>
