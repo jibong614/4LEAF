@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Manager/FourLeafManager.csproj" DefaultStartup="true" />
+  <Project Path="Server/FourLeafServer.csproj" />
+</Solution>

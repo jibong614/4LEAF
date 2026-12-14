@@ -124,6 +124,8 @@ dotnet build Manager -c Release
 .\Manager\bin\Release\net10.0-windows\4LEAF-Manager.exe
 ```
 
+Visual Studio 2026 에서는 [4LEAF.slnx](4LEAF.slnx) 를 열고, 시작 단추 옆 목록에서 **서버 + 관리 프로그램**, **관리 프로그램만**, **서버만** 가운데 하나를 골라 F5 를 누릅니다.
+
 Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서 `docker compose stop server` 로 끕니다. Docker 서버와 계정 DB 가 서로 다릅니다.
 
 ### 4. 되돌리기
@@ -156,6 +158,7 @@ Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서
 ├─ docs/                     소개 페이지(GitHub Pages), 설치기(install.ps1, 4LEAF-Setup.bat), 스크린샷
 ├─ Installer/                WPF 설치 프로그램 (클라이언트 내려받기·설치 → 접속 패치 → 확인)
 ├─ Manager/                  WPF 서버 관리 프로그램 (시작·중지, 설정, 접속자·방·계정 관리)
+├─ 4LEAF.slnx                서버·관리 프로그램 솔루션 (시작 프로필은 4LEAF.slnLaunch)
 ├─ servers.ini               접속 주소 (127.0.0.1)
 └─ Start_4LEAF.bat           서버 확인 후 클라이언트 실행
 ```

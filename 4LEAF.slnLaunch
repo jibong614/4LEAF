@@ -1,0 +1,21 @@
+[
+  {
+    "Name": "서버 + 관리 프로그램",
+    "Projects": [
+      { "Path": "Server\\FourLeafServer.csproj", "Action": "Start" },
+      { "Path": "Manager\\FourLeafManager.csproj", "Action": "Start" }
+    ]
+  },
+  {
+    "Name": "관리 프로그램만",
+    "Projects": [
+      { "Path": "Manager\\FourLeafManager.csproj", "Action": "Start" }
+    ]
+  },
+  {
+    "Name": "서버만",
+    "Projects": [
+      { "Path": "Server\\FourLeafServer.csproj", "Action": "Start" }
+    ]
+  }
+]

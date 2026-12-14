@@ -11,6 +11,8 @@ dotnet build Manager -c Release
 .\Manager\bin\Release\net10.0-windows\4LEAF-Manager.exe
 ```
 
+서버와 함께 개발할 때는 Visual Studio 2026 에서 저장소 맨 위의 `4LEAF.slnx` 를 엽니다(명령줄은 `dotnet build 4LEAF.slnx`). 시작 프로필 **서버 + 관리 프로그램** 을 고르면 F5 로 둘 다 켜지고, 관리 프로그램이 그 서버에 연결됩니다.
+
 .NET 10 SDK 가 필요합니다. 프로그램은 위쪽 폴더로 올라가며 `Server\FourLeafServer.csproj` 를 찾으므로 4LEAF 폴더 안에 두어야 합니다.
 [서버 시작] 을 누르면 서버 실행 파일이 없거나 소스가 더 새로울 때 먼저 빌드합니다.
 
