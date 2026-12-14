@@ -4,6 +4,8 @@
 
 ## 빌드와 실행
 
+웹 설치기(`4LEAF-Setup.bat`)는 .NET 10 SDK 가 있으면 이 프로그램을 빌드하고 바탕화면에 **4LEAF 서버 관리** 바로가기를 만듭니다. 직접 빌드하려면:
+
 ```powershell
 dotnet build Manager -c Release
 .\Manager\bin\Release\net10.0-windows\4LEAF-Manager.exe
