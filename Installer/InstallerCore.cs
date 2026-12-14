@@ -162,6 +162,31 @@ namespace FourLeafInstaller
         }
     }
 
+    /// <summary>원본 Lime.dll 에 한글 IME 조합 종료 시 잘못된 버퍼를 읽는 문제의 보정 패치를 적용한다.</summary>
+    internal static class LimeDllPatch
+    {
+        public const string OriginalSha256 = "871B212EB7F6EDBD0CC60D4A7E8D86B38BADB036F5022CCEDE4DD09B9BA36A02";
+        public const string PatchedSha256 = "DF2F1DAA08E0EAC26BCB28D8C1A7156A951424119F67F4260FCD9BD4CC31921C";
+        private static readonly byte[] Guard =
+        {
+            0x39,0xAE,0x58,1,0,0, 0x0F,0x87,0x73,2,0xFE,0xFF,
+            0x83,0xBE,0x58,1,0,0,2, 0x73,6, 0xC7,0,0,0,0,0,
+            0x8B,0, 0x81,0x7C,0x24,0x30,0,8,0,0, 0x0F,0x85,0x6A,2,0xFE,0xFF,
+            0xE9,0x49,1,0xFE,0xFF
+        };
+
+        public static byte[] Apply(byte[] original)
+        {
+            if (original.Length < 0x34340 + Guard.Length) throw new InvalidDataException("Lime.dll 크기가 예상보다 작습니다.");
+            var bytes = (byte[])original.Clone();
+            bytes[0x144A4] = 0xB8;
+            new byte[] { 0xE9,0x88,0xFE,0x01,0,0x90 }.CopyTo(bytes, 0x144B3);
+            Guard.CopyTo(bytes, 0x34340);
+            BitConverter.GetBytes(0x34340 + Guard.Length - 0x1000).CopyTo(bytes, 0x208);
+            return bytes;
+        }
+    }
+
     internal sealed class CheckItem
     {
         public CheckItem(bool ok, string text) { Ok = ok; Text = text; }
@@ -304,7 +329,7 @@ namespace FourLeafInstaller
 
         // ───────────── 2단계: 패치 ─────────────
 
-        /// <summary>servers.ini 를 넣고 WinCore.dll 을 패치한다(원본은 WinCore_old.dll 로 이름을 바꿔 보관).</summary>
+        /// <summary>접속 설정과 WinCore, 4Leaf, Lime 호환성 패치를 적용한다.</summary>
         public static void Patch(string gameDir, string host, Action<string> log)
         {
             if (!IsGameDir(gameDir)) throw new DirectoryNotFoundException($"4LEAF 설치 폴더가 아닙니다(4Leaf.exe, WinCore.dll 필요): {gameDir}");
@@ -422,6 +447,36 @@ namespace FourLeafInstaller
                 {
                     log($"4Leaf.dll 이 알려진 원본과 달라 패치를 건너뛰었습니다 (SHA256 {flSha}).");
                 }
+            }
+
+            // Lime.dll 한글 IME 조합 처리 보정
+            var limeDll = Path.Combine(gameDir, "Lime.dll");
+            var limeOld = limeDll + ".orig";
+            if (File.Exists(limeDll))
+            {
+                var limeSha = Sha256(limeDll);
+                if (limeSha == LimeDllPatch.PatchedSha256)
+                    log("Lime.dll 한글 입력 패치가 이미 적용되어 있습니다.");
+                else if (limeSha == LimeDllPatch.OriginalSha256)
+                {
+                    if (File.Exists(limeOld) && Sha256(limeOld) != LimeDllPatch.OriginalSha256)
+                    {
+                        var aside = Path.Combine(gameDir, $"Lime_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
+                        File.Move(limeOld, aside);
+                        log($"기존 Lime.dll.orig 를 {Path.GetFileName(aside)} 로 옮겼습니다.");
+                    }
+                    if (!File.Exists(limeOld)) File.Copy(limeDll, limeOld);
+                    var limeTmp = limeDll + ".tmp";
+                    File.WriteAllBytes(limeTmp, LimeDllPatch.Apply(File.ReadAllBytes(limeOld)));
+                    if (Sha256(limeTmp) != LimeDllPatch.PatchedSha256)
+                    {
+                        File.Delete(limeTmp);
+                        throw new InvalidDataException("Lime.dll 패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
+                    }
+                    File.Replace(limeTmp, limeDll, null);
+                    log("Lime.dll 한글 입력 패치를 적용했습니다. (원본 백업: Lime.dll.orig)");
+                }
+                else log($"Lime.dll 이 알려진 원본과 달라 패치를 건너뛰었습니다 (SHA256 {limeSha}).");
             }
         }
 
@@ -585,6 +640,13 @@ namespace FourLeafInstaller
             var flDll = Path.Combine(gameDir, FourLeafDll);
             bool flOk = File.Exists(flDll) && Sha256(flDll) == FourLeafDllPatch.PatchedSha256;
             items.Add(new CheckItem(flOk, "4Leaf.dll 닉네임 패치 적용 (SHA256 일치)"));
+
+            var limeDll = Path.Combine(gameDir, "Lime.dll");
+            items.Add(new CheckItem(File.Exists(limeDll) && Sha256(limeDll) == LimeDllPatch.PatchedSha256,
+                "Lime.dll 한글 입력 패치 적용 (SHA256 일치)"));
+            var limeOld = limeDll + ".orig";
+            items.Add(new CheckItem(File.Exists(limeOld) && Sha256(limeOld) == LimeDllPatch.OriginalSha256,
+                "Lime.dll 원본 백업 (SHA256 일치)"));
 
             if (graphicsFix)
             {

@@ -1,5 +1,5 @@
 ﻿# 4LEAF Local Server Emulator 설치 스크립트
-# 가지고 있는 4LEAF 클라이언트 폴더에 에뮬레이터 서버와 접속 설정을 넣고, 원본 WinCore.dll 에 로컬 접속 패치를 적용한다.
+# 가지고 있는 4LEAF 클라이언트 폴더에 에뮬레이터 서버와 접속 설정을 넣고, WinCore/4Leaf/Lime 호환성 패치를 적용한다.
 # 게임 파일은 내려받지 않는다.
 #
 # 실행: 4LEAF-Setup.bat 을 더블클릭하거나 PowerShell 에서
@@ -84,11 +84,15 @@ try {
 }
 
 # 4. WinCore.dll 및 4Leaf.dll 패치 (원본 확인 → *.orig 백업 → 적용)
-Write-Step 'WinCore.dll / 4Leaf.dll 에 로컬 접속·닉네임 패치 적용'
+Write-Step 'WinCore.dll / 4Leaf.dll / Lime.dll 호환성 패치 적용'
 & (Join-Path $GameDir 'Server\tools\client-patch\Patch-WinCore.ps1') -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
 $patch4Leaf = Join-Path $GameDir 'Server\tools\client-patch\Patch-4Leaf.ps1'
 if (Test-Path -LiteralPath $patch4Leaf) {
     & $patch4Leaf -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
+}
+$patchLimeIme = Join-Path $GameDir 'Server\tools\client-patch\Patch-LimeIme.ps1'
+if (Test-Path -LiteralPath $patchLimeIme) {
+    & $patchLimeIme -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
 }
 
 # 4b. 주사위 게임 화면 보정 (cnc-ddraw: 16비트 전체 화면 → 창 모드). 실패해도 설치는 계속한다
@@ -173,6 +177,7 @@ Write-Host '   설치 완료! 바탕화면의 "4LEAF (로컬 서버)" 로 실행
 if ($managerReady) { Write-Host '   서버 켜기·설정·접속자 관리는 "4LEAF 서버 관리" 로 합니다.' }
 Write-Host '   계정은 로그인 창의 [가입] 버튼으로 만듭니다.'
 Write-Host '   되돌리기: Server\tools\client-patch\Patch-WinCore.ps1 -Restore,'
+Write-Host '             Server\tools\client-patch\Patch-4Leaf.ps1 -Restore, Patch-LimeIme.ps1 -Restore,'
 Write-Host '             servers.ini.orig 를 servers.ini 로 복사,'
 Write-Host '             Server\tools\client-patch\Install-CncDdraw.ps1 -Restore'
 Write-Host '=========================================================='

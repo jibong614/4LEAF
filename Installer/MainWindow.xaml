@@ -66,8 +66,8 @@
             <StackPanel>
               <TextBlock Style="{StaticResource StepTitle}" Text="패치하기" />
               <TextBlock Style="{StaticResource Desc}">
-                설치 폴더에 접속 설정(servers.ini)을 넣고 WinCore.dll 에 접속 패치를 적용합니다.
-                <LineBreak />원래 WinCore.dll 은 <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">WinCore_old.dll</Run> 로 이름을 바꿔 보관합니다.
+                servers.ini 를 넣고 WinCore.dll 에 로컬 접속 패치를 적용합니다. 4Leaf.dll 은 캐릭터 이름 표시와 한글 입력 지연을 보정하고, Lime.dll 은 한글 IME 조합 오류를 보정합니다.
+                <LineBreak />원본 DLL 은 각각 <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">WinCore_old.dll</Run>, <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">4Leaf_old.dll</Run>, <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">Lime.dll.orig</Run> 로 보관합니다.
               </TextBlock>
               <Grid Margin="0,14,0,0">
                 <Grid.ColumnDefinitions>
