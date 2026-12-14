@@ -271,6 +271,7 @@ public static partial class SelfTest
         Assert(botId > 0x40000000 && ReadCString(p, 8, 16, cp949) == "컴퓨터1" && ReadCString(p, 24, 19, cp949) == "컴퓨터1" && p[43] == 1, "301 [botId][컴퓨터1][컴퓨터1][slot 1]");
         p = await ExpectAsync(s, 10, 306, "bot ready 306");
         Assert(p[4] == 1 && U32At(p, 5) == 0, "306 [1][0] bot is ready");
+        await ExpectAsync(s, 10, 306, "bot summon cost");
 
         await SendFrameAsync(s, 10, Chat("/봇 빼기"));
         p = await ExpectAsync(s, 10, 302, "/봇 빼기 -> 302 leave");
@@ -283,12 +284,14 @@ public static partial class SelfTest
         p = await ExpectAsync(s, 10, 301, "bot re-added");
         botId = U32At(p, 4);
         await ExpectAsync(s, 10, 306, "bot ready again");
+        await ExpectAsync(s, 10, 306, "bot summon cost again");
 
         // 방장 + 봇 = 2인 게임. 봇은 배리어를 보내지 않으므로 활성 참가자는 방장뿐
         await SendFrameAsync(s, 10, Req(308));
         await ExpectAsync(s, 10, 306, "host auto-ready");
         p = await ExpectAsync(s, 10, 312, "start with bot -> 312");
-        Assert(p.Length == 8 + 2 * 38 && p[8 + 38] == 0, "312 has 2 players, bot deck empty");
+        var botCards = room.Slots[1]!.Cards;
+        Assert(p.Length == 8 + 2 * 38 && botCards.All(id => id != 0) && p.AsSpan(8 + 38, 4).SequenceEqual(botCards), "312 has 2 players and the unlimited bot's own four cards");
         Assert(room.Playing && room.Active.Count == 1 && room.Players[1].IsBot, "bot is a player but not in the barrier set");
 
         // 차례가 봇(gameIdx 1)일 때 배리어가 풀리면 잠시 뒤 3006

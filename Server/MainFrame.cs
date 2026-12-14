@@ -20,22 +20,48 @@ public static partial class Program
         return SendPacketAsync(session, 3, w.ToArray());
     }
 
-    /// <summary>클라가 'ID' 로 다루는 문자열 = 로그인 계정 ID(소문자). 이름표·목록·귓말 대상·자기 판별에 쓰인다.</summary>
-    internal static string IdOf(ClientSession s) => (s.AccountId ?? s.Avatar?.Name ?? "").ToLowerInvariant();
+    /// <summary>CP949 바이트 길이가 maxBytes 이하가 되도록 잘라낸다(2바이트 한글이 중간에 잘리지 않도록, 4Leaf.dll 패치와 동일 규칙).</summary>
+    internal static string TruncateCp949(string s, int maxBytes)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        byte[] raw = Cp949.GetBytes(s);
+        if (raw.Length <= maxBytes) return s;
+        int len = 0;
+        while (len < raw.Length)
+        {
+            if (raw[len] >= 0x81)
+            {
+                if (len + 2 > maxBytes || len + 1 >= raw.Length) break;
+                len += 2;
+            }
+            else
+            {
+                if (len + 1 > maxBytes) break;
+                len += 1;
+            }
+        }
+        return Cp949.GetString(raw, 0, len);
+    }
 
-    /// <summary>목록 안에서 ID(또는 아바타 이름)로 찾기.</summary>
+    /// <summary>클라가 'ID' 로 다루는 문자열 = 선택된 아바타 이름(CP949 최대 15B, 4Leaf.dll 패치와 일치). 아바타 선택 전에는 계정 ID.</summary>
+    internal static string IdOf(ClientSession s)
+        => s.Avatar is { Name.Length: > 0 } av ? TruncateCp949(av.Name, 15) : (s.AccountId ?? "").ToLowerInvariant();
+
+    /// <summary>목록 안에서 ID(아바타 이름 또는 계정 ID)로 찾기.</summary>
     internal static ClientSession? FindByIdIn(IEnumerable<ClientSession> members, string idOrName)
         => string.IsNullOrWhiteSpace(idOrName) ? null
          : members.FirstOrDefault(m => string.Equals(IdOf(m), idOrName, StringComparison.OrdinalIgnoreCase))
-           ?? members.FirstOrDefault(m => m.Avatar is not null && m.Avatar.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase));
+           ?? members.FirstOrDefault(m => m.Avatar is not null && m.Avatar.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase))
+           ?? members.FirstOrDefault(m => string.Equals(m.AccountId, idOrName, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>계정 ID 또는 아바타 이름으로 접속 중인 세션 찾기 (클라는 16B 'ID' 로 다룬다).</summary>
+    /// <summary>아바타 이름 또는 계정 ID로 접속 중인 세션 찾기 (클라는 16B 'ID' 로 다룬다).</summary>
     private static ClientSession? FindOnline(WorldState world, string idOrName)
     {
         if (string.IsNullOrWhiteSpace(idOrName)) return null;
         return world.Sessions.Values.FirstOrDefault(s => s.Avatar is not null &&
-                   (string.Equals(s.AccountId, idOrName, StringComparison.OrdinalIgnoreCase)
-                    || s.Avatar.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase)));
+                   (string.Equals(IdOf(s), idOrName, StringComparison.OrdinalIgnoreCase)
+                    || s.Avatar.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(s.AccountId, idOrName, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static string AgentDisplayName(string agent) => GetRegionKind(agent) switch
@@ -118,7 +144,7 @@ public static partial class Program
                 var t = FindOnline(world, target);
                 if (t is null) { await SendCh3Async(session, reqPtr, ErrNotFound); break; }
                 string where = $"{t.Avatar!.Name} 님은 지금 [{AgentDisplayName(t.CurrentAgent)}]에 있습니다.";
-                var data = new PacketWriter(Cp949).Fixed(t.AccountId ?? t.Avatar.Name, 16).Fixed(RealNameOf(t, repo), 12).CStr(where).ToArray();
+                var data = new PacketWriter(Cp949).Fixed(IdOf(t), 16).Fixed(RealNameOf(t, repo), 12).CStr(where).ToArray();
                 await SendCh3Async(session, reqPtr, 0, data);
                 break;
             }
@@ -134,7 +160,7 @@ public static partial class Program
                     await SendCh3Async(session, reqPtr, ErrNotFound); // "접속해있지 않거나 존재하지 않는 아이디"
                     break;
                 }
-                string fromId = session.AccountId ?? session.Avatar.Name;
+                string fromId = IdOf(session);
                 await PushCh1Async(t, 5, new PacketWriter(Cp949).Fixed(fromId, 16).U8(kind).CStr(text).ToArray());
                 await SendCh3Async(session, reqPtr, 0);
                 Console.WriteLine($"    -> Memo delivered '{fromId}' -> '{t.Avatar!.Name}' kind={kind}");
@@ -142,9 +168,33 @@ public static partial class Program
             }
             case 7 when payload.Length >= 9: // 마법가방 적용 [mask 5B]
             {
-                uint code = ApplyEquipMask(session, payload.AsSpan(8, Math.Min(5, payload.Length - 8)), repo);
+                byte[] mask = payload.AsSpan(8, Math.Min(5, payload.Length - 8)).ToArray();
+                AvatarItemRecord?[] bagBefore = session.Avatar is null ? [] : LoadBag(session.Avatar.Id, repo);
+                bool removesBaseClothing = false;
+                for (int i = 0; i < bagBefore.Length; i++)
+                {
+                    if (bagBefore[i] is not { IsEquipped: true } item) continue;
+                    uint id = item.ItemId & 0xFFFF;
+                    bool isBaseTopOrBottom = id is 498 or 499 or 503 or 504 or 1004 or 1005 or 1007 or 1008;
+                    bool remainsEquipped = (i >> 3) < mask.Length && (mask[i >> 3] & (1 << (i & 7))) != 0;
+                    if (isBaseTopOrBottom && !remainsEquipped)
+                    {
+                        removesBaseClothing = true;
+                        break;
+                    }
+                }
+
+                uint code = ApplyEquipMask(session, mask, repo);
                 await SendCh3Async(session, reqPtr, code);
-                if (code == 0) await RefreshChatRoomLookAsync(session, world); // 채팅방이면 새 모습을 방에 다시 보인다
+                if (code == 0)
+                {
+                    if (removesBaseClothing)
+                    {
+                        byte[] notice = Cp949.GetBytes("기본 상·하의는 캐릭터 기본 외형에 포함되어 있어 해제 후에도 계속 표시됩니다.\0");
+                        await PushCh1Async(session, 4, notice);
+                    }
+                    await RefreshChatRoomLookAsync(session, world); // 채팅방이면 새 모습을 방에 다시 보인다
+                }
                 break;
             }
             case 0x0A or 0x0B: // 운영자 날씨 조회/설정

@@ -44,7 +44,7 @@ public static partial class SelfTest
         await SendFrameAsync(s, 10, [1, 0, 0, 0, 1, 5]); // 목록 [series 1][type 5 상의]
         p = await ExpectAsync(s, 10, 6, "DressShop op1 -> op6 list");
         Assert(p.Length >= 8 && (p.Length - 4) % 4 == 0, "op6 = u32 keys, no count field");
-        uint key = U32At(p, 4);
+        uint key = Enumerable.Range(0, (p.Length - 4) / 4).Select(i => U32At(p, 4 + i * 4)).First(k => SlotOf(repo, av.Id, k) < 0);
         Assert(key >> 16 == 1, $"item key carries class 1 (0x{key:X})");
 
         await SendFrameAsync(s, 10, Req(2, key));
@@ -178,11 +178,15 @@ public static partial class SelfTest
         Assert(ch == 3 && U32At(p, 4) == 0x15, "Find friend offline -> 0x15");
         await SendFrameAsync(s, 3, Ch3(5, cp949.GetBytes("보리스")));
         (ch, p) = await RecvFrameAsync(s);
-        Assert(U32At(p, 4) == 0 && ReadCString(p, 8, 16, cp949) == "newuser" && ReadCString(p, 36, 200, cp949).Contains("보리스"), "Find friend online -> [ID16][name12][where]");
+        Assert(U32At(p, 4) == 0 && ReadCString(p, 8, 16, cp949) == "보리스" && ReadCString(p, 36, 200, cp949).Contains("보리스"), "Find friend online -> [ID16][name12][where]");
 
         await SendFrameAsync(s, 3, Ch3(0x0A, cp949.GetBytes("CT_Plain01")));
         (ch, p) = await RecvFrameAsync(s);
         Assert(U32At(p, 4) == 0x1E, "Weather query (operator only) -> 0x1E");
+        Assert(Program.SeasonalUniformIds(0x02, 12).SequenceEqual(Program.MaleWinterUniform)
+            && Program.SeasonalUniformIds(0x81, 12).SequenceEqual(Program.FemaleWinterUniform)
+            && Program.SeasonalUniformIds(0x02, 7).SequenceEqual(Program.MaleSummerUniform)
+            && Program.SeasonalUniformIds(0x81, 7).SequenceEqual(Program.FemaleSummerUniform), "SeasonalUniformIds gender+season");
         Console.WriteLine("[PASS] 21. Satchel apply (Ch3 op7), legacy bag normalize, find friend (Ch3 op5), weather denied");
     }
 }

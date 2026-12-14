@@ -123,10 +123,35 @@ public static partial class Program
         return SendPacketAsync(session, 10, NameCountRecords(0, WorldMapLabels.Select((n, i) => (n, (int)counts[i]))));
     }
 
-    /// <summary>WorldMap 이 op0 을 받은 뒤 보내는 공지 요청 Ch1 op0 [u32 2] → [reqPtr][0]["제목\n\r본문..."]</summary>
+    // 4Leaf.dll 4002E776은 제목 뒤 한 바이트만 건너뛴다. 4002E7B2는
+    // 자동 줄바꿈을 제외한 본문 토큰마다 20px을 더한다. 빈 줄도 공백으로 유지한다.
+    private static string FormatWorldMapNotice(string notice)
+    {
+        var lines = notice.Replace("\n\r", "\n").ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+        var output = new List<string> { string.IsNullOrWhiteSpace(lines[0]) ? "4LEAF" : lines[0] };
+        foreach (string line in lines.Skip(1))
+        {
+            string rest = line.TrimEnd();
+            if (rest.Length == 0) output.Add(" ");
+            while (rest.Length > 0)
+            {
+                // 본문 폭 약 160px, 반각 6px. 가능하면 단어 사이에서 끊는다.
+                string part = TruncateCp949(rest, 26);
+                int space = part.LastIndexOf(' ');
+                if (part.Length < rest.Length && rest[part.Length] != ' ' && space > 0)
+                    part = part[..space];
+                output.Add(part);
+                rest = rest[part.Length..].TrimStart();
+            }
+        }
+        output.Add(" "); // 펼쳤을 때 하단 여백 20px
+        return string.Join('\n', output);
+    }
+
+    /// <summary>월드맵 공지 요청에 같은 채널로 제목과 본문을 보낸다.</summary>
     private static Task SendWorldMapNoticeAsync(ClientSession session, ReadOnlySpan<byte> reqPtr, WorldState world, ushort channel = 1)
     {
-        var w = new PacketWriter(Cp949).Bytes(reqPtr).U32(0).CStr(world.MapNotice);
+        var w = new PacketWriter(Cp949).Bytes(reqPtr).U32(0).CStr(FormatWorldMapNotice(world.MapNotice));
         return SendPacketAsync(session, channel, w.ToArray());
     }
 
@@ -159,7 +184,8 @@ public static partial class Program
                 break;
             case RegionKind.D1Region:
                 await SendPacketAsync(session, 10, NameCountRecords(1, D1RoomAgents().Select(t => (t, CountAgents(world, [t])))));
-                await SendPacketAsync(session, 10, Pw(0).U32(0).CStr(@"주사위의 잔영\n방을 골라 입장하세요. 카드가 있어야 게임을 시작할 수 있습니다.").ToArray());
+                // 주사위 공지 바는 실제 개행 대신 두 문자 '\'와 'n'으로 줄을 구분한다.
+                await SendPacketAsync(session, 10, Pw(0).U32(0).CStr(world.DiceNotice.Replace("\n", @"\n")).ToArray());
                 break;
         }
 
@@ -206,6 +232,7 @@ public static partial class Program
         {
             string text = ReadCString(p, 4, p.Length - 4);
             if (text.Length == 0) return;
+            if (kind == RegionKind.D1Region && await TryD1HelpAsync(session, text, (uint)ops.Chat)) return;
             await SendAllAsync(members, 10, Pw((uint)ops.Chat).U32(session.SessionId).CStr(text).ToArray());
         }
         else if (kind == RegionKind.D1Region && op == 1)

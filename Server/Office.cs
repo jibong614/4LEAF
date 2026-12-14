@@ -161,21 +161,26 @@ public static partial class Program
 
         switch (op)
         {
-            case 2 when dataLen >= 17 && payload[24] == 1: // 회원 검색
+            case 2 when dataLen >= 17 && payload[24] == 1: // 회원 검색 (계정 ID 또는 아바타 이름)
             {
                 string id = ReadCString(payload, 8, 16);
-                var acc = repo.GetAccountProfile(id);
+                var acc = repo.GetAccountProfile(id)
+                    ?? (repo.FindAccountIdByAvatarName(id) is { } accId ? repo.GetAccountProfile(accId) : null);
                 if (acc is null) { await SendCh1Async(session, reqPtr, ErrBadId); break; }
                 session.OfficeSearchId = acc.Id; // 창이 이어서 같은 ID 로 접속 위치(op5)를 묻는다
                 await SendCh1Async(session, reqPtr, 0, BuildMemberRecord(acc, repo.GetAvatars(acc.Id), forEdit: false));
                 break;
             }
-            case 2 when dataLen >= 33: // 내 정보 수정 전 본인 확인
+            case 2 when dataLen >= 33: // 내 정보 수정 전 본인 확인 (클라는 MainFrame+0x19C = 아바타 이름 또는 계정 ID를 보낸다)
             {
                 string id = ReadCString(payload, 8, 16);
                 string pw = ReadCString(payload, 25, 16);
-                var login = repo.GetAccount(id);
-                if (login is null || !string.Equals(id, session.AccountId, StringComparison.OrdinalIgnoreCase))
+                bool selfMatch = session.AccountId is not null &&
+                    (string.Equals(id, session.AccountId, StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(id, IdOf(session), StringComparison.OrdinalIgnoreCase)
+                     || (session.Avatar is not null && session.Avatar.Name.Equals(id, StringComparison.OrdinalIgnoreCase)));
+                var login = selfMatch ? repo.GetAccount(session.AccountId!) : null;
+                if (login is null)
                 {
                     await SendCh1Async(session, reqPtr, ErrBadId);
                     break;

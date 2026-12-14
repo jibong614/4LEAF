@@ -20,6 +20,10 @@ public sealed record ServerSettings
     public List<string>? Operators { get; init; }
     public string? News { get; init; }
     public string? MapNotice { get; init; }
+    public string? RegistrationNotice { get; init; }
+    public string? DiceNotice { get; init; }
+    public int? D1BotTargetCost { get; init; }
+    public Dictionary<uint, int>? D1MapBonuses { get; init; }
     public bool? LogPackets { get; init; }
     public int? StartGp { get; init; }
     public int? StartFp { get; init; }

@@ -19,13 +19,34 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
     public HashSet<string> Operators { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; init; } = DefaultNews;
     public string MapNotice { get; init; } = DefaultMapNotice;
+    public string RegistrationNotice { get; init; } = DefaultRegistrationNotice;
+    public string DiceNotice { get; init; } = DefaultDiceNotice;
+    public int D1BotTargetCost { get; init; } = DefaultD1BotTargetCost;
+    public Dictionary<uint, int> D1MapBonuses { get; init; } = DefaultD1MapBonuses;
     public bool LogPackets { get; init; } = true;
     public uint StartGp { get; init; } = ServerSettings.DefaultStartGp;
     public ushort StartFp { get; init; } = ServerSettings.DefaultStartFp;
 
+    public const string DefaultRegistrationNotice =
+        "네냐플 마법학원 입학신청 안내\r\n\r\n" +
+        "포립(4LEAF) 로컬 서버에 오신 것을 환영합니다!\r\n\r\n" +
+        "[OK] 버튼을 누르시면 이용자약관 동의 후\r\n" +
+        "입학신청서(회원가입) 작성 화면으로 이동합니다.\r\n\r\n" +
+        "모든 계정·포인트·의상·아이템 정보는 SQLite DB에 저장됩니다.";
+    public const string DefaultDiceNotice =
+        "주사위의 잔영\n방을 골라 입장하세요. 카드가 있어야 게임을 시작할 수 있습니다.";
+    public const int DefaultD1BotTargetCost = 400;
+    public static readonly Dictionary<uint, int> DefaultD1MapBonuses = new()
+    {
+        [197] = 20, [200] = 20, [159] = 25, [191] = 25, [193] = 25,
+        [149] = 35, [173] = 35, [187] = 35, [189] = 35, [190] = 35, [192] = 35, [198] = 35,
+        [199] = 40, [205] = 40, [153] = 45, [160] = 45, [165] = 45, [180] = 45, [183] = 45,
+        [202] = 45, [207] = 45, [219] = 45, [221] = 45, [172] = 55, [195] = 55,
+    };
+
     /// <summary>월드맵 공지 기본 문구(첫 줄 = 제목).</summary>
     public const string DefaultMapNotice =
-        "4LEAF 로컬 서버\n\r지역을 고르면 이동합니다. 켈티카의 거리에서 상점·이벤트홀·사무실을 이용할 수 있습니다.";
+        "4LEAF 로컬 서버\n\r지역을 클릭해 이동하세요.";
 
     /// <summary>
     /// 로그인 창 News 기본 문구(첫 줄 = News 칸, 나머지 = 마우스를 올리면 나오는 툴팁).
@@ -90,6 +111,14 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
             Operators = ops,
             News = news,
             MapNotice = mapNotice,
+            RegistrationNotice = string.IsNullOrWhiteSpace(file.RegistrationNotice)
+                ? DefaultRegistrationNotice : file.RegistrationNotice.ReplaceLineEndings("\r\n"),
+            DiceNotice = string.IsNullOrWhiteSpace(file.DiceNotice)
+                ? DefaultDiceNotice : file.DiceNotice.ReplaceLineEndings("\n"),
+            D1BotTargetCost = Math.Clamp(file.D1BotTargetCost ?? DefaultD1BotTargetCost, 1, 2000),
+            D1MapBonuses = file.D1MapBonuses is { Count: > 0 } bonuses
+                ? bonuses.Where(x => x.Key > 0 && x.Value >= 0).ToDictionary()
+                : new Dictionary<uint, int>(DefaultD1MapBonuses),
             LogPackets = Env("FOURLEAF_LOG_PACKETS") is { } lp ? lp != "0" : file.LogPackets ?? true,
             StartGp = (uint)Math.Clamp(file.StartGp ?? ServerSettings.DefaultStartGp, 0, 2_000_000_000),
             StartFp = (ushort)Math.Clamp(file.StartFp ?? ServerSettings.DefaultStartFp, 0, ushort.MaxValue),

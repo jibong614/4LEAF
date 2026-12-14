@@ -41,6 +41,7 @@
         <ListBoxItem Content="현황" s:Img.Glyph="&#xE80F;" s:Img.Normal="{DynamicResource tb_world_0}" s:Img.Hover="{DynamicResource tb_world_1}" />
         <ListBoxItem Content="접속자" s:Img.Glyph="&#xE716;" s:Img.Normal="{DynamicResource tb_face_0}" s:Img.Hover="{DynamicResource tb_face_1}" />
         <ListBoxItem Content="방" s:Img.Glyph="&#xE8F2;" s:Img.Normal="{DynamicResource tb_key_0}" s:Img.Hover="{DynamicResource tb_key_1}" />
+        <ListBoxItem Content="주사위" s:Img.Glyph="&#xE7FC;" s:Img.Normal="{DynamicResource tb_dice_0}" s:Img.Hover="{DynamicResource tb_dice_1}" />
         <ListBoxItem Content="계정" s:Img.Glyph="&#xE77B;" s:Img.Normal="{DynamicResource tb_satchel_0}" s:Img.Hover="{DynamicResource tb_satchel_1}" />
         <ListBoxItem Content="로그" s:Img.Glyph="&#xE8A5;" s:Img.Normal="{DynamicResource tb_memo_0}" s:Img.Hover="{DynamicResource tb_memo_1}" />
         <ListBoxItem Content="설정" s:Img.Glyph="&#xE713;" s:Img.Normal="{DynamicResource tb_gear_0}" s:Img.Hover="{DynamicResource tb_gear_1}" />
@@ -341,13 +342,38 @@
               <StackPanel Margin="0,4,0,0">
                 <TextBlock x:Name="AccountTitle" Style="{StaticResource Label}" Text="계정을 고르세요" Margin="2,0,0,6" />
                 <s:Frame9 Style="{StaticResource FRow}" Margin="0,0,0,5">
-                  <DockPanel x:Name="AvatarEdit">
-                    <Button DockPanel.Dock="Right" Content="아바타 저장" Width="110" Click="AvatarSave_Click" />
+                  <DockPanel x:Name="AvatarEdit1">
+                    <Button DockPanel.Dock="Right" Content="저장" Width="76" Tag="0" Click="AvatarSave_Click" />
                     <StackPanel Orientation="Horizontal">
                       <Image Source="{DynamicResource bullet}" Margin="0,0,8,0" />
-                      <s:Art Pic="l_lev" Text="레벨" /><TextBox x:Name="EditLevel" Width="52" Margin="8,0,18,0" AutomationProperties.Name="레벨" />
-                      <s:Art Pic="l_gp" Text="GP" /><TextBox x:Name="EditGp" Width="110" Margin="8,0,18,0" AutomationProperties.Name="GP" />
-                      <s:Art Pic="l_fp" Text="FP" /><TextBox x:Name="EditFp" Width="70" Margin="8,0,0,0" AutomationProperties.Name="FP" />
+                      <TextBlock x:Name="AvatarName1" Style="{StaticResource Label}" Text="1. (비어 있음)" Width="125" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
+                      <s:Art Pic="l_lev" Text="레벨" /><TextBox x:Name="EditLevel1" Width="48" Margin="6,0,14,0" AutomationProperties.Name="슬롯 1 레벨" />
+                      <s:Art Pic="l_gp" Text="GP" /><TextBox x:Name="EditGp1" Width="96" Margin="6,0,14,0" AutomationProperties.Name="슬롯 1 GP" />
+                      <s:Art Pic="l_fp" Text="FP" /><TextBox x:Name="EditFp1" Width="64" Margin="6,0,0,0" AutomationProperties.Name="슬롯 1 FP" />
+                    </StackPanel>
+                  </DockPanel>
+                </s:Frame9>
+                <s:Frame9 Style="{StaticResource FRow}" Margin="0,0,0,5">
+                  <DockPanel x:Name="AvatarEdit2">
+                    <Button DockPanel.Dock="Right" Content="저장" Width="76" Tag="1" Click="AvatarSave_Click" />
+                    <StackPanel Orientation="Horizontal">
+                      <Image Source="{DynamicResource bullet}" Margin="0,0,8,0" />
+                      <TextBlock x:Name="AvatarName2" Style="{StaticResource Label}" Text="2. (비어 있음)" Width="125" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
+                      <s:Art Pic="l_lev" Text="레벨" /><TextBox x:Name="EditLevel2" Width="48" Margin="6,0,14,0" AutomationProperties.Name="슬롯 2 레벨" />
+                      <s:Art Pic="l_gp" Text="GP" /><TextBox x:Name="EditGp2" Width="96" Margin="6,0,14,0" AutomationProperties.Name="슬롯 2 GP" />
+                      <s:Art Pic="l_fp" Text="FP" /><TextBox x:Name="EditFp2" Width="64" Margin="6,0,0,0" AutomationProperties.Name="슬롯 2 FP" />
+                    </StackPanel>
+                  </DockPanel>
+                </s:Frame9>
+                <s:Frame9 Style="{StaticResource FRow}" Margin="0,0,0,5">
+                  <DockPanel x:Name="AvatarEdit3">
+                    <Button DockPanel.Dock="Right" Content="저장" Width="76" Tag="2" Click="AvatarSave_Click" />
+                    <StackPanel Orientation="Horizontal">
+                      <Image Source="{DynamicResource bullet}" Margin="0,0,8,0" />
+                      <TextBlock x:Name="AvatarName3" Style="{StaticResource Label}" Text="3. (비어 있음)" Width="125" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
+                      <s:Art Pic="l_lev" Text="레벨" /><TextBox x:Name="EditLevel3" Width="48" Margin="6,0,14,0" AutomationProperties.Name="슬롯 3 레벨" />
+                      <s:Art Pic="l_gp" Text="GP" /><TextBox x:Name="EditGp3" Width="96" Margin="6,0,14,0" AutomationProperties.Name="슬롯 3 GP" />
+                      <s:Art Pic="l_fp" Text="FP" /><TextBox x:Name="EditFp3" Width="64" Margin="6,0,0,0" AutomationProperties.Name="슬롯 3 FP" />
                     </StackPanel>
                   </DockPanel>
                 </s:Frame9>
@@ -378,10 +404,8 @@
                       <DataGridTextColumn Header="본명" Binding="{Binding Account.RealName}" Width="62" ElementStyle="{StaticResource Trim}" />
                       <DataGridTextColumn Header="성별" Binding="{Binding Account.Gender}" Width="42" />
                       <DataGridTextColumn Header="접속" Binding="{Binding Account.Online, Converter={StaticResource Yes}, ConverterParameter=접속 중}" Width="56" SortMemberPath="Account.Online" />
-                      <DataGridTextColumn Binding="{Binding Avatar.Name}" Width="*" ElementStyle="{StaticResource Trim}" MinWidth="84"><DataGridTextColumn.Header><s:Art Pic="l_name" Text="이름" /></DataGridTextColumn.Header></DataGridTextColumn>
-                      <DataGridTextColumn Binding="{Binding Avatar.Level}" Width="48" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}"><DataGridTextColumn.Header><s:Art Pic="l_lev" Text="레벨" /></DataGridTextColumn.Header></DataGridTextColumn>
-                      <DataGridTextColumn Binding="{Binding Avatar.Gp, StringFormat=N0}" Width="76" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}"><DataGridTextColumn.Header><s:Art Pic="l_gp" Text="GP" /></DataGridTextColumn.Header></DataGridTextColumn>
-                      <DataGridTextColumn Binding="{Binding Avatar.Fp, StringFormat=N0}" Width="54" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}"><DataGridTextColumn.Header><s:Art Pic="l_fp" Text="FP" /></DataGridTextColumn.Header></DataGridTextColumn>
+                      <DataGridTextColumn Binding="{Binding AvatarsText}" Width="*" ElementStyle="{StaticResource Trim}" MinWidth="140"><DataGridTextColumn.Header><s:Art Pic="l_name" Text="아바타" /></DataGridTextColumn.Header></DataGridTextColumn>
+                      <DataGridTextColumn Header="슬롯" Binding="{Binding AvatarCount}" Width="46" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
                       <DataGridTextColumn Binding="{Binding Account.LoginCount, StringFormat=N0}" Width="70" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}"><DataGridTextColumn.Header><s:Art Pic="l_count" Text="접속 횟수" /></DataGridTextColumn.Header></DataGridTextColumn>
                       <DataGridTextColumn Binding="{Binding Account.TotalSeconds, Converter={StaticResource Duration}}" Width="84" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" SortMemberPath="Account.TotalSeconds"><DataGridTextColumn.Header><s:Art Pic="l_time" Text="사용 시간" /></DataGridTextColumn.Header></DataGridTextColumn>
                       <DataGridTextColumn Header="마지막 로그인" Binding="{Binding Account.LastLoginAt, Converter={StaticResource LocalTime}}" Width="116" SortMemberPath="Account.LastLoginAt" />
@@ -413,6 +437,39 @@
               </s:Frame9>
             </DockPanel>
           </s:Frame9>
+
+          <!-- 주사위 설정 -->
+          <DockPanel x:Name="PageDiceSettings" Visibility="Collapsed">
+            <s:Frame9 DockPanel.Dock="Bottom" Style="{StaticResource FWhite}" Margin="0,8,0,0">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                  <Button Style="{StaticResource OkPic}" Content="저장" Click="DiceSettingsSave_Click" AutomationProperties.Name="주사위 설정 저장" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}" Text="저장하면 실행 중인 서버에도 바로 적용됩니다." VerticalAlignment="Center" />
+              </DockPanel>
+            </s:Frame9>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+              <StackPanel>
+                <HeaderedContentControl Style="{StaticResource Dialog}" Header="봇 설정">
+                  <StackPanel Margin="6">
+                    <DockPanel Margin="0,4">
+                      <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Width="150" Text="목표 소환 수치" />
+                      <TextBox x:Name="DiceBotTarget" Width="90" AutomationProperties.Name="봇 목표 소환 수치" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="봇 덱은 이 수치에 최대한 가깝게 구성됩니다. 방 제한이 더 낮으면 방 제한을 따릅니다." TextWrapping="Wrap" />
+                  </StackPanel>
+                </HeaderedContentControl>
+                <HeaderedContentControl Style="{StaticResource Dialog}" Header="맵별 GP 보너스" Margin="0,8,0,0">
+                  <StackPanel Margin="6">
+                    <TextBlock Style="{StaticResource Hint}" Text="한 줄에 맵ID=GP 형식으로 입력합니다. 예 197=20" />
+                    <TextBox x:Name="DiceMapBonuses" Style="{StaticResource Area}" Height="310" MaxLength="4000"
+                             AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                             AutomationProperties.Name="맵별 GP 보너스" />
+                  </StackPanel>
+                </HeaderedContentControl>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
 
           <!-- 설정 -->
           <DockPanel x:Name="PageSettings" Visibility="Collapsed">
@@ -458,6 +515,16 @@
                       <TextBlock Style="{StaticResource Hint}" Text="첫 줄이 제목, 둘째 줄부터 본문입니다." />
                     </StackPanel>
                   </Grid>
+                  <HeaderedContentControl Style="{StaticResource Dialog}" Header="가입 및 입장 공지" Margin="0,8,0,0">
+                    <StackPanel Margin="4,6,4,4">
+                      <TextBlock Style="{StaticResource Label}" Text="회원가입 안내" Margin="0,0,0,4" />
+                      <TextBox x:Name="SetRegistrationNotice" Style="{StaticResource Area}" Height="108" MaxLength="500" AutomationProperties.Name="회원가입 안내" />
+                      <TextBlock Style="{StaticResource Label}" Text="주사위의 잔영 공지" Margin="0,10,0,4" />
+                      <TextBox x:Name="SetDiceNotice" Style="{StaticResource Area}" Height="62" MaxLength="500" AutomationProperties.Name="주사위의 잔영 공지" />
+                      <TextBlock Style="{StaticResource Hint}" Text="첫 줄이 제목, 둘째 줄부터 본문입니다." />
+                      <TextBlock Style="{StaticResource Hint}" Text="빈칸으로 저장하면 기본 문구로 돌아갑니다." />
+                    </StackPanel>
+                  </HeaderedContentControl>
                   <HeaderedContentControl Style="{StaticResource Dialog}" Margin="0,8,0,0">
                     <HeaderedContentControl.Header><s:Art Pic="d_ava" Text="아바타" /></HeaderedContentControl.Header>
                     <StackPanel Margin="0,6,0,4">

@@ -292,12 +292,12 @@ public static partial class SelfTest
             Assert(ch == 0 && p[0] == 2 && p[2] == 11, "OpenAck(11) in ChatRoom");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4, 2)) == 0x60, "ChatRoom Ch11 op=0 RoomInfo(0x60)");
-            Assert((p[7] & 1) == 0 && ReadCString(p, p.Length - 16, 16, cp949) == "newuser", "RoomInfo carries host account ID (flags bit0 = 0) -> host buttons");
+            Assert((p[7] & 1) == 0 && ReadCString(p, p.Length - 16, 16, cp949) == "보리스", "RoomInfo carries host avatar name (flags bit0 = 0) -> host buttons");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p.Length == 4 + 83, "ChatRoom Ch11 op=2 Room UserList (83B)");
-            // 83B = [sid][계정 ID 16][아바타 구조 앞 60B: 몸 @+20, 이름 @+21, 장착 @+48][방향][자리][표정]
-            Assert(ReadCString(p, 4 + 4, 16, cp949) == "newuser" && p[4 + 20] == 2 && ReadCString(p, 4 + 21, 20, cp949) == "보리스" && p[4 + 81] < 15,
-                "ChatRoom entry: ID = account ID (self detection key), body byte, avatar name, seat");
+            // 83B = [sid][아바타 이름(ID16)][아바타 구조 앞 60B: 몸 @+20, 이름 @+21, 장착 @+48][방향][자리][표정]
+            Assert(ReadCString(p, 4 + 4, 16, cp949) == "보리스" && p[4 + 20] == 2 && ReadCString(p, 4 + 21, 20, cp949) == "보리스" && p[4 + 81] < 15,
+                "ChatRoom entry: ID = avatar name (self detection key), body byte, avatar name, seat");
 
             // Room Chat (op=1 -> op=6)
             var roomChatPkt = new byte[5 + chatMsg.Length]; // [op 1][type 1 = 글][text]
@@ -332,11 +332,12 @@ public static partial class SelfTest
             Assert(ok1 && gp1 == 3800 && fp1 == 450, "AdjustPoints deducts GP/FP and logs");
             var (okFail, gp2, fp2) = repo.AdjustPoints(av.Id, -999999, 0, "Insufficient GP");
             Assert(!okFail && gp2 == 3800 && fp2 == 450, "AdjustPoints rejects insufficient GP");
+            int starterCount = Program.SeasonalUniformIds(av.CharId).Length;
             repo.AddAvatarItem(av.Id, 1001, pos: 1, subType: 2, isEquipped: true);
             var items = repo.GetAvatarItems(av.Id);
-            Assert(items.Count == 1 && items[0].ItemId == 1001 && items[0].IsEquipped, "AddAvatarItem & GetAvatarItems");
+            Assert(items.Count == starterCount + 1 && items.Any(i => i.ItemId == 1001 && i.IsEquipped), "AddAvatarItem & GetAvatarItems");
             repo.SetItemEquipped(av.Id, 1001, false);
-            Assert(!repo.GetAvatarItems(av.Id)[0].IsEquipped, "SetItemEquipped updates state");
+            Assert(!repo.GetAvatarItems(av.Id).First(i => i.ItemId == 1001).IsEquipped, "SetItemEquipped updates state");
             repo.AddAvatarCard(av.Id, 501, 2);
             repo.AddAvatarCard(av.Id, 501, 1);
             var cards = repo.GetAvatarCards(av.Id);
@@ -370,7 +371,8 @@ public static partial class SelfTest
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 8 && p[4] == 0, "MainStreet Ch10 op=8 current channel");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p[4] == 1 && p.Length == 5 + 42, "MainStreet Ch10 op=2 UserList (flag=1, 42B entry)");
-            Assert(ReadCString(p, 5 + 4, 17, cp949) == "newuser" && ReadCString(p, 5 + 21, 21, cp949) == "보리스", "42B entry: ID = account ID, NickName = avatar name");
+            Assert(ReadCString(p, 5 + 4, 17, cp949) == "보리스" && ReadCString(p, 5 + 21, 21, cp949) == "보리스", "42B entry: ID = avatar name, NickName = avatar name");
+            Assert(Program.TruncateCp949("가나다라마바사아", 15) == "가나다라마바사" && Program.TruncateCp949("A가나다라마바사", 15) == "A가나다라마바사" && Program.TruncateCp949("123456789012345678", 15) == "123456789012345", "TruncateCp949 matches 4Leaf.dll patch");
             await SendFrameAsync(s, 10, [0, 0, 0, 0, .. cp949.GetBytes("광장 채팅\0")]); // C->S 채팅은 op0
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 5 && ReadCString(p, 8, 64, cp949) == "광장 채팅", "MainStreet chat op0 -> op5");

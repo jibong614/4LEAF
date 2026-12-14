@@ -18,6 +18,31 @@ namespace FourLeafServer;
 /// </summary>
 public static partial class Program
 {
+    // 4Leaf.dll 4003CF6E: /? 는 글 대신 물음표 아이콘(23)으로 전송된다.
+    private const byte QuestionIcon = 23;
+    private const string HelpPrivacyNotice = "(이 메시지는 다른사람에게는 노출되지 않습니다.)";
+    private static readonly string[] RoomHelp =
+    [
+        "[도움말] /이모티콘 입력 시 목록을 보여줍니다.",
+        "내 캐릭터를 클릭하면 방향을 바꿉니다.",
+        HelpPrivacyNotice
+    ];
+
+    private static readonly string[] RoomIcons =
+    [
+        "[이모티콘] 채팅창에 /땀 처럼 입력하세요.",
+        "/땀 /작은땀 /메롱 /빠직 /짜증 /해골 /팡",
+        "/사랑 /하트 /꽃 /선물 /반짝 /전구 /불",
+        "/랄라 /음표 /오리발 /잠수 /잠 /졸림 /휴지",
+        "/커피 /차 /술 /와인 /사탕 /알사탕 /막대사탕",
+        "/도시락 /고구마 /주먹김밥 /고기 /붕어빵",
+        "/축구공 /매너모드 /pcs /핸드폰 /최고 /원츄",
+        "/방송중 /윈앰프방송 /게임 /게임중 /시험중",
+        "/돈 /크리스마스 /성탄절 /가위 /바위 /보",
+        "/찌 /묵 /빠 /오 /엑스 /? /물음표 /! /!!",
+        "/0 /1 /2 /3 /4 /5 /6 /7 /8 /9"
+    ];
+
     /// <summary>방 종류별 자리 수(클라 내장 표). 자리 번호는 이 값 미만이고 방 안에서 겹치면 안 된다.</summary>
     private static readonly byte[] ChatRoomSeatTable = [15, 15, 12, 8, 11, 10];
 
@@ -338,10 +363,19 @@ public static partial class Program
 
             case 1 when p.Length > 5: // 채팅 [type]: 1 = 글, 2 = 이모티콘 [icon]
             {
+                string? text = p[4] == 1 ? ReadCString(p, 5, p.Length - 5) : null;
+                string? command = text?.Trim();
+                if (command is "/도움말" or "/이모티콘")
+                {
+                    foreach (string line in command == "/이모티콘" ? RoomIcons : RoomHelp)
+                        await SendPacketAsync(session, 11, Pw(6).U32(sid).U8(1).CStr(line).ToArray());
+                    return;
+                }
                 if (rm is not null && rm.NoTalk.Contains(sid)) return;
-                var w = Pw(6).U32(sid).U8(p[4]);
-                if (p[4] == 1) w.CStr(ReadCString(p, 5, p.Length - 5));
-                else w.Bytes(p.AsSpan(5));
+                var w = Pw(6).U32(sid);
+                if (command is "/?" or "/물음표") w.U8(2).U8(QuestionIcon).U8(0);
+                else if (text is not null) w.U8(1).CStr(text);
+                else w.U8(p[4]).Bytes(p.AsSpan(5));
                 await SendAllAsync(members, 11, w.ToArray());
                 return;
             }

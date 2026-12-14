@@ -221,6 +221,10 @@ public static partial class Program
         world.Operators = c.Operators;
         world.News = c.News;
         world.MapNotice = c.MapNotice;
+        world.RegistrationNotice = c.RegistrationNotice;
+        world.DiceNotice = c.DiceNotice;
+        world.D1BotTargetCost = c.D1BotTargetCost;
+        world.D1MapBonuses = c.D1MapBonuses;
         world.StartGp = c.StartGp;
         world.StartFp = c.StartFp;
         _logPackets = c.LogPackets;
@@ -253,7 +257,7 @@ public static partial class Program
 
     // ───────────────────────── 상태 모으기 ─────────────────────────
 
-    private static string NameOf(ClientSession s) => s.IsBot ? $"{s.Avatar?.Name}(봇)" : $"{s.Avatar?.Name}({IdOf(s)})";
+    private static string NameOf(ClientSession s) => s.IsBot ? $"{s.Avatar?.Name}(봇)" : $"{s.Avatar?.Name}({s.AccountId})";
 
     private static string PlaceOf(ClientSession s, WorldState world)
     {

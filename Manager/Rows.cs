@@ -6,8 +6,14 @@ using FourLeafServer;
 
 namespace FourLeafManager;
 
-/// <summary>계정 화면의 한 줄(아바타마다 한 줄, 아바타가 없는 계정도 한 줄).</summary>
-public sealed record AccountRow(AdminAccount Account, AdminAvatar? Avatar);
+/// <summary>계정 화면의 한 줄(계정당 한 줄, 아바타 최대 3개 요약 표시).</summary>
+public sealed record AccountRow(AdminAccount Account)
+{
+    public string AvatarsText => Account.Avatars.Count == 0
+        ? "(없음)"
+        : string.Join(", ", Account.Avatars.Select(a => a.Name));
+    public string AvatarCount => $"{Account.Avatars.Count}/3";
+}
 
 public sealed record PlaceRow(string Place, int Count);
 

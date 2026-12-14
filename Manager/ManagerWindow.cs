@@ -80,10 +80,21 @@ public abstract class ManagerWindow : Window
     private Button AccountRefreshButton => Part<Button>();
     private FrameworkElement AccountPanel => Part<FrameworkElement>();
     private TextBlock AccountTitle => Part<TextBlock>();
-    private FrameworkElement AvatarEdit => Part<FrameworkElement>();
-    private TextBox EditLevel => Part<TextBox>();
-    private TextBox EditGp => Part<TextBox>();
-    private TextBox EditFp => Part<TextBox>();
+    private FrameworkElement AvatarEdit1 => Part<FrameworkElement>();
+    private FrameworkElement AvatarEdit2 => Part<FrameworkElement>();
+    private FrameworkElement AvatarEdit3 => Part<FrameworkElement>();
+    private TextBlock AvatarName1 => Part<TextBlock>();
+    private TextBlock AvatarName2 => Part<TextBlock>();
+    private TextBlock AvatarName3 => Part<TextBlock>();
+    private TextBox EditLevel1 => Part<TextBox>();
+    private TextBox EditLevel2 => Part<TextBox>();
+    private TextBox EditLevel3 => Part<TextBox>();
+    private TextBox EditGp1 => Part<TextBox>();
+    private TextBox EditGp2 => Part<TextBox>();
+    private TextBox EditGp3 => Part<TextBox>();
+    private TextBox EditFp1 => Part<TextBox>();
+    private TextBox EditFp2 => Part<TextBox>();
+    private TextBox EditFp3 => Part<TextBox>();
     private PasswordBox EditPassword => Part<PasswordBox>();
     private TextBlock AccountsOff => Part<TextBlock>();
     private DataGrid AccountGrid => Part<DataGrid>();
@@ -93,6 +104,9 @@ public abstract class ManagerWindow : Window
     private TextBox LogSearch => Part<TextBox>();
     private ListBox LogList => Part<ListBox>();
     private FrameworkElement PageSettings => Part<FrameworkElement>();
+    private FrameworkElement PageDiceSettings => Part<FrameworkElement>();
+    private TextBox DiceBotTarget => Part<TextBox>();
+    private TextBox DiceMapBonuses => Part<TextBox>();
     private Button BuildButton => Part<Button>();
     private ComboBox SetBind => Part<ComboBox>();
     private TextBox SetPort => Part<TextBox>();
@@ -100,6 +114,8 @@ public abstract class ManagerWindow : Window
     private TextBox SetClient => Part<TextBox>();
     private TextBox SetNews => Part<TextBox>();
     private TextBox SetMapNotice => Part<TextBox>();
+    private TextBox SetRegistrationNotice => Part<TextBox>();
+    private TextBox SetDiceNotice => Part<TextBox>();
     private TextBox SetOperators => Part<TextBox>();
     private TextBox SetGp => Part<TextBox>();
     private TextBox SetFp => Part<TextBox>();
@@ -135,6 +151,7 @@ public abstract class ManagerWindow : Window
         _timer.Tick += async (_, _) => await _server.PollAsync();
         Nav.SelectedIndex = 0;
         LoadSettingsPage();
+        LoadDiceSettingsPage();
         ShowState();
         Loaded += async (_, _) => await FirstRunAsync();
     }
@@ -314,9 +331,10 @@ public abstract class ManagerWindow : Window
 
     protected void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        UIElement[] pages = [PageHome, PageUsers, PageRooms, PageAccounts, PageLog, PageSettings];
+        UIElement[] pages = [PageHome, PageUsers, PageRooms, PageDiceSettings, PageAccounts, PageLog, PageSettings];
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == Nav.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
         if (PageAccounts.Visibility == Visibility.Visible) _ = LoadAccountsAsync();
+        if (PageDiceSettings.Visibility == Visibility.Visible) LoadDiceSettingsPage();
         if (PageLog.Visibility == Visibility.Visible) ScrollLog();
     }
 
@@ -390,14 +408,22 @@ public abstract class ManagerWindow : Window
 
     // ───────────────────────── 계정 ─────────────────────────
 
+    private (FrameworkElement Row, TextBlock Name, TextBox Level, TextBox Gp, TextBox Fp)[] AvatarSlots() =>
+    [
+        (AvatarEdit1, AvatarName1, EditLevel1, EditGp1, EditFp1),
+        (AvatarEdit2, AvatarName2, EditLevel2, EditGp2, EditFp2),
+        (AvatarEdit3, AvatarName3, EditLevel3, EditGp3, EditFp3),
+    ];
+
     private async Task LoadAccountsAsync()
     {
         if (_server.State != ServerState.Running) return;
         try
         {
             var res = await _server.SendAsync(new("accounts"));
-            var rows = (res.Accounts ?? []).SelectMany(a => a.Avatars.Count == 0 ? [new AccountRow(a, null)] : a.Avatars.Select(v => new AccountRow(a, v))).ToList();
-            GridSync.Sync(AccountGrid, _accounts, rows, r => (r.Account.Id, r.Avatar?.Id));
+            var rows = (res.Accounts ?? []).Select(a => new AccountRow(a)).ToList();
+            GridSync.Sync(AccountGrid, _accounts, rows, r => r.Account.Id);
+            RefreshAccountPanel();
         }
         catch (Exception ex) { ShowBanner("계정 목록을 읽지 못했습니다. " + ex.Message, error: true); }
     }
@@ -407,20 +433,48 @@ public abstract class ManagerWindow : Window
     private bool AccountFilter(object o)
     {
         string q = AccountSearch.Text.Trim();
-        return q.Length == 0 || o is AccountRow r && new[] { r.Account.Id, r.Account.RealName, r.Avatar?.Name ?? "" }.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase));
+        return q.Length == 0 || o is AccountRow r &&
+            (r.Account.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+             || r.Account.RealName.Contains(q, StringComparison.OrdinalIgnoreCase)
+             || r.Account.Avatars.Any(v => v.Name.Contains(q, StringComparison.OrdinalIgnoreCase)));
     }
 
     protected void AccountSearch_TextChanged(object sender, TextChangedEventArgs e) => CollectionViewSource.GetDefaultView(_accounts).Refresh();
 
-    protected void AccountGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    protected void AccountGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshAccountPanel();
+
+    private void RefreshAccountPanel()
     {
         var row = AccountGrid.SelectedItem as AccountRow;
         AccountPanel.IsEnabled = row is not null;
-        AccountTitle.Text = row is null ? "계정을 고르세요" : row.Avatar is null ? $"{row.Account.Id} (아바타 없음)" : $"{row.Account.Id} · {row.Avatar.Name}";
-        AvatarEdit.IsEnabled = row?.Avatar is not null;
-        EditLevel.Text = row?.Avatar?.Level.ToString() ?? "";
-        EditGp.Text = row?.Avatar?.Gp.ToString() ?? "";
-        EditFp.Text = row?.Avatar?.Fp.ToString() ?? "";
+        AccountTitle.Text = row is null
+            ? "계정을 고르세요"
+            : $"{row.Account.Id}" + (string.IsNullOrEmpty(row.Account.RealName) ? "" : $" ({row.Account.RealName})") + $" · 아바타 {row.Account.Avatars.Count}/3";
+        var slots = AvatarSlots();
+        var avatars = row?.Account.Avatars ?? [];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            var (panel, name, level, gp, fp) = slots[i];
+            if (i < avatars.Count)
+            {
+                var av = avatars[i];
+                panel.IsEnabled = true;
+                name.Text = $"{i + 1}. {av.Name}";
+                name.ToolTip = av.Name;
+                level.Text = av.Level.ToString();
+                gp.Text = av.Gp.ToString();
+                fp.Text = av.Fp.ToString();
+            }
+            else
+            {
+                panel.IsEnabled = false;
+                name.Text = $"{i + 1}. (비어 있음)";
+                name.ToolTip = null;
+                level.Clear();
+                gp.Clear();
+                fp.Clear();
+            }
+        }
         EditPassword.Clear();
     }
 
@@ -429,10 +483,14 @@ public abstract class ManagerWindow : Window
 
     protected async void AvatarSave_Click(object sender, RoutedEventArgs e)
     {
-        if (AccountGrid.SelectedItem is not AccountRow { Avatar: { } av }) return;
-        if (!TryNumber(EditLevel, 1, 255, out int level)) { ShowBanner("레벨은 1 ~ 255 숫자로 입력하세요.", error: true); return; }
-        if (!TryNumber(EditGp, 0, 2_000_000_000, out int gp)) { ShowBanner("GP 는 0 ~ 2,000,000,000 숫자로 입력하세요.", error: true); return; }
-        if (!TryNumber(EditFp, 0, ushort.MaxValue, out int fp)) { ShowBanner("FP 는 0 ~ 65,535 숫자로 입력하세요.", error: true); return; }
+        if (AccountGrid.SelectedItem is not AccountRow row) return;
+        if (sender is not FrameworkElement { Tag: string tag } || !int.TryParse(tag, out int idx)) return;
+        if (idx < 0 || idx >= row.Account.Avatars.Count) return;
+        var av = row.Account.Avatars[idx];
+        var (_, _, editLevel, editGp, editFp) = AvatarSlots()[idx];
+        if (!TryNumber(editLevel, 1, 255, out int level)) { ShowBanner("레벨은 1 ~ 255 숫자로 입력하세요.", error: true); return; }
+        if (!TryNumber(editGp, 0, 2_000_000_000, out int gp)) { ShowBanner("GP 는 0 ~ 2,000,000,000 숫자로 입력하세요.", error: true); return; }
+        if (!TryNumber(editFp, 0, ushort.MaxValue, out int fp)) { ShowBanner("FP 는 0 ~ 65,535 숫자로 입력하세요.", error: true); return; }
         // 바꾼 값만 보낸다: 화면을 띄워 둔 사이 게임에서 바뀐 값을 옛 값으로 덮지 않는다
         var req = new AdminRequest("setAvatar")
         {
@@ -530,6 +588,8 @@ public abstract class ManagerWindow : Window
         SetClient.Text = s.ClientDir ?? _server.RootDir;
         SetNews.Text = Lines(s.News ?? ServerConfig.DefaultNews);
         SetMapNotice.Text = Lines(s.MapNotice ?? ServerConfig.DefaultMapNotice);
+        SetRegistrationNotice.Text = Lines(s.RegistrationNotice ?? ServerConfig.DefaultRegistrationNotice);
+        SetDiceNotice.Text = Lines(s.DiceNotice ?? ServerConfig.DefaultDiceNotice);
         SetOperators.Text = string.Join(", ", s.Operators ?? []);
         SetGp.Text = (s.StartGp ?? ServerSettings.DefaultStartGp).ToString();
         SetFp.Text = (s.StartFp ?? ServerSettings.DefaultStartFp).ToString();
@@ -540,6 +600,47 @@ public abstract class ManagerWindow : Window
         SetTheme.SelectedIndex = Array.FindIndex(ThemeNames, t => t.Theme == _prefs.Theme);
         SetAutoStart.IsChecked = _prefs.AutoStartServer;
         (_prefs.CloseToTray ? CloseTray : CloseMinimize).IsChecked = true;
+    }
+
+    private void LoadDiceSettingsPage()
+    {
+        var settings = _server.Settings;
+        DiceBotTarget.Text = (settings.D1BotTargetCost ?? ServerConfig.DefaultD1BotTargetCost).ToString();
+        var bonuses = settings.D1MapBonuses ?? ServerConfig.DefaultD1MapBonuses;
+        DiceMapBonuses.Text = string.Join(Environment.NewLine, bonuses.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}"));
+    }
+
+    protected async void DiceSettingsSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryNumber(DiceBotTarget, 1, 2000, out int target))
+        {
+            ShowBanner("봇 목표 소환 수치는 1~2000으로 입력하세요.", error: true);
+            return;
+        }
+        var bonuses = new Dictionary<uint, int>();
+        foreach (string line in DiceMapBonuses.Text.Split(new[] { (char)13, (char)10 }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2 || !uint.TryParse(pair[0], out uint map) || map == 0 ||
+                !int.TryParse(pair[1], out int bonus) || bonus < 0 || bonus > 100_000 || !bonuses.TryAdd(map, bonus))
+            {
+                ShowBanner($"맵 보너스 형식이 잘못되었습니다. '맵ID=GP' 형식으로 입력하세요. ({line})", error: true);
+                return;
+            }
+        }
+        if (bonuses.Count == 0) { ShowBanner("맵 보너스를 한 개 이상 입력하세요.", error: true); return; }
+
+        var next = _server.Settings with { D1BotTargetCost = target, D1MapBonuses = bonuses };
+        try { _server.SaveSettings(next); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowBanner("저장하지 못했습니다. " + ex.Message, error: true);
+            return;
+        }
+        LoadDiceSettingsPage();
+        if (_server.State == ServerState.Running)
+            await RunAsync(new("applySettings") { Settings = next });
+        else ShowBanner("주사위 설정을 저장했습니다.");
     }
 
     protected void SettingsReload_Click(object sender, RoutedEventArgs e) { LoadSettingsPage(); HideBanner(); }
@@ -580,6 +681,10 @@ public abstract class ManagerWindow : Window
             ClientDir = OrNull(client, _server.RootDir),
             News = OrNull(SetNews.Text.Trim(), Lines(ServerConfig.DefaultNews)),
             MapNotice = OrNull(SetMapNotice.Text.Trim(), Lines(ServerConfig.DefaultMapNotice)),
+            RegistrationNotice = OrNull(SetRegistrationNotice.Text.Trim(), Lines(ServerConfig.DefaultRegistrationNotice)),
+            DiceNotice = OrNull(SetDiceNotice.Text.Trim(), Lines(ServerConfig.DefaultDiceNotice)),
+            D1BotTargetCost = old.D1BotTargetCost,
+            D1MapBonuses = old.D1MapBonuses,
             Operators = SetOperators.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             StartGp = gp == ServerSettings.DefaultStartGp ? null : gp,
             StartFp = fp == ServerSettings.DefaultStartFp ? null : fp,

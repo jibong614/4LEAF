@@ -110,6 +110,51 @@ public static partial class Program
         return av with { EquipBlob = equip, ExtraBlob = extra };
     }
 
+    internal static readonly uint[] MaleWinterUniform = [498, 499, 500, 501, 502];   // 와이셔츠, 바지, 조끼, 구두, 재킷
+    internal static readonly uint[] FemaleWinterUniform = [503, 504, 505, 506, 507, 508]; // 블라우스, 치마, 재킷, 양말, 구두, 조끼
+    internal static readonly uint[] MaleSummerUniform = [1004, 1005, 1006];          // 와이셔츠, 반바지, 신발
+    internal static readonly uint[] FemaleSummerUniform = [1007, 1008, 1009];        // 블라우스, 치마, 신발
+
+    /// <summary>성별(charId bit7)과 계절(5~9월 하복, 그 외 동복)에 맞는 기본 교복 ID 목록.</summary>
+    internal static uint[] SeasonalUniformIds(byte charId, int? month = null)
+    {
+        bool female = (charId & 0x80) != 0;
+        bool summer = (month ?? DateTime.Now.Month) is >= 5 and <= 9;
+        return (female, summer) switch
+        {
+            (false, false) => MaleWinterUniform,
+            (true, false) => FemaleWinterUniform,
+            (false, true) => MaleSummerUniform,
+            (true, true) => FemaleSummerUniform,
+        };
+    }
+
+    /// <summary>
+    /// 가방에 기본 교복이 전혀 없는 아바타(신규 생성 또는 기존 빈 가방)에게 성별·계절에 맞는 교복을 지급·장착한다.
+    /// </summary>
+    internal static AvatarRecord EnsureSeasonalUniform(AvatarRecord av, GameRepository repo, int? month = null)
+    {
+        var uniform = SeasonalUniformIds(av.CharId, month);
+        var bag = LoadBag(av.Id, repo);
+        // 이미 계절 교복 중 하나라도 보유 중이면(유저가 일부만 샀거나 해제/판매한 경우 포함) 건드리지 않는다
+        var allUniformKeys = MaleWinterUniform.Concat(FemaleWinterUniform)
+            .Concat(MaleSummerUniform).Concat(FemaleSummerUniform)
+            .Select(id => 0x10000u | id).ToHashSet();
+        if (bag.Any(b => b is not null && allUniformKeys.Contains(b.ItemId)))
+            return av;
+
+        bool equip = !bag.Any(b => b is { IsEquipped: true } && b.ItemId >> 16 == 1);
+        foreach (uint itemId in uniform)
+        {
+            int slot = Array.FindIndex(bag, b => b is null);
+            if (slot < 0) break;
+            uint key = 0x10000u | itemId;
+            long rowId = repo.AddAvatarItem(av.Id, key, slot, 1, equip);
+            bag[slot] = new AvatarItemRecord(rowId, av.Id, key, slot, 1, equip);
+        }
+        return SyncBagAndEquipBlobs(av, repo);
+    }
+
     /// <summary>장착 마스크 적용. 반환: 0 성공, 그 외 클라 오류 코드(0x12C 더 이상 장착 불가, 6 거부).</summary>
     internal static uint ApplyEquipMask(ClientSession session, ReadOnlySpan<byte> maskSpan, GameRepository repo)
     {

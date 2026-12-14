@@ -251,6 +251,14 @@ CREATE TABLE IF NOT EXISTS memos (
         return rows.Count > 0;
     }
 
+    /// <summary>아바타 이름으로 소유 계정 ID를 찾는다(회원 검색·프로필 조회 보조).</summary>
+    public string? FindAccountIdByAvatarName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var rows = _db.Query("SELECT account_id FROM avatars WHERE name = ? LIMIT 1;", name);
+        return rows.Count > 0 ? rows[0]["account_id"] as string : null;
+    }
+
     public AccountRecord? GetAccount(string id)
     {
         var rows = _db.Query(

@@ -76,7 +76,7 @@ public static partial class SelfTest
         p = await ExpectAsync(s, 11, 4, "reserve -> op4 to requester");
         Assert(p.Length == 6 && U16At(p, 4) == 0x20, "requester gets [slot] only");
         p = await ExpectAsync(s2, 11, 4, "reserve -> op4 to others");
-        Assert(U16At(p, 4) == 0x20 && ReadCString(p, 6, 17, cp949) == "newuser", "others get [slot][builder ID] -> '공사중 (ID)'");
+        Assert(U16At(p, 4) == 0x20 && ReadCString(p, 6, 17, cp949) == "보리스", "others get [slot][builder avatar name] -> '공사중 (ID)'");
         await SendFrameAsync(s2, 11, [1, 0, 0, 0, 0x20, 0]);
         p = await ExpectAsync(s2, 11, 7, "reserving a taken slot -> op7");
         Assert(U32At(p, 4) == 2, "op7 code 2 (under construction)");
@@ -87,7 +87,7 @@ public static partial class SelfTest
         var (info, list) = await SwitchToRoomAsync(s);
         int tl = info[11];
         Assert(U16At(info, 4) == 0x20 && info[7] == 2 && info[8] == 4 && info[9] == 11 && info[10] == 1, "room info hdr [state][flags = pw][shape 4][max 11][cur 1]");
-        Assert(info[12 + tl] == 4 && ReadCString(info, 12 + tl + 8, 16, cp949) == "newuser", "room info: kind 4 in the 8B block, host ID after it");
+        Assert(info[12 + tl] == 4 && ReadCString(info, 12 + tl + 8, 16, cp949) == "보리스", "room info: kind 4 in the 8B block, host avatar name after it");
         uint sid1 = U32At(list, 4);
         p = await ExpectAsync(s2, 11, 2, "c2 map: creator left the map");
         p = await ExpectAsync(s2, 11, 6, "c2 map op6: site -> open room");

@@ -62,14 +62,21 @@ namespace FourLeafInstaller
     internal static class WinCorePatch
     {
         public const string OriginalSha256 = "3A1EF6C02FA961DFF3E14AFB061989CFAEE6DF5BAA16934D93E22A2FE9664FBC";
-        public const string PatchedSha256 = "C92217A62564BEB3C2A0A9AA308802F9A3B304313343101AF1B681A6ACB326C8";
+        public static readonly string[] PrevPatchedSha256s =
+        {
+            "C92217A62564BEB3C2A0A9AA308802F9A3B304313343101AF1B681A6ACB326C8",
+            "79FD3F0185092EE4C3EFDBF641FAA54EFF0795B726C8CF512BAF6C7FA7C3BE93",
+        };
+        public const string PatchedSha256 = "77057A83B6BA4F1D2F839A9FB502ED2568358151240870B1571E5D6D239B4B7A";
 
         // (파일 오프셋, 원래 바이트, 바꿀 바이트)
         private static readonly (int Offset, string Old, string New)[] Table =
         {
-            // 섹션 헤더: .text 가상 크기 0x7232 → 0x7300, .data 가상 크기 0x1544 → 0x2000
-            (0x1E8, "3272", "0073"),
+            // 섹션 헤더: .text 가상 크기 0x7232 → 0x7400, .data 가상 크기 0x1544 → 0x2000
+            (0x1E8, "3272", "0074"),
             (0x238, "4415", "0020"),
+            // 0x2488 DWindow::DefWindowProc 에서 WM_IME_STARTCOMPOSITION~WM_IME_COMPOSITION(0x10D~0x10F) 차단 + 0x281 기본 조합창 비트 제거
+            (0x2488, "8B46088B4E048B16", "E9735E0000909090"),
             // 0x24C0, 0x2530 함수를 .text 끝 빈 공간의 코드로 돌린다
             (0x24C0, "81ECF8030000", "E97B5D000090"),
             (0x2530, "8B4424046AEB50FF1554920021C3", "E98B5D0000909090909090909090"),
@@ -77,6 +84,57 @@ namespace FourLeafInstaller
                 "565753E8000000005B81C3B89300008D93000A00008B4C241085C9743F8BF333FF8B063BC1742485C0750685FF75028BFE83C6083BF272E98B44241485C0741C85FF7418890F894704EB118B44241485C07506C706000000008946045B5F5E81ECF8030000E91CA2FFFF"),
             (0x82C0, new string('0', 45 * 2),
                 "8B4C240485C9741EE8000000005A81C2339300008D82000A0000390A740B83C2083BD072F59033C0C38B4204C3"),
+            (0x8300, new string('0', 49 * 2),
+                "8B46088B4E048B1681FA0D010000720881FA0F010000761281FA81020000750525FFFFFF7FE966A1FFFF31C05F5EC20400"),
+        };
+
+        public static byte[] Apply(byte[] original)
+        {
+            var bytes = (byte[])original.Clone();
+            foreach (var (offset, oldHex, newHex) in Table)
+            {
+                var oldBytes = Hex(oldHex);
+                var newBytes = Hex(newHex);
+                if (oldBytes.Length != newBytes.Length) throw new InvalidOperationException($"패치 표 오류 0x{offset:X}");
+                for (int i = 0; i < oldBytes.Length; i++)
+                {
+                    if (bytes[offset + i] != oldBytes[i]) throw new InvalidDataException($"원본 바이트가 다릅니다 (0x{offset + i:X})");
+                    bytes[offset + i] = newBytes[i];
+                }
+            }
+            return bytes;
+        }
+
+        private static byte[] Hex(string h)
+        {
+            var b = new byte[h.Length / 2];
+            for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(h.Substring(i * 2, 2), 16);
+            return b;
+        }
+    }
+
+    /// <summary>
+    /// 원본 4Leaf.dll 에 캐릭터 닉네임 표시 패치 및 메인 메시지 루프 입력 지연(Windows 10/11 IME) 보정을 적용한다.
+    /// Server/tools/client-patch/Patch-4Leaf.ps1 과 같은 표이며, 수정본 파일은 배포하지 않는다.
+    /// </summary>
+    internal static class FourLeafDllPatch
+    {
+        public const string OriginalSha256 = "A784158C04E5BF1EFCAAF67A2889F62D966CCC123A1FE2903961E9EDAB6E6234";
+        public static readonly string[] PrevPatchedSha256s =
+        {
+            "7260541BB5A30AC8D2C7995A05F880985AD854AC0C0754C9DB86762D57A17454",
+        };
+        public const string PatchedSha256 = "8AD242A2C6EF5225FF17591D884551D7BA7BC8CAB56D2F3367A3AE9DD313F48F";
+
+        private static readonly (int Offset, string Old, string New)[] Table =
+        {
+            (0x200, "3AE4", "00E5"),
+            (0x12AE, "6A016A006A00", "E9EDE10A0090"),
+            (0x27C8A, "E88113FEFF", "E8B1770800"),
+            (0xAF440, new string('0', 91 * 2),
+                "FF742408FF742408E8C39BF5FF56578DB5D1FEFFFF8DBD94FEFFFF31C98A040E84C074283C81721983F90D771F8A540E0184D2741788040F88540F0183C102EBDC83F90F730688040F41EBD1C6040F004183F91072F65F5EC20800"),
+            (0xAF4A0, new string('0', 89 * 2),
+                "C745D4400000006A016A006A008D4DB46A0051FFD685C07436837DB81274358B55B452FFD783C40485C0740F8B108D4DB45189C1FF520884C0750F8D55B452FFD38D45B450E8EAA3FFFFFF4DD475B8E9FE1DF5FFE9441EF5FF"),
         };
 
         public static byte[] Apply(byte[] original)
@@ -116,6 +174,8 @@ namespace FourLeafInstaller
     {
         public const string WinCore = "WinCore.dll";
         public const string WinCoreOld = "WinCore_old.dll";
+        public const string FourLeafDll = "4Leaf.dll";
+        public const string FourLeafDllOld = "4Leaf_old.dll";
         public const string ServersIni = "servers.ini";
         public const string ServersIniOld = "servers_old.ini";
         public const string GameExe = "4Leaf.exe";
@@ -255,7 +315,8 @@ namespace FourLeafInstaller
             var dll = Path.Combine(gameDir, WinCore);
             var dllOld = Path.Combine(gameDir, WinCoreOld);
             var sha = Sha256(dll);
-            if (sha != WinCorePatch.PatchedSha256 && sha != WinCorePatch.OriginalSha256)
+            bool upgradeFromPrev = WinCorePatch.PrevPatchedSha256s.Contains(sha) && File.Exists(dllOld) && Sha256(dllOld) == WinCorePatch.OriginalSha256;
+            if (sha != WinCorePatch.PatchedSha256 && sha != WinCorePatch.OriginalSha256 && !upgradeFromPrev)
                 throw new InvalidDataException(
                     "이 WinCore.dll 은 패치할 수 있는 판(2003-01-21, 73,778 바이트)이 아닙니다.\n" +
                     $"SHA256 {sha}, 크기 {new FileInfo(dll).Length:N0} 바이트.\n" +
@@ -277,31 +338,91 @@ namespace FourLeafInstaller
             if (sha == WinCorePatch.PatchedSha256)
             {
                 log("WinCore.dll 은 이미 패치되어 있습니다.");
-                return;
+            }
+            else
+            {
+                var patched = WinCorePatch.Apply(File.ReadAllBytes(upgradeFromPrev ? dllOld : dll));
+                var tmp = dll + ".tmp";
+                File.WriteAllBytes(tmp, patched);
+                if (Sha256(tmp) != WinCorePatch.PatchedSha256)
+                {
+                    File.Delete(tmp);
+                    throw new InvalidDataException("패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
+                }
+                if (upgradeFromPrev)
+                {
+                    File.Delete(dll);
+                    File.Move(tmp, dll);
+                    log("WinCore.dll 을 최신 패치(IME 조합창 보정 포함)로 업데이트했습니다.");
+                }
+                else
+                {
+                    if (File.Exists(dllOld))
+                    {
+                        // 예전 백업이 원본이 아니면 덮어쓰지 않고 다른 이름으로 비켜 둔다
+                        if (Sha256(dllOld) != WinCorePatch.OriginalSha256)
+                        {
+                            var aside = Path.Combine(gameDir, $"WinCore_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
+                            File.Move(dllOld, aside);
+                            log($"기존 WinCore_old.dll 을 {Path.GetFileName(aside)} 로 옮겼습니다.");
+                        }
+                        else File.Delete(dllOld);
+                    }
+                    File.Move(dll, dllOld);
+                    File.Move(tmp, dll);
+                    log("원래 WinCore.dll 을 WinCore_old.dll 로 바꾸고 패치한 WinCore.dll 을 넣었습니다.");
+                }
             }
 
-            var patched = WinCorePatch.Apply(File.ReadAllBytes(dll));
-            var tmp = dll + ".tmp";
-            File.WriteAllBytes(tmp, patched);
-            if (Sha256(tmp) != WinCorePatch.PatchedSha256)
+            // 4Leaf.dll (캐릭터 닉네임 표시 + 입력 지연 보정 패치)
+            var flDll = Path.Combine(gameDir, FourLeafDll);
+            var flOld = Path.Combine(gameDir, FourLeafDllOld);
+            if (File.Exists(flDll))
             {
-                File.Delete(tmp);
-                throw new InvalidDataException("패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
-            }
-            if (File.Exists(dllOld))
-            {
-                // 예전 백업이 원본이 아니면 덮어쓰지 않고 다른 이름으로 비켜 둔다
-                if (Sha256(dllOld) != WinCorePatch.OriginalSha256)
+                var flSha = Sha256(flDll);
+                bool flUpgrade = FourLeafDllPatch.PrevPatchedSha256s.Contains(flSha) && File.Exists(flOld) && Sha256(flOld) == FourLeafDllPatch.OriginalSha256;
+                if (flSha == FourLeafDllPatch.PatchedSha256)
                 {
-                    var aside = Path.Combine(gameDir, $"WinCore_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
-                    File.Move(dllOld, aside);
-                    log($"기존 WinCore_old.dll 을 {Path.GetFileName(aside)} 로 옮겼습니다.");
+                    log("4Leaf.dll 은 이미 패치되어 있습니다.");
                 }
-                else File.Delete(dllOld);
+                else if (flSha == FourLeafDllPatch.OriginalSha256 || flUpgrade)
+                {
+                    var flPatched = FourLeafDllPatch.Apply(File.ReadAllBytes(flUpgrade ? flOld : flDll));
+                    var flTmp = flDll + ".tmp";
+                    File.WriteAllBytes(flTmp, flPatched);
+                    if (Sha256(flTmp) != FourLeafDllPatch.PatchedSha256)
+                    {
+                        File.Delete(flTmp);
+                        throw new InvalidDataException("4Leaf.dll 패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
+                    }
+                    if (flUpgrade)
+                    {
+                        File.Delete(flDll);
+                        File.Move(flTmp, flDll);
+                        log("4Leaf.dll 을 최신 패치(닉네임 표시 + 한글 입력 속도 보정)로 업데이트했습니다.");
+                    }
+                    else
+                    {
+                        if (File.Exists(flOld))
+                        {
+                            if (Sha256(flOld) != FourLeafDllPatch.OriginalSha256)
+                            {
+                                var aside = Path.Combine(gameDir, $"4Leaf_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
+                                File.Move(flOld, aside);
+                                log($"기존 4Leaf_old.dll 을 {Path.GetFileName(aside)} 로 옮겼습니다.");
+                            }
+                            else File.Delete(flOld);
+                        }
+                        File.Move(flDll, flOld);
+                        File.Move(flTmp, flDll);
+                        log("원래 4Leaf.dll 을 4Leaf_old.dll 로 바꾸고 패치한 4Leaf.dll 을 넣었습니다.");
+                    }
+                }
+                else
+                {
+                    log($"4Leaf.dll 이 알려진 원본과 달라 패치를 건너뛰었습니다 (SHA256 {flSha}).");
+                }
             }
-            File.Move(dll, dllOld);
-            File.Move(tmp, dll);
-            log("원래 WinCore.dll 을 WinCore_old.dll 로 바꾸고 패치한 WinCore.dll 을 넣었습니다.");
         }
 
         // ───────────── 2단계(선택): 주사위 게임 화면 보정 cnc-ddraw ─────────────
@@ -460,6 +581,10 @@ namespace FourLeafInstaller
             var dllOld = Path.Combine(gameDir, WinCoreOld);
             bool oldOk = File.Exists(dllOld) && Sha256(dllOld) == WinCorePatch.OriginalSha256;
             items.Add(new CheckItem(oldOk, "원본을 WinCore_old.dll 로 보관"));
+
+            var flDll = Path.Combine(gameDir, FourLeafDll);
+            bool flOk = File.Exists(flDll) && Sha256(flDll) == FourLeafDllPatch.PatchedSha256;
+            items.Add(new CheckItem(flOk, "4Leaf.dll 닉네임 패치 적용 (SHA256 일치)"));
 
             if (graphicsFix)
             {

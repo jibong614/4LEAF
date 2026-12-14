@@ -65,6 +65,10 @@ public sealed class WorldState
     public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; set; } = ServerConfig.DefaultNews;
     public string MapNotice { get; set; } = ServerConfig.DefaultMapNotice;
+    public string RegistrationNotice { get; set; } = ServerConfig.DefaultRegistrationNotice;
+    public string DiceNotice { get; set; } = ServerConfig.DefaultDiceNotice;
+    public int D1BotTargetCost { get; set; } = ServerConfig.DefaultD1BotTargetCost;
+    public Dictionary<uint, int> D1MapBonuses { get; set; } = new(ServerConfig.DefaultD1MapBonuses);
     public uint StartGp { get; set; } = ServerSettings.DefaultStartGp;
     public ushort StartFp { get; set; } = ServerSettings.DefaultStartFp;
 
@@ -339,13 +343,7 @@ public static partial class Program
 
                         case 0x03: // Register Notice
                         {
-                            string msg =
-                                "네냐플 마법학원 입학신청 안내\r\n\r\n" +
-                                "포립(4LEAF) 로컬 서버에 오신 것을 환영합니다!\r\n\r\n" +
-                                "[OK] 버튼을 누르시면 이용자약관 동의 후\r\n" +
-                                "입학신청서(회원가입) 작성 화면으로 이동합니다.\r\n\r\n" +
-                                "모든 계정·포인트·의상·아이템 정보는 SQLite DB에 저장됩니다.";
-                            byte[] msgBytes = Cp949.GetBytes(msg);
+                            byte[] msgBytes = Cp949.GetBytes(world.RegistrationNotice);
                             var resp = new byte[8 + msgBytes.Length + 1];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
                             msgBytes.CopyTo(resp.AsSpan(8));
@@ -421,6 +419,7 @@ public static partial class Program
                             }
 
                             var created = repo.CreateAvatar(session.AccountId, charId, avName, level: 1, gp: world.StartGp, fp: world.StartFp);
+                            created = EnsureSeasonalUniform(created, repo);
                             var resp = new byte[8 + 1 + 128];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
                             resp[8] = (byte)Math.Min(existing.Count + 1, 3); // 생성 후 아바타 수(1-기반)
@@ -453,6 +452,7 @@ public static partial class Program
                             }
 
                             MigrateLegacyCards(av.Id, repo, world.Catalog);
+                            av = EnsureSeasonalUniform(av, repo);
                             av = SyncBagAndEquipBlobs(av, repo);
                             session.Avatar = av;
                             session.ConnectedAt = DateTimeOffset.UtcNow;
