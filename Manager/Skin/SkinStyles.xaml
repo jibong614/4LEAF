@@ -1,4 +1,7 @@
-<!-- 4Leaf 화면의 모양. 그림은 SkinAssets 가 게임 폴더에서 읽어 App.Resources 에 넣어 둔 것을 이름으로 쓴다. -->
+<!--
+  4Leaf 테마의 모양. 그림은 SkinAssets 가 게임 폴더에서 읽어 App.Resources 에 넣어 둔 것을 이름으로 쓴다.
+  SkinWindow 가 이름으로 찾는 스타일은 SimpleStyles.xaml 에도 모두 있어야 한다.
+-->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:s="clr-namespace:FourLeafManager.Skin">
@@ -8,8 +11,32 @@
   <SolidColorBrush x:Key="Soft" Color="#DAE5FF" />
   <SolidColorBrush x:Key="Picked" Color="#DCEE98" />
   <SolidColorBrush x:Key="HintInk" Color="#4D5A8C" />
-  <s:PlaceConverter x:Key="PlaceName" />
-  <s:CharacterConverter x:Key="Character" />
+  <SolidColorBrush x:Key="Ink" Color="Black" />
+  <SolidColorBrush x:Key="BarInk" Color="#1C2450" />
+  <SolidColorBrush x:Key="CaptionInk" Color="White" />
+  <SolidColorBrush x:Key="ErrorInk" Color="Firebrick" />
+  <FontFamily x:Key="UiFont">Gulim, Dotum, Malgun Gothic</FontFamily>
+  <FontFamily x:Key="MonoFont">GulimChe, DotumChe, Consolas</FontFamily>
+  <Visibility x:Key="ArtOnly">Visible</Visibility>
+  <Visibility x:Key="TextOnly">Collapsed</Visibility>
+
+  <!-- 창의 바탕과 제목 막대 -->
+  <Thickness x:Key="WindowInset">3,6,3,0</Thickness>
+  <Style x:Key="Wall" TargetType="Border">
+    <Setter Property="Margin" Value="3" /><Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background"><Setter.Value><ImageBrush ImageSource="{StaticResource wall}" TileMode="Tile" Stretch="None" ViewportUnits="Absolute" Viewport="0,0,321,240" AlignmentX="Left" AlignmentY="Top" /></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="HeaderBar" TargetType="Border">
+    <Setter Property="Background"><Setter.Value><ImageBrush ImageSource="{StaticResource header}" TileMode="Tile" Stretch="None" ViewportUnits="Absolute" Viewport="165,0,512,54" AlignmentX="Left" AlignmentY="Top" /></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="HeaderBand" TargetType="Border">
+    <Setter Property="Background"><Setter.Value><ImageBrush ImageSource="{StaticResource band}" TileMode="Tile" Stretch="None" ViewportUnits="Absolute" Viewport="0,0,400,18" AlignmentX="Left" AlignmentY="Top" /></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Logo" TargetType="s:Art"><Setter Property="HorizontalAlignment" Value="Left" /></Style>
+  <Style x:Key="CaptionBar" TargetType="StackPanel">
+    <Setter Property="Orientation" Value="Horizontal" /><Setter Property="HorizontalAlignment" Value="Right" /><Setter Property="VerticalAlignment" Value="Top" /><Setter Property="Margin" Value="0,3,8,0" />
+  </Style>
+  <Style x:Key="MapBack" TargetType="Border"><Setter Property="CornerRadius" Value="5" /><Setter Property="Background" Value="Black" /><Setter Property="ClipToBounds" Value="True" /></Style>
 
   <!-- 틀 -->
   <Style x:Key="FWindow" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource window}" /><Setter Property="Slice" Value="8,8,8,13" /></Style>
@@ -19,6 +46,7 @@
   <Style x:Key="FDialog" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource dialog}" /><Setter Property="Slice" Value="12,27,12,12" /></Style>
   <Style x:Key="FRow" TargetType="s:Frame9"><Setter Property="Source" Value="{StaticResource row}" /><Setter Property="Slice" Value="6" /></Style>
 
+  <Style TargetType="ToolTip"><Setter Property="MaxWidth" Value="420" /></Style>
   <Style TargetType="Image"><Setter Property="Stretch" Value="None" /></Style>
 
   <!-- 제목 띠가 있는 창 모양 -->
@@ -67,6 +95,8 @@
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
   </Style>
+  <Style x:Key="Glyph" TargetType="TextBlock" />
+  <Style x:Key="TileNumber" TargetType="TextBlock" />
   <Style x:Key="Num" TargetType="TextBlock"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
 
   <!-- 단추: 빈 단추 그림 + 글자 -->
@@ -108,6 +138,9 @@
       </ControlTemplate>
     </Setter.Value></Setter>
   </Style>
+  <Style x:Key="ExitPic" TargetType="Button" BasedOn="{StaticResource Pic}" />
+  <Style x:Key="WindowButton" TargetType="Button" BasedOn="{StaticResource Pic}"><Setter Property="Height" Value="15" /><Setter Property="Margin" Value="0,0,2,0" /></Style>
+  <Style x:Key="GamePic" TargetType="Button" BasedOn="{StaticResource Pic}"><Setter Property="Clip"><Setter.Value><RectangleGeometry Rect="0,0,190,36" RadiusX="8" RadiusY="8" /></Setter.Value></Setter></Style>
   <Style x:Key="MemoPic" TargetType="Button" BasedOn="{StaticResource Pic}">
     <Setter Property="s:Img.Normal" Value="{StaticResource b_memo_0}" /><Setter Property="s:Img.Hover" Value="{StaticResource b_memo_1}" />
     <Setter Property="s:Img.Down" Value="{StaticResource b_memo_2}" /><Setter Property="s:Img.Off" Value="{StaticResource b_memo_3}" />
@@ -362,6 +395,9 @@
       </ControlTemplate>
     </Setter.Value></Setter>
   </Style>
+  <DataTemplate x:Key="TownTemplate">
+    <Grid Width="142" Height="74"><Image Source="{Binding Image}" /><s:MapLabel Text="{Binding CountText}" VerticalAlignment="Bottom" Margin="0,0,0,2" /></Grid>
+  </DataTemplate>
   <Style x:Key="TownItem" TargetType="ListBoxItem">
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />

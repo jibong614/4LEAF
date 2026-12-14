@@ -1,8 +1,20 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FourLeafServer;
 
 namespace FourLeafManager;
+
+/// <summary>화면의 모양. 배치와 기능은 모두 같다.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<Theme>))]
+internal enum Theme
+{
+    /// <summary>게임 폴더에서 읽은 4Leaf 클라이언트 그림.</summary>
+    FourLeaf,
+    /// <summary>그림 없이 개발 도구처럼 수수한 모양(어둡게·밝게).</summary>
+    SimpleDark,
+    SimpleLight,
+}
 
 /// <summary>관리 프로그램 자체의 설정. 서버 설정(server-settings.json)과 따로 사용자 폴더에 둔다.</summary>
 internal sealed class ManagerSettings
@@ -11,6 +23,7 @@ internal sealed class ManagerSettings
     public bool AutoStartServer { get; set; }
     /// <summary>X 를 누르면 false = 작업 표시줄로 최소화, true = 작업 표시줄에서도 숨기고 알림 영역 아이콘만 남긴다.</summary>
     public bool CloseToTray { get; set; }
+    public Theme Theme { get; set; }
     /// <summary>X 를 눌러도 꺼지지 않는다는 안내를 이미 보여 줬다.</summary>
     public bool CloseHintShown { get; set; }
 

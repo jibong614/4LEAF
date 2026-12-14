@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace FourLeafManager.Skin;
 
-/// <summary>게임의 알림 창 모양으로 묻거나 메시지를 입력받는다.</summary>
+/// <summary>묻거나 메시지를 입력받는 창. 모양은 테마를 따른다(4Leaf 테마는 게임의 알림 창).</summary>
 public partial class SkinDialog : Window
 {
     private MessageBoxResult _result = MessageBoxResult.Cancel;
@@ -13,7 +13,7 @@ public partial class SkinDialog : Window
     {
         InitializeComponent();
         Owner = owner;
-        Head.Source = (ImageSource)FindResource(input ? "m_info" : "m_ques");
+        (Head.Pic, Head.Text) = input ? ("m_info", "메시지 보내기") : ("m_ques", "확인");
         Body.Text = text;
         bool yesNo = buttons == MessageBoxButton.YesNoCancel;
         YesButton.Visibility = NoButton.Visibility = yesNo ? Visibility.Visible : Visibility.Collapsed;

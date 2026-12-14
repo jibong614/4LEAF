@@ -12,12 +12,13 @@ using FourLeafServer;
 
 namespace FourLeafManager.Skin;
 
-/// <summary>4Leaf 클라이언트 그림으로 만든 화면.</summary>
+/// <summary>관리 프로그램의 화면. 4Leaf 테마와 Simple 테마가 함께 쓴다.</summary>
 public partial class SkinWindow : ManagerWindow
 {
     private readonly ObservableCollection<TownItem> _towns;
+    private bool _bannerError;
 
-    internal SkinWindow(ServerController server) : base(server)
+    internal SkinWindow(ServerController server, ManagerSettings prefs) : base(server, prefs)
     {
         InitializeComponent();
         _towns = new(Towns.All.Select(t => new TownItem(t, Picture(t.Code))));
@@ -26,14 +27,20 @@ public partial class SkinWindow : ManagerWindow
         CollectionViewSource.GetDefaultView(ChatGrid.ItemsSource).Filter = o => TownList.SelectedItem is not TownItem t
             || o is AdminChatRoom r && r.Town.Equals(t.Town.Code, StringComparison.OrdinalIgnoreCase);
         Nav.SelectionChanged += (_, _) => ShowCaption();
-        UserGrid.SelectionChanged += (_, _) => UserNone.Visibility = UserGrid.SelectedItem is null ? Visibility.Visible : Visibility.Collapsed;
+        UserGrid.SelectionChanged += (_, _) =>
+        {
+            bool none = UserGrid.SelectedItem is null;
+            UserNone.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+            UserFigure.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
+        };
         ChatGrid.SelectionChanged += (_, _) => ShowRoomTexts();
         StateChanged += (_, _) => ShowMaximized();
         ShowCaption();
         ShowRoomTexts();
     }
 
-    private ImageSource Picture(string name) => (ImageSource)FindResource(name);
+    /// <summary>테마의 그림. Simple 테마에는 그림이 없어 null 이다.</summary>
+    private ImageSource? Picture(string name) => TryFindResource(name) as ImageSource;
     private void ShowCaption() => Caption.Text = $"{AppTitle} - [{(Nav.SelectedItem as ListBoxItem)?.Content}]";
 
     // ───────────────────────── 상태 표시 ─────────────────────────
@@ -45,11 +52,14 @@ public partial class SkinWindow : ManagerWindow
         StateBadge.ImageSource = Picture(on ? "on" : busy ? "ready" : "closed");
         StateFigure.Source = Picture(on || busy ? "girl" : "boy");
         AutomationProperties.SetName(StateFigure, text);
+        StateText.Text = text;
+        StateDetail.Text = detail;
+        StateGlyph.SetResourceReference(ForegroundProperty, on ? "StateOn" : busy ? "StateBusy" : state == ServerState.External ? "ErrorInk" : "StateOff");
         SideAddress.Text = snap is null ? "-" : $"{snap.Bind}:{snap.Port}";
         SideUptime.Text = snap is null ? "-" : DurationConverter.Text(DateTimeOffset.Now - snap.StartedAt);
         SideUsers.Text = snap is null ? "-" : $"{snap.Sessions.Count} 명";
         SideState.Text = on || state == ServerState.Stopped ? "누르면 게임을 실행합니다" : text.Split(" (")[0];
-        InfoHead.Source = Picture(on || busy ? "m_info" : "m_warn");
+        InfoHead.Pic = on || busy ? "m_info" : "m_warn";
         OffText.Text = on ? "" : detail.Length > 0 ? $"{text}\n{detail}" : text;
         OffText.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -58,7 +68,15 @@ public partial class SkinWindow : ManagerWindow
     {
         var sessions = s?.Sessions ?? [];
         MapLabel[] regions = [Region0, Region1, Region2, Region3, Region4, Region5];
-        for (int i = 0; i < regions.Length; i++) regions[i].Text = s is null ? "" : $"({sessions.Count(x => Towns.RegionOf(x.Place) == i)}명)";
+        var rows = new KeyValuePair<string, string>[regions.Length];
+        for (int i = 0; i < regions.Length; i++)
+        {
+            int n = sessions.Count(x => Towns.RegionOf(x.Place) == i);
+            regions[i].Text = s is null ? "" : $"({n}명)";
+            rows[i] = new(AutomationProperties.GetName(regions[i]), s is null ? "-" : $"{n} 명");
+        }
+        // 바뀐 때만 넣는다: 2초마다 다시 넣으면 고른 줄이 풀린다
+        if (RegionGrid.ItemsSource is not KeyValuePair<string, string>[] shown || !shown.SequenceEqual(rows)) RegionGrid.ItemsSource = rows;
         foreach (var t in _towns) t.Count = s is null ? null : sessions.Count(x => x.Place.Contains(t.Town.Code, StringComparison.OrdinalIgnoreCase));
         UserCount.Text = s is null ? "-" : $"{sessions.Count} 명";
         InfoRows.ItemsSource = s is null ? null : new KeyValuePair<string, string>[]
@@ -99,7 +117,7 @@ public partial class SkinWindow : ManagerWindow
     // ───────────────────────── 알림과 질문 ─────────────────────────
 
     private protected override string ExitQuestion
-        => "서버가 실행 중입니다. 서버도 함께 끌까요?\n\nYes: 서버를 끄고 종료\nNo: 서버는 켜 두고 관리 프로그램만 종료";
+        => "서버가 실행 중입니다. 서버도 함께 끌까요?\n\n" + (Picture("b_yes_0") is null ? "예: 서버를 끄고 종료\n아니요: 서버는" : "Yes: 서버를 끄고 종료\nNo: 서버는") + " 켜 두고 관리 프로그램만 종료";
 
     private protected override MessageBoxResult ShowQuestion(string text, MessageBoxButton buttons) => SkinDialog.Ask(this, text, buttons);
     private protected override string? AskMessage(string target) => SkinDialog.AskText(this, "받는 곳: " + target);
@@ -107,8 +125,15 @@ public partial class SkinWindow : ManagerWindow
     private protected override void ShowBanner(string text, bool error = false)
     {
         BannerText.Text = text;
-        BannerText.Foreground = error ? Brushes.Firebrick : Brushes.Black;
+        _bannerError = error;
+        BannerText.SetResourceReference(TextBlock.ForegroundProperty, error ? "ErrorInk" : "Ink");
         Banner.Visibility = Visibility.Visible;
+    }
+
+    internal override void TakeOver(ManagerWindow old)
+    {
+        base.TakeOver(old);
+        if (old is SkinWindow { Banner.IsVisible: true } w) ShowBanner(w.BannerText.Text, w._bannerError);
     }
 
     private protected override void HideBanner() => Banner.Visibility = Visibility.Collapsed;
@@ -122,6 +147,7 @@ public partial class SkinWindow : ManagerWindow
     private void ShowMaximized()
     {
         bool max = WindowState == WindowState.Maximized;
+        Img.SetGlyph(MaxButton, max ? "\uE923" : "\uE922");
         Img.SetNormal(MaxButton, Picture(max ? "wb_rest_0" : "wb_max_0"));
         Img.SetHover(MaxButton, Picture(max ? "wb_rest_1" : "wb_max_1"));
         Img.SetDown(MaxButton, Picture(max ? "wb_rest_1" : "wb_max_1"));
@@ -180,11 +206,11 @@ internal static class PixelScaling
 }
 
 /// <summary>마을 간판 한 칸.</summary>
-internal sealed class TownItem(Town town, ImageSource image) : INotifyPropertyChanged
+internal sealed class TownItem(Town town, ImageSource? image) : INotifyPropertyChanged
 {
     private int? _count;
     public Town Town => town;
-    public ImageSource Image => image;
+    public ImageSource? Image => image;
     public string CountText => _count is { } c ? $"({c}명)" : "";
     public int? Count
     {

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media.Imaging;
 using FourLeafManager.Skin;
 
 namespace FourLeafManager;
@@ -6,8 +7,15 @@ namespace FourLeafManager;
 public partial class App : Application
 {
     private const string InstanceName = @"Local\FourLeafManager";
+    private readonly ServerController _server = new();
+    private readonly ManagerSettings _prefs = ManagerSettings.Load();
     private Mutex? _single;
     private EventWaitHandle? _show;
+
+    /// <summary>지금 화면에 보이는 테마. 게임 그림을 읽지 못하면 설정과 다를 수 있다.</summary>
+    internal Theme Theme { get; private set; }
+
+    private ManagerWindow Window => (ManagerWindow)MainWindow;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -23,26 +31,60 @@ public partial class App : Application
             ex.Handled = true;
         };
 
-        var window = OpenWindow();
-        MainWindow = window;
-        SessionEnding += (_, _) => window.AllowClose(); // Windows 종료·로그아웃은 막지 않는다
-        ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(window.ShowFromTray), null, Timeout.Infinite, false);
-        window.Show();
+        bool loaded = LoadTheme(_prefs.Theme, out string? error);
+        if (!loaded) LoadTheme(Theme.SimpleDark, out _);
+        MainWindow = new SkinWindow(_server, _prefs);
+        if (!loaded) _server.Note("게임 폴더에서 4Leaf 그림을 읽지 못해 Simple 테마로 열었습니다. [설정] 의 게임 폴더를 맞추고 저장하면 4Leaf 테마로 바뀝니다. (" + error + ")");
+        SessionEnding += (_, _) => Window.AllowClose(); // Windows 종료·로그아웃은 막지 않는다
+        ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(() => Window.ShowFromTray()), null, Timeout.Infinite, false);
+        MainWindow.Show();
     }
 
-    /// <summary>게임 폴더에서 4Leaf 그림을 읽을 수 있으면 4Leaf 화면을, 아니면 기본 화면을 연다.</summary>
-    private ManagerWindow OpenWindow()
+    /// <summary>
+    /// 테마를 바꾼다. 모양은 창을 만들 때 정해지므로 같은 자리에 새 창을 열고 보던 내용을 넘긴다.
+    /// 게임 그림을 읽지 못하면 아무것도 바꾸지 않고 이유를 돌려준다.
+    /// </summary>
+    internal string? ChangeTheme(Theme theme)
     {
-        var server = new ServerController();
-        string? error = null;
-        foreach (string dir in new[] { server.Settings.ClientDir, server.RootDir }.OfType<string>().Distinct())
+        if (!LoadTheme(theme, out string? error)) return error;
+        var old = Window;
+        var next = new SkinWindow(_server, _prefs);
+        next.TakeOver(old);
+        MainWindow = next;
+        next.Show();
+        old.Retire();
+        return null;
+    }
+
+    private bool LoadTheme(Theme theme, out string? error)
+    {
+        error = null;
+        Dictionary<string, BitmapSource>? pictures = null;
+        if (theme == Theme.FourLeaf)
         {
-            if (SkinAssets.TryLoad(dir, out error) is not { } images) continue;
-            foreach (var (name, image) in images) Resources[name] = image;
-            return new SkinWindow(server);
+            foreach (string dir in new[] { _server.Settings.ClientDir, _server.RootDir }.OfType<string>().Distinct())
+                if ((pictures = SkinAssets.TryLoad(dir, out error)) is not null) break;
+            if (pictures is null) return false;
         }
-        var plain = new PlainWindow(server);
-        server.Note("게임 폴더에서 4Leaf 그림을 읽지 못해 기본 화면으로 열었습니다. [설정] 의 클라이언트 폴더를 맞추고 다시 켜면 4Leaf 화면으로 열립니다. (" + error + ")");
-        return plain;
+
+        // 뒤의 사전이 앞의 사전을 찾아 쓰므로 순서대로 더한다
+        var all = Resources.MergedDictionaries;
+        all.Clear();
+        if (pictures is not null)
+        {
+            var d = new ResourceDictionary();
+            foreach (var (name, image) in pictures) d[name] = image;
+            all.Add(d);
+            all.Add(Dictionary("SkinStyles"));
+        }
+        else
+        {
+            all.Add(Dictionary(theme == Theme.SimpleLight ? "SimpleLight" : "SimpleDark"));
+            all.Add(Dictionary("SimpleStyles"));
+        }
+        Theme = theme;
+        return true;
+
+        static ResourceDictionary Dictionary(string name) => new() { Source = new Uri($"/4LEAF-Manager;component/Skin/{name}.xaml", UriKind.Relative) };
     }
 }

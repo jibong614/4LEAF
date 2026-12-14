@@ -1,0 +1,31 @@
+<!-- Simple 테마의 밝은 색(VS Code 의 Light Modern 와 비슷한 색). 이름은 두 파일이 같아야 한다. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="Title" Color="#F3F3F3" />
+  <SolidColorBrush x:Key="Editor" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Side" Color="#F8F8F8" />
+  <SolidColorBrush x:Key="Line" Color="#E5E5E5" />
+  <SolidColorBrush x:Key="Ink" Color="#3B3B3B" />
+  <SolidColorBrush x:Key="Strong" Color="#1F1F1F" />
+  <SolidColorBrush x:Key="Navy" Color="#616161" />
+  <SolidColorBrush x:Key="HintInk" Color="#6B6B6B" />
+  <SolidColorBrush x:Key="BarInk" Color="#3B3B3B" />
+  <SolidColorBrush x:Key="CaptionInk" Color="#616161" />
+  <SolidColorBrush x:Key="Accent" Color="#005FB8" />
+  <SolidColorBrush x:Key="AccentHover" Color="#0F6CBD" />
+  <SolidColorBrush x:Key="AccentDown" Color="#004C94" />
+  <SolidColorBrush x:Key="AccentInk" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Input" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="InputLine" Color="#CECECE" />
+  <SolidColorBrush x:Key="ButtonBack" Color="#E5E5E5" />
+  <SolidColorBrush x:Key="ButtonHover" Color="#D8D8D8" />
+  <SolidColorBrush x:Key="ButtonDown" Color="#CCCCCC" />
+  <SolidColorBrush x:Key="Hover" Color="#F0F0F0" />
+  <SolidColorBrush x:Key="Picked" Color="#CCE4F7" />
+  <SolidColorBrush x:Key="Thumb" Color="#C8C8C8" />
+  <SolidColorBrush x:Key="ThumbHover" Color="#A8A8A8" />
+  <SolidColorBrush x:Key="StateOn" Color="#2E8B47" />
+  <SolidColorBrush x:Key="StateBusy" Color="#A86E00" />
+  <SolidColorBrush x:Key="StateOff" Color="#9AA0A6" />
+  <SolidColorBrush x:Key="ErrorInk" Color="#B3261E" />
+</ResourceDictionary>

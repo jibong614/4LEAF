@@ -7,8 +7,8 @@ namespace FourLeafManager.Skin;
 
 /// <summary>
 /// 4Leaf 클라이언트의 .pak 에서 화면 그림을 읽어 관리 프로그램의 부품으로 자른다.
-/// 게임 그림은 저장소에 넣지 않으므로 켤 때마다 사용자의 게임 폴더에서 읽는다.
-/// 부품 이름은 SkinStyles.xaml·SkinWindow.xaml 에서 {StaticResource 이름} 으로 쓴다.
+/// 게임 그림은 저장소에 넣지 않으므로 4Leaf 테마를 열 때마다 사용자의 게임 폴더에서 읽는다.
+/// 부품 이름은 SkinStyles.xaml 과 SkinWindow.xaml 에서 쓴다.
 /// </summary>
 internal static class SkinAssets
 {

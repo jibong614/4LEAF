@@ -18,9 +18,8 @@ using Forms = System.Windows.Forms;
 namespace FourLeafManager;
 
 /// <summary>
-/// 관리 프로그램의 기능(서버 시작·중지, 상태 읽기, 관리 명령, 설정). 화면은 두 가지이고 둘 다 이 창을 물려받는다.
-/// <see cref="Skin.SkinWindow"/> = 4Leaf 클라이언트 그림을 쓴 화면, <see cref="PlainWindow"/> = 게임 폴더가 없을 때의 기본 화면.
-/// 두 화면의 XAML 은 아래 이름표의 x:Name 을 모두 갖고 있어야 한다.
+/// 관리 프로그램의 기능(서버 시작·중지, 상태 읽기, 관리 명령, 설정). 화면은 <see cref="Skin.SkinWindow"/> 가 그린다.
+/// 화면의 XAML 은 아래 이름표의 x:Name 을 모두 갖고 있어야 한다.
 /// </summary>
 public abstract class ManagerWindow : Window
 {
@@ -28,7 +27,7 @@ public abstract class ManagerWindow : Window
     private const int MaxLogLines = 6000;
 
     private readonly ServerController _server;
-    private readonly ManagerSettings _prefs = ManagerSettings.Load();
+    private readonly ManagerSettings _prefs;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Forms.NotifyIcon _tray = new();
     private readonly ObservableCollection<AdminSession> _users = [];
@@ -38,7 +37,7 @@ public abstract class ManagerWindow : Window
     private readonly ObservableCollection<AccountRow> _accounts = [];
     private readonly ObservableCollection<AdminLogLine> _log = [];
     private Forms.ToolStripMenuItem _trayStart = null!, _trayStop = null!;
-    private bool _allowClose, _polling;
+    private bool _allowClose, _tookOver, _retired;
     private ServerState? _shownState;
 
     private T Part<T>([CallerMemberName] string name = "") where T : class
@@ -105,11 +104,16 @@ public abstract class ManagerWindow : Window
     private TextBox SetGp => Part<TextBox>();
     private TextBox SetFp => Part<TextBox>();
     private CheckBox SetLogPackets => Part<CheckBox>();
+    private ComboBox SetTheme => Part<ComboBox>();
     private CheckBox SetAutoStart => Part<CheckBox>();
     private RadioButton CloseMinimize => Part<RadioButton>();
     private RadioButton CloseTray => Part<RadioButton>();
 
-    private protected ManagerWindow(ServerController server) => _server = server;
+    private protected ManagerWindow(ServerController server, ManagerSettings prefs)
+    {
+        _server = server;
+        _prefs = prefs;
+    }
 
     /// <summary>화면(XAML)을 읽은 뒤 파생 창이 한 번 부른다.</summary>
     protected void Setup()
@@ -128,7 +132,7 @@ public abstract class ManagerWindow : Window
         SetupTray();
         _server.Changed += ShowState;
         _server.LogReceived += AppendLog;
-        _timer.Tick += async (_, _) => await PollAsync();
+        _timer.Tick += async (_, _) => await _server.PollAsync();
         Nav.SelectedIndex = 0;
         LoadSettingsPage();
         ShowState();
@@ -137,18 +141,39 @@ public abstract class ManagerWindow : Window
 
     private async Task FirstRunAsync()
     {
-        if (_server.SettingsError is { } err) ShowBanner(err, error: true);
-        await PollAsync();
+        if (!_tookOver && _server.SettingsError is { } err) ShowBanner(err, error: true);
+        await _server.PollAsync();
+        if (_retired) return;
         _timer.Start();
-        if (_prefs.AutoStartServer && _server.State == ServerState.Stopped) await StartServerAsync();
+        if (!_tookOver && _prefs.AutoStartServer && _server.State == ServerState.Stopped) await StartServerAsync();
     }
 
-    private async Task PollAsync()
+    /// <summary>테마를 바꿀 때 먼저 떠 있던 창의 자리와 보던 내용을 이어받는다.</summary>
+    internal virtual void TakeOver(ManagerWindow old)
     {
-        if (_polling) return;
-        _polling = true;
-        try { await _server.PollAsync(); }
-        finally { _polling = false; }
+        _tookOver = true;
+        var r = old.WindowState == WindowState.Normal ? new Rect(old.Left, old.Top, old.Width, old.Height) : old.RestoreBounds;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        (Left, Top, Width, Height) = (r.Left, r.Top, r.Width, r.Height);
+        WindowState = old.WindowState;
+
+        foreach (var line in old._log) _log.Add(line);
+        LogPacketsBox.IsChecked = old.LogPacketsBox.IsChecked;
+        LogFollowBox.IsChecked = old.LogFollowBox.IsChecked;
+        LogSearch.Text = old.LogSearch.Text;
+        CollectionViewSource.GetDefaultView(_log).Refresh();
+        NoticeText.Text = old.NoticeText.Text;
+        AccountSearch.Text = old.AccountSearch.Text;
+        Nav.SelectedIndex = old.Nav.SelectedIndex;
+    }
+
+    /// <summary>새 창에 자리를 넘기고 닫는다. 프로그램은 끝나지 않는다.</summary>
+    internal void Retire()
+    {
+        _retired = _allowClose = true;
+        _server.Changed -= ShowState;
+        _server.LogReceived -= AppendLog;
+        Close();
     }
 
     // ───────────────────────── 서버 시작·중지 ─────────────────────────
@@ -304,7 +329,7 @@ public abstract class ManagerWindow : Window
         {
             var res = await _server.SendAsync(request);
             ShowBanner(res.Message ?? (res.Ok ? "완료했습니다." : "실패했습니다."), error: !res.Ok);
-            await PollAsync();
+            await _server.PollAsync();
             return res.Ok;
         }
         catch (Exception ex)
@@ -488,6 +513,9 @@ public abstract class ManagerWindow : Window
     private string DefaultDb => Path.Combine(_server.ServerDir, "4leaf.db");
     private static string Lines(string s) => s.Replace("\r\n", "\n").Replace("\n\r", "\n").Replace("\n", "\r\n");
 
+    private static readonly (Theme Theme, string Name)[] ThemeNames =
+        [(Theme.FourLeaf, "4Leaf 테마"), (Theme.SimpleDark, "Simple 테마 (어둡게)"), (Theme.SimpleLight, "Simple 테마 (밝게)")];
+
     private void LoadSettingsPage()
     {
         var s = _server.Settings;
@@ -507,6 +535,9 @@ public abstract class ManagerWindow : Window
         SetFp.Text = (s.StartFp ?? ServerSettings.DefaultStartFp).ToString();
         SetLogPackets.IsChecked = s.LogPackets ?? true;
 
+        SetTheme.Items.Clear();
+        foreach (var (theme, name) in ThemeNames) SetTheme.Items.Add(new ComboBoxItem { Content = name, Tag = theme });
+        SetTheme.SelectedIndex = Array.FindIndex(ThemeNames, t => t.Theme == _prefs.Theme);
         SetAutoStart.IsChecked = _prefs.AutoStartServer;
         (_prefs.CloseToTray ? CloseTray : CloseMinimize).IsChecked = true;
     }
@@ -515,12 +546,28 @@ public abstract class ManagerWindow : Window
 
     protected async void SettingsSave_Click(object sender, RoutedEventArgs e)
     {
-        if (!TryNumber(SetPort, 1, 65535, out int port)) { ShowBanner("포트는 1 ~ 65535 숫자로 입력하세요.", error: true); return; }
-        if (!TryNumber(SetGp, 0, 2_000_000_000, out int gp)) { ShowBanner("시작 GP 는 0 ~ 2,000,000,000 숫자로 입력하세요.", error: true); return; }
-        if (!TryNumber(SetFp, 0, ushort.MaxValue, out int fp)) { ShowBanner("시작 FP 는 0 ~ 65,535 숫자로 입력하세요.", error: true); return; }
+        if (await SaveSettingsAsync()) await ShowThemeAsync();
+    }
+
+    /// <summary>고른 테마가 보이는 테마와 다르면 화면을 바꾼다.</summary>
+    private async Task ShowThemeAsync()
+    {
+        var app = (App)Application.Current;
+        while (_server.Busy) await Task.Delay(200); // 시작·중지의 결과는 이 창이 받아 알려 준다
+        if (_retired || _prefs.Theme == app.Theme) return;
+        if (app.ChangeTheme(_prefs.Theme) is { } error)
+            ShowBanner($"설정을 저장했습니다. 다만 게임 폴더에서 4Leaf 그림을 읽지 못해 Simple 테마를 그대로 씁니다. 게임 폴더를 확인하세요. ({error})", error: true);
+    }
+
+    /// <summary>설정 화면의 값을 저장하고 서버에 적용한다. 값이 잘못됐거나 저장하지 못하면 false.</summary>
+    private async Task<bool> SaveSettingsAsync()
+    {
+        if (!TryNumber(SetPort, 1, 65535, out int port)) { ShowBanner("포트는 1 ~ 65535 숫자로 입력하세요.", error: true); return false; }
+        if (!TryNumber(SetGp, 0, 2_000_000_000, out int gp)) { ShowBanner("시작 GP 는 0 ~ 2,000,000,000 숫자로 입력하세요.", error: true); return false; }
+        if (!TryNumber(SetFp, 0, ushort.MaxValue, out int fp)) { ShowBanner("시작 FP 는 0 ~ 65,535 숫자로 입력하세요.", error: true); return false; }
         string client = SetClient.Text.Trim(), db = SetDb.Text.Trim();
-        if (client.Length > 0 && !File.Exists(Path.Combine(client, "DBInfo.pak"))) { ShowBanner($"클라이언트 폴더에 DBInfo.pak 이 없습니다: {client}", error: true); return; }
-        if (db.Length > 0 && !Path.IsPathFullyQualified(db)) { ShowBanner("DB 파일은 전체 경로로 입력하세요.", error: true); return; }
+        if (client.Length > 0 && !File.Exists(Path.Combine(client, "DBInfo.pak"))) { ShowBanner($"클라이언트 폴더에 DBInfo.pak 이 없습니다: {client}", error: true); return false; }
+        if (db.Length > 0 && !Path.IsPathFullyQualified(db)) { ShowBanner("DB 파일은 전체 경로로 입력하세요.", error: true); return false; }
 
         // 기본값과 같은 항목은 비워 둔다: 나중에 기본값이 바뀌거나 폴더를 옮겨도 따라간다
         static string? OrNull(string v, string def) => v.Length == 0 || v == def ? null : v;
@@ -541,6 +588,7 @@ public abstract class ManagerWindow : Window
         try
         {
             _server.SaveSettings(next);
+            _prefs.Theme = (Theme)((ComboBoxItem)SetTheme.SelectedItem).Tag;
             _prefs.AutoStartServer = SetAutoStart.IsChecked == true;
             _prefs.CloseToTray = CloseTray.IsChecked == true;
             _prefs.Save();
@@ -548,19 +596,20 @@ public abstract class ManagerWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowBanner("설정을 저장하지 못했습니다. " + ex.Message, error: true);
-            return;
+            return false;
         }
         LoadSettingsPage();
 
-        if (_server.State != ServerState.Running) { ShowBanner("설정을 저장했습니다."); return; }
-        if (!await RunAsync(new("applySettings") { Settings = next })) return;
+        if (_server.State != ServerState.Running) { ShowBanner("설정을 저장했습니다."); return true; }
+        if (!await RunAsync(new("applySettings") { Settings = next })) return true;
         bool needRestart = (old.Bind, old.Port, old.DbPath, old.ClientDir) != (next.Bind, next.Port, next.DbPath, next.ClientDir);
-        if (!needRestart) { ShowBanner("설정을 저장하고 실행 중인 서버에 적용했습니다."); return; }
+        if (!needRestart) { ShowBanner("설정을 저장하고 실행 중인 서버에 적용했습니다."); return true; }
         if (Ask("접속 설정은 서버를 다시 시작해야 적용됩니다. 지금 다시 시작할까요?"))
         {
             if (await StopServerAsync() && await StartServerAsync()) ShowBanner("설정을 저장하고 서버를 다시 시작했습니다.");
         }
         else ShowBanner("설정을 저장했습니다. 접속 설정은 서버를 다시 시작하면 적용됩니다.");
+        return true;
     }
 
     protected void BrowseDb_Click(object sender, RoutedEventArgs e)
@@ -626,7 +675,7 @@ public abstract class ManagerWindow : Window
         _timer.Stop();
         _tray.Visible = false;
         _tray.Dispose();
-        Application.Current.Shutdown();
+        if (!_retired) Application.Current.Shutdown();
     }
 
     protected async void Exit_Click(object sender, RoutedEventArgs e) => await ExitAsync();

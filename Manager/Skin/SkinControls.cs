@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -7,7 +8,10 @@ using System.Windows.Media.Imaging;
 
 namespace FourLeafManager.Skin;
 
-/// <summary>그림을 아홉 조각으로 나눠 귀퉁이는 그대로, 변과 가운데만 늘려 그리는 틀. 내용은 Slice + Padding 만큼 안쪽에 놓인다.</summary>
+/// <summary>
+/// 그림을 아홉 조각으로 나눠 귀퉁이는 그대로, 변과 가운데만 늘려 그리는 틀. 내용은 Slice + Padding 만큼 안쪽에 놓인다.
+/// 그림(Source)이 없는 테마에서는 같은 크기의 네모(Fill, Stroke)를 그린다.
+/// </summary>
 public sealed class Frame9 : Decorator
 {
     private static readonly Dictionary<(ImageSource, Thickness), ImageSource?[]> Cache = [];
@@ -22,6 +26,13 @@ public sealed class Frame9 : Decorator
     public BitmapSource? Source { get => (BitmapSource?)GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
     public Thickness Slice { get => (Thickness)GetValue(SliceProperty); set => SetValue(SliceProperty, value); }
     public Thickness Padding { get => (Thickness)GetValue(PaddingProperty); set => SetValue(PaddingProperty, value); }
+
+    public static readonly DependencyProperty FillProperty = DependencyProperty.Register(nameof(Fill), typeof(Brush), typeof(Frame9),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty StrokeProperty = DependencyProperty.Register(nameof(Stroke), typeof(Brush), typeof(Frame9),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public Brush? Fill { get => (Brush?)GetValue(FillProperty); set => SetValue(FillProperty, value); }
+    public Brush? Stroke { get => (Brush?)GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }
 
     private Thickness Inset => new(Slice.Left + Padding.Left, Slice.Top + Padding.Top, Slice.Right + Padding.Right, Slice.Bottom + Padding.Bottom);
 
@@ -43,7 +54,7 @@ public sealed class Frame9 : Decorator
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (Source is not { } src) return;
+        if (Source is not { } src) { DrawBox(dc); return; }
         var s = Slice;
         double[] sx = [0, s.Left, src.PixelWidth - s.Right, src.PixelWidth], sy = [0, s.Top, src.PixelHeight - s.Bottom, src.PixelHeight];
         double[] dx = [0, s.Left, Math.Max(s.Left, ActualWidth - s.Right), ActualWidth], dy = [0, s.Top, Math.Max(s.Top, ActualHeight - s.Bottom), ActualHeight];
@@ -67,12 +78,57 @@ public sealed class Frame9 : Decorator
                 if (parts[j * 3 + i] is { } p && dx[i + 1] > dx[i] && dy[j + 1] > dy[j])
                     dc.DrawImage(p, new(dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]));
     }
+
+    private void DrawBox(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        if (Fill is not null) dc.DrawRectangle(Fill, null, new(0, 0, w, h));
+        if (Stroke is null || w < 2 || h < 2) return;
+        // 화면 배율이 얼마든 또렷하게 화면 점 하나 굵기로 그린다
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double x = 1 / dpi.DpiScaleX, y = 1 / dpi.DpiScaleY;
+        foreach (var r in new Rect[] { new(0, 0, w, y), new(0, h - y, w, y), new(0, y, x, h - 2 * y), new(w - x, y, x, h - 2 * y) }) dc.DrawRectangle(Stroke, null, r);
+    }
 }
 
-/// <summary>그림 단추와 메뉴가 쓰는 상태별 그림.</summary>
+/// <summary>
+/// 테마에 이름이 Pic 인 그림이 있으면 그 그림을, 없으면 아이콘 글꼴의 글자(Glyph)나 글(Text)을 보여 준다.
+/// 4Leaf 테마의 이름표는 글자까지 그림이라서 두 테마가 같은 자리에 같은 내용을 보이려면 둘 다 적어 둔다.
+/// </summary>
+public sealed class Art : Decorator
+{
+    private static DependencyProperty Make(string name) => DependencyProperty.Register(name, typeof(string), typeof(Art), new PropertyMetadata("", (d, _) => ((Art)d).Build()));
+
+    public static readonly DependencyProperty PicProperty = Make(nameof(Pic));
+    public static readonly DependencyProperty TextProperty = Make(nameof(Text));
+    public static readonly DependencyProperty GlyphProperty = Make(nameof(Glyph));
+
+    public string Pic { get => (string)GetValue(PicProperty); set => SetValue(PicProperty, value); }
+    public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
+    public string Glyph { get => (string)GetValue(GlyphProperty); set => SetValue(GlyphProperty, value); }
+
+    private void Build()
+    {
+        FrameworkElement child = Application.Current.TryFindResource(Pic) is ImageSource image ? new Image { Source = image, Stretch = Stretch.None }
+            : Glyph.Length > 0 ? new TextBlock { Text = Glyph, Style = Application.Current.TryFindResource("Glyph") as Style }
+            : new TextBlock { Text = Text };
+        child.HorizontalAlignment = Glyph.Length > 0 ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        child.VerticalAlignment = VerticalAlignment.Center;
+        if (Text.Length > 0) AutomationProperties.SetName(child, Text);
+        Child = child;
+    }
+
+    public override string ToString() => Text; // 표 머리글로 쓰일 때 화면 낭독기가 읽는 이름
+}
+
+/// <summary>그림 단추와 메뉴가 쓰는 상태별 그림. Glyph 는 그림이 없는 테마에서 대신 쓰는 아이콘 글자.</summary>
 public static class Img
 {
     private static DependencyProperty Make(string name) => DependencyProperty.RegisterAttached(name, typeof(ImageSource), typeof(Img), new PropertyMetadata(null));
+
+    public static readonly DependencyProperty GlyphProperty = DependencyProperty.RegisterAttached("Glyph", typeof(string), typeof(Img), new PropertyMetadata(""));
+    public static string GetGlyph(DependencyObject o) => (string)o.GetValue(GlyphProperty);
+    public static void SetGlyph(DependencyObject o, string v) => o.SetValue(GlyphProperty, v);
 
     public static readonly DependencyProperty NormalProperty = Make("Normal");
     public static readonly DependencyProperty HoverProperty = Make("Hover");

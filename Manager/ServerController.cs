@@ -19,6 +19,7 @@ internal sealed class ServerController
     private long _logSeq;
     private int _logPid;
     private int? _activePort;
+    private Task? _poll;
 
     public ServerController()
     {
@@ -79,8 +80,10 @@ internal sealed class ServerController
     /// <summary>실행 중인 서버에 관리 명령을 보낸다.</summary>
     public Task<AdminResponse> SendAsync(AdminRequest request) => AdminClient.SendAsync(_activePort ?? ConfiguredPort, request);
 
-    /// <summary>상태를 한 번 읽는다(주기 호출).</summary>
-    public async Task PollAsync()
+    /// <summary>상태를 한 번 읽는다(주기 호출). 이미 읽는 중이면 그것을 기다린다.</summary>
+    public Task PollAsync() => _poll is { IsCompleted: false } ? _poll : _poll = PollOnceAsync();
+
+    private async Task PollOnceAsync()
     {
         if (Busy) return;
         AdminResponse res;
