@@ -104,7 +104,7 @@ MainFrame(로그인·Ch1/Ch2/Ch3·공통 다이얼로그)은 [mainframe.md](docs
 | 주사위 봇 | 대기실 `/봇 추가`·`/봇 빼기`(가짜 세션, 301/306/302), 봇 차례(3004 val) 3006 자동 진행, 봇만 남은 방 닫기 | `Dice.cs` |
 | 실행 환경 | Docker 이미지·compose, 바인드 주소·DB 경로 환경 변수, 정적 분석 도구 | `Dockerfile`, `docker-compose.yml`, `ServerConfig.cs`, `tools/re/` |
 
-셀프 테스트는 Docker 에서 32개(1~22, 5b, 14a, 19a, 19b, 20b, 21a~21e) 모두 통과한다. 영역별 시험은 `SelfTest.Halls.cs`, `SelfTest.Shops.cs`, `SelfTest.Dice.cs`, `SelfTest.Office.cs`, `SelfTest.ChatTown.cs`.
+셀프 테스트는 Docker 에서 33개(1~22, 5b, 14a, 19a, 19b, 20b, 21a~21f) 모두 통과한다. 영역별 시험은 `SelfTest.Halls.cs`, `SelfTest.Shops.cs`, `SelfTest.Dice.cs`, `SelfTest.Office.cs`, `SelfTest.ChatTown.cs`.
 운영자 계정은 환경 변수 `FOURLEAF_OPERATORS`(쉼표로 구분한 계정 ID)로 지정한다.
 
 ```sh

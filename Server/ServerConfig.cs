@@ -4,18 +4,28 @@ namespace FourLeafServer;
 
 /// <summary>
 /// 실행 환경(로컬 Windows / Docker Linux)에 따라 달라지는 설정.
-/// 환경 변수가 없으면 기존 로컬 동작(127.0.0.1:33000, Server\4leaf.db, 상위 폴더의 DBInfo.pak)을 유지한다.
+/// 우선순위: 환경 변수 → 설정 파일(server-settings.json, 관리 프로그램이 쓴다) → 기본값(127.0.0.1:33000, Server\4leaf.db, 상위 폴더의 DBInfo.pak).
+///   FOURLEAF_SETTINGS    설정 파일 경로 (기본 Server\server-settings.json)
 ///   FOURLEAF_BIND        수신 주소 (기본 127.0.0.1, Docker 에서는 0.0.0.0)
 ///   FOURLEAF_PORT        수신 포트 (기본 33000)
 ///   FOURLEAF_DB          SQLite DB 파일 경로
 ///   FOURLEAF_CLIENT_DIR  클라이언트 폴더(DBInfo.pak 위치)
 ///   FOURLEAF_OPERATORS   운영자 계정 ID 목록(쉼표 구분). 로그인 플래그 bit1 이 켜져 클라의 운영 명령(/대화중지 등)이 열린다
+///   FOURLEAF_LOG_PACKETS 0 이면 패킷 16진수 로그를 남기지 않는다
 ///   FOURLEAF_NEWS        로그인 창 News 칸 문구. 줄바꿈은 \n 으로 쓴다. 첫 줄은 News 칸에, 나머지는 툴팁에 나온다
 /// </summary>
 public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath, string ClientDir)
 {
     public HashSet<string> Operators { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; init; } = DefaultNews;
+    public string MapNotice { get; init; } = DefaultMapNotice;
+    public bool LogPackets { get; init; } = true;
+    public uint StartGp { get; init; } = ServerSettings.DefaultStartGp;
+    public ushort StartFp { get; init; } = ServerSettings.DefaultStartFp;
+
+    /// <summary>월드맵 공지 기본 문구(첫 줄 = 제목).</summary>
+    public const string DefaultMapNotice =
+        "4LEAF 로컬 서버\n\r지역을 고르면 이동합니다. 켈티카의 거리에서 상점·이벤트홀·사무실을 이용할 수 있습니다.";
 
     /// <summary>
     /// 로그인 창 News 기본 문구(첫 줄 = News 칸, 나머지 = 마우스를 올리면 나오는 툴팁).
@@ -28,36 +38,62 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
 
     public string DbInfoPakPath => Path.Combine(ClientDir, "DBInfo.pak");
 
+    public static string SettingsPath
+        => Env("FOURLEAF_SETTINGS") is { } p ? Path.GetFullPath(p) : Path.Combine(ResolveServerRoot(), ServerSettings.FileName);
+
+    private static string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
+
     public static ServerConfig Load()
+    {
+        ServerSettings settings = new();
+        try { settings = ServerSettings.Load(SettingsPath); }
+        catch (Exception ex) { Console.WriteLine($"[설정] {SettingsPath} 을(를) 읽지 못해 기본값을 씁니다: {ex.Message}"); }
+        return From(settings);
+    }
+
+    public static ServerConfig From(ServerSettings file)
     {
         string serverRoot = ResolveServerRoot();
 
-        string bindText = Environment.GetEnvironmentVariable("FOURLEAF_BIND") ?? "127.0.0.1";
+        string bindText = Env("FOURLEAF_BIND") ?? file.Bind ?? "127.0.0.1";
         if (!IPAddress.TryParse(bindText, out var bind))
             bind = IPAddress.Loopback;
 
-        int port = int.TryParse(Environment.GetEnvironmentVariable("FOURLEAF_PORT"), out int p) && p is > 0 and < 65536
-            ? p
-            : 33000;
+        int port = int.TryParse(Env("FOURLEAF_PORT"), out int p) && p is > 0 and < 65536 ? p
+            : file.Port is > 0 and < 65536 ? file.Port.Value
+            : ServerSettings.DefaultPort;
 
-        string dbPath = Environment.GetEnvironmentVariable("FOURLEAF_DB") is { Length: > 0 } db
+        string dbPath = (Env("FOURLEAF_DB") ?? file.DbPath) is { Length: > 0 } db
             ? Path.GetFullPath(db)
             : Path.Combine(serverRoot, "4leaf.db");
 
-        string clientDir = Environment.GetEnvironmentVariable("FOURLEAF_CLIENT_DIR") is { Length: > 0 } cd
+        string clientDir = (Env("FOURLEAF_CLIENT_DIR") ?? file.ClientDir) is { Length: > 0 } cd
             ? Path.GetFullPath(cd)
             : Path.GetFullPath(Path.Combine(serverRoot, ".."));
 
-        var ops = (Environment.GetEnvironmentVariable("FOURLEAF_OPERATORS") ?? "")
+        var ops = (Env("FOURLEAF_OPERATORS") ?? string.Join(',', file.Operators ?? []))
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // 환경 변수에는 줄바꿈을 글자 그대로 \n 으로 쓴다. 클라는 CR LF 로 줄을 나눈다
-        string news = Environment.GetEnvironmentVariable("FOURLEAF_NEWS") is { Length: > 0 } n
-            ? n.Replace("\\n", "\n").Replace("\r\n", "\n").Replace("\n", "\r\n")
+        string news = (Env("FOURLEAF_NEWS")?.Replace("\\n", "\n") ?? file.News) is { Length: > 0 } n
+            ? n.Replace("\r\n", "\n").Replace("\n", "\r\n")
             : DefaultNews;
 
-        return new ServerConfig(bind, port, dbPath, clientDir) { Operators = ops, News = news };
+        // 월드맵 공지는 LF CR 로 줄을 나눈다(클라 공지 바)
+        string mapNotice = file.MapNotice is { Length: > 0 } m
+            ? m.Replace("\r\n", "\n").Replace("\n", "\n\r")
+            : DefaultMapNotice;
+
+        return new ServerConfig(bind, port, dbPath, clientDir)
+        {
+            Operators = ops,
+            News = news,
+            MapNotice = mapNotice,
+            LogPackets = Env("FOURLEAF_LOG_PACKETS") is { } lp ? lp != "0" : file.LogPackets ?? true,
+            StartGp = (uint)Math.Clamp(file.StartGp ?? ServerSettings.DefaultStartGp, 0, 2_000_000_000),
+            StartFp = (ushort)Math.Clamp(file.StartFp ?? ServerSettings.DefaultStartFp, 0, ushort.MaxValue),
+        };
     }
 
     private static string ResolveServerRoot()

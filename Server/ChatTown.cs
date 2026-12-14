@@ -188,6 +188,23 @@ public static partial class Program
         await SendAllAsync(TownLobbyMembers(world, agent), 11, patch, session.SessionId);
     }
 
+    private static async Task SetTownRoomTitleAsync(WorldState world, TownRoom rm, string title)
+    {
+        rm.Title = title;
+        await SendAllAsync(ChatRoomMembers(world, rm.TownAgent, rm.RoomId), 11, Pw(1).U8(3).CStr(title).ToArray());
+        await TownRoomPatchAsync(world, rm, 0x20);
+    }
+
+    /// <summary>비밀번호 지정·해제·변경(빈 문자열 = 해제)을 방과 지도에 알린다.</summary>
+    private static async Task SetTownRoomPasswordAsync(WorldState world, TownRoom rm, string pw)
+    {
+        int k = rm.Password.Length == 0 ? 0 : pw.Length == 0 ? 1 : 2;
+        rm.Password = pw;
+        rm.Flags = (byte)(pw.Length > 0 ? rm.Flags | 2 : rm.Flags & ~2);
+        await SendAllAsync(ChatRoomMembers(world, rm.TownAgent, rm.RoomId), 11, Pw(1).U8(4).U8(k).ToArray());
+        await TownRoomPatchAsync(world, rm, 0x02);
+    }
+
     private static bool IsRoomHost(ClientSession s, TownRoom rm)
         => rm.HostId.Length > 0 && string.Equals(rm.HostId, IdOf(s), StringComparison.OrdinalIgnoreCase);
 
@@ -394,20 +411,14 @@ public static partial class Program
                     {
                         string title = ReadCString(p, 5, Math.Min(38, p.Length - 5));
                         if (title.Length == 0 || title == rm.Title) return;
-                        rm.Title = title;
-                        await SendAllAsync(members, 11, Pw(1).U8(3).CStr(title).ToArray());
-                        await TownRoomPatchAsync(world, rm, 0x20);
+                        await SetTownRoomTitleAsync(world, rm, title);
                         return;
                     }
                     case 4: // 비밀번호: [pw16] 지정, 데이터 없으면 해제 → k 0 지정, 1 해제, 2 변경
                     {
                         string pw = p.Length >= 6 ? ReadCString(p, 5, Math.Min(16, p.Length - 5)) : "";
                         if (pw == rm.Password) return;
-                        int k = rm.Password.Length == 0 ? 0 : pw.Length == 0 ? 1 : 2;
-                        rm.Password = pw;
-                        rm.Flags = (byte)(pw.Length > 0 ? rm.Flags | 2 : rm.Flags & ~2);
-                        await SendAllAsync(members, 11, Pw(1).U8(4).U8(k).ToArray());
-                        await TownRoomPatchAsync(world, rm, 0x02);
+                        await SetTownRoomPasswordAsync(world, rm, pw);
                         return;
                     }
                     case 5: // 방장 위임 [ID16]

@@ -124,10 +124,9 @@ public static partial class Program
     }
 
     /// <summary>WorldMap 이 op0 을 받은 뒤 보내는 공지 요청 Ch1 op0 [u32 2] → [reqPtr][0]["제목\n\r본문..."]</summary>
-    private static Task SendWorldMapNoticeAsync(ClientSession session, ReadOnlySpan<byte> reqPtr, ushort channel = 1)
+    private static Task SendWorldMapNoticeAsync(ClientSession session, ReadOnlySpan<byte> reqPtr, WorldState world, ushort channel = 1)
     {
-        string text = "4LEAF 로컬 서버\n\r지역을 고르면 이동합니다. 켈티카의 거리에서 상점·이벤트홀·사무실을 이용할 수 있습니다.";
-        var w = new PacketWriter(Cp949).Bytes(reqPtr).U32(0).CStr(text);
+        var w = new PacketWriter(Cp949).Bytes(reqPtr).U32(0).CStr(world.MapNotice);
         return SendPacketAsync(session, channel, w.ToArray());
     }
 

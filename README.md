@@ -114,7 +114,17 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 바탕화면의 **4LEAF (로컬 서버)**(또는 `Start_4LEAF.bat`, `4Leaf.exe`)를 실행하고 **가입** 버튼으로 계정을 만들면 됩니다.
 시험용 계정 `test` 도 처음부터 들어 있습니다(비밀번호는 [Program.cs](Server/Program.cs) 의 `CreateAccount("test", …)` 줄).
 
-### 3. 되돌리기
+### 3. 서버를 창에서 관리하기 (선택)
+배치 파일 대신 WPF 관리 프로그램([Manager/](Manager/README.md))으로 서버를 켜고 끄고, 설정하고, 접속자·방·계정을 관리할 수 있습니다(.NET 10 SDK 필요).
+
+```powershell
+dotnet build Manager -c Release
+.\Manager\bin\Release\net10.0-windows\4LEAF-Manager.exe
+```
+
+Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서 `docker compose stop server` 로 끕니다. Docker 서버와 계정 DB 가 서로 다릅니다.
+
+### 4. 되돌리기
 - `WinCore.dll`: `powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-WinCore.ps1 -Restore`
 - `servers.ini`: `servers.ini.orig` 를 `servers.ini` 로 복사
 
@@ -143,6 +153,7 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 │  └─ HANDOFF.md             작업 기록과 다음 할 일
 ├─ docs/                     소개 페이지(GitHub Pages), 설치기(install.ps1, 4LEAF-Setup.bat), 스크린샷
 ├─ Installer/                WPF 설치 프로그램 (클라이언트 내려받기·설치 → 접속 패치 → 확인)
+├─ Manager/                  WPF 서버 관리 프로그램 (시작·중지, 설정, 접속자·방·계정 관리)
 ├─ servers.ini               접속 주소 (127.0.0.1)
 └─ Start_4LEAF.bat           서버 확인 후 클라이언트 실행
 ```

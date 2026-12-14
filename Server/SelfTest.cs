@@ -492,6 +492,9 @@ public static partial class SelfTest
                 Console.WriteLine("[PASS] 21e. DNet Shutdown (Ch0 cmd 4) closes the connection");
             }
 
+            // 21f. 관리 기능 — SelfTest.Admin.cs
+            await RunAdminTestsAsync(s, cp949, repo, world);
+
             // 22. Session-Time GP Reward (Ch1 op=9 -> replyOp=7)
             uint gpBeforeSession = repo.GetAvatars("newuser").First().Gp;
             await SendFrameAsync(s, 1, [0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00]);

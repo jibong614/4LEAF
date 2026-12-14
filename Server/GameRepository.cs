@@ -196,6 +196,47 @@ CREATE TABLE IF NOT EXISTS memos (
         return rows.Count > 0 ? Convert.ToInt32(rows[0]["cnt"]) : 0;
     }
 
+    public int CountAvatars() => Convert.ToInt32(_db.Query("SELECT COUNT(*) AS n FROM avatars;")[0]["n"]);
+
+    /// <summary>관리 화면용 계정 목록(아바타 포함). 비밀번호·힌트·가입 정보는 읽지 않는다.</summary>
+    public List<AdminAccount> ListAccounts(IReadOnlySet<string> online)
+    {
+        static long L(object? v) => v is null ? 0 : Convert.ToInt64(v);
+        static DateTimeOffset? T(object? v) => v is null ? null : DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(v));
+        var avatars = _db.Query("SELECT id, account_id, name, level, gp, fp FROM avatars ORDER BY account_id, slot_index;")
+            .ToLookup(r => (string)r["account_id"]!, r => new AdminAvatar(L(r["id"]), (string)(r["name"] ?? ""), (int)L(r["level"]), L(r["gp"]), (int)L(r["fp"])),
+                      StringComparer.OrdinalIgnoreCase);
+        return _db.Query(
+            @"SELECT id, real_name, gender, login_count, total_seconds,
+                     CAST(strftime('%s', created_at) AS INTEGER) AS created_unix,
+                     CAST(strftime('%s', last_login_at) AS INTEGER) AS last_login_unix
+              FROM accounts ORDER BY id;")
+            .Select(r =>
+            {
+                string id = (string)r["id"]!;
+                return new AdminAccount(id, (string)(r["real_name"] ?? ""),
+                    L(r["gender"]) switch { Gender.Male => "남", Gender.Female => "여", _ => "" },
+                    L(r["login_count"]), L(r["total_seconds"]), T(r["created_unix"]), T(r["last_login_unix"]),
+                    online.Contains(id), avatars[id].ToList());
+            }).ToList();
+    }
+
+    /// <summary>관리자가 아바타의 GP·FP·레벨을 바꾼다(null = 그대로). 포인트 변화는 point_logs 에 남긴다. 없는 아바타면 null.</summary>
+    public AdminAvatar? AdminUpdateAvatar(long avatarId, long? gp, int? fp, int? level)
+    {
+        var rows = _db.Query("SELECT name, level, gp, fp FROM avatars WHERE id = ? LIMIT 1;", avatarId);
+        if (rows.Count == 0) return null;
+        long oldGp = Convert.ToInt64(rows[0]["gp"]), oldFp = Convert.ToInt64(rows[0]["fp"]);
+        var now = new AdminAvatar(avatarId, (string)(rows[0]["name"] ?? ""), level ?? Convert.ToInt32(rows[0]["level"]), gp ?? oldGp, fp ?? (int)oldFp);
+        _db.Execute("UPDATE avatars SET gp = ?, fp = ?, level = ? WHERE id = ?;", now.Gp, now.Fp, now.Level, avatarId);
+        if (now.Gp != oldGp || now.Fp != oldFp)
+            _db.Execute("INSERT INTO point_logs (avatar_id, delta_gp, delta_fp, reason) VALUES (?, ?, ?, 'Admin');", avatarId, now.Gp - oldGp, now.Fp - oldFp);
+        return now;
+    }
+
+    /// <summary>계정을 지운다. 아바타·가방·카드·포인트 기록은 외래 키로 함께 지워진다.</summary>
+    public void DeleteAccount(string id) => _db.Execute("DELETE FROM accounts WHERE id = ?;", id);
+
     public bool AccountExists(string id)
     {
         if (string.IsNullOrWhiteSpace(id)) return false;

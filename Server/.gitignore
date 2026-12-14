@@ -7,3 +7,5 @@ obj/
 *.suo
 
 tools/re/.cache/
+server-settings.json
+server-settings.json.tmp

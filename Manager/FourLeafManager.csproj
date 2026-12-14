@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 4LEAF 서버 관리 프로그램. 서버와 같은 .NET 10 을 쓴다. WinForms 는 트레이 아이콘(NotifyIcon)에만 쓴다. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>FourLeafManager</RootNamespace>
+    <AssemblyName>4LEAF-Manager</AssemblyName>
+    <Product>4LEAF 서버 관리</Product>
+    <ApplicationIcon>clover.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="clover.ico" />
+    <!-- 서버와 함께 쓰는 설정·통신 자료형 -->
+    <Compile Include="..\Server\AdminModels.cs" Link="Shared\AdminModels.cs" />
+    <Compile Include="..\Server\ServerConfig.cs" Link="Shared\ServerConfig.cs" />
+  </ItemGroup>
+
+</Project>

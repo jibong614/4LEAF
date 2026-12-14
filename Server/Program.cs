@@ -20,7 +20,10 @@ public sealed class ClientSession
     public ushort PendingChatRoomSlot { get; set; } = 0;
     public ushort PosX { get; set; } = 320;
     public ushort PosY { get; set; } = 240;
-    public DateTimeOffset ConnectedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset ConnectedAt { get; set; } = DateTimeOffset.UtcNow; // 아바타를 고르면 그때로 바뀐다(이용 시간 계산용)
+    public DateTimeOffset OpenedAt { get; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset LastActiveAt { get; set; } = DateTimeOffset.UtcNow;
+    public string Remote { get; init; } = "";
     public bool SessionGpAwarded { get; set; }
     public bool CloseRequested { get; set; }
     public string? OfficeSearchId { get; set; }   // 사무실 회원 검색 직후의 대상 ID (같은 ID 의 Ch3 op5 를 접속 위치 조회로 본다)
@@ -58,8 +61,12 @@ public sealed class WorldState
     public ItemCatalog Catalog { get; set; } = new();
     public HallWorld Halls { get; } = new();
     public GameRepository? Repo { get; set; }
-    public HashSet<string> Operators { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-    public string News { get; init; } = ServerConfig.DefaultNews;
+    // 관리 프로그램에서 실행 중에 바꿀 수 있는 값 (ApplyLiveSettings)
+    public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public string News { get; set; } = ServerConfig.DefaultNews;
+    public string MapNotice { get; set; } = ServerConfig.DefaultMapNotice;
+    public uint StartGp { get; set; } = ServerSettings.DefaultStartGp;
+    public ushort StartFp { get; set; } = ServerSettings.DefaultStartFp;
 
     public int AllocSessionId() => Interlocked.Increment(ref _nextId);
 
@@ -91,6 +98,7 @@ public static partial class Program
             return;
         }
 
+        Console.SetOut(_log = new LogBuffer(Console.Out));
         var config = ServerConfig.Load();
         string dbPath = config.DbPath;
         string? dbDir = Path.GetDirectoryName(dbPath);
@@ -112,7 +120,8 @@ public static partial class Program
         Console.WriteLine($"[4LEAF Catalog] Loaded {catalog.Count} items, {catalog.CardCount} cards from {pakPath}");
 
         int port = config.Port;
-        var world = new WorldState { Catalog = catalog, Repo = repo, Operators = config.Operators, News = config.News };
+        var world = new WorldState { Catalog = catalog, Repo = repo };
+        ApplyLiveSettings(world, config);
         _ = Task.Run(async () =>
         {
             while (true)
@@ -122,14 +131,29 @@ public static partial class Program
             }
         });
         var listener = new TcpListener(config.BindAddress, port);
-        listener.Start();
+        try { listener.Start(); }
+        catch (SocketException ex)
+        {
+            Console.Error.WriteLine($"[오류] {config.BindAddress}:{port} 에서 접속을 받을 수 없습니다: {ex.Message}");
+            Environment.ExitCode = 2;
+            return;
+        }
         Console.WriteLine($"[4LEAF SQLite Server] Listening on {config.BindAddress}:{port} ...");
 
-        while (true)
+        using var stop = new CancellationTokenSource();
+        if (OperatingSystem.IsWindows())
+            _ = RunAdminPipeAsync(AdminJson.PipeName(port), config, repo, world, stop.Cancel, stop.Token);
+
+        while (!stop.IsCancellationRequested)
         {
-            var client = await listener.AcceptTcpClientAsync();
+            TcpClient client;
+            try { client = await listener.AcceptTcpClientAsync(stop.Token); }
+            catch (OperationCanceledException) { break; }
             _ = Task.Run(() => HandleClientAsync(client, repo, world));
         }
+        listener.Stop();
+        await DisconnectAllAsync(world);
+        Console.WriteLine("[4LEAF SQLite Server] Stopped.");
     }
 
     private static bool IsChatTownAgent(string agent)
@@ -158,8 +182,10 @@ public static partial class Program
         string remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         int sid = world.AllocSessionId();
         using NetworkStream stream = client.GetStream();
-        var session = new ClientSession { SessionId = sid, Stream = stream };
+        var session = new ClientSession { SessionId = sid, Stream = stream, Remote = remote };
         world.Sessions[sid] = session;
+        Interlocked.Increment(ref _totalConnections);
+        Interlocked.Increment(ref _activeClients);
 
         Console.WriteLine($"\n[Connected] #{sid} {remote}");
 
@@ -176,9 +202,9 @@ public static partial class Program
                 var payload = len > 0 ? new byte[len] : Array.Empty<byte>();
                 if (len > 0 && !await ReadExactAsync(stream, payload)) break;
 
-                // 가입 제출(Ch1 op5)은 주민번호·비밀번호가 들어 있어 머리 8바이트만 남긴다
-                bool sensitive = ch == 1 && len >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 5;
-                LogPacket("C->S", ch, payload, sensitive ? 8 : 36);
+                Interlocked.Increment(ref _packetsIn);
+                session.LastActiveAt = DateTimeOffset.UtcNow;
+                LogPacket("C->S", ch, payload, IsSensitivePacket(ch, payload) ? 8 : 36);
 
                 if (ch == 0 && len == 4)
                 {
@@ -243,7 +269,7 @@ public static partial class Program
                 else if (ch == 1 && len >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 0
                          && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(8, 4)) == 2 && session.Avatar is not null)
                 {
-                    await SendWorldMapNoticeAsync(session, payload.AsSpan(0, 4).ToArray());
+                    await SendWorldMapNoticeAsync(session, payload.AsSpan(0, 4).ToArray(), world);
                 }
                 else if (ch == 1 && len >= 10 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 0 && payload[8] == 0x11)
                 {
@@ -394,7 +420,7 @@ public static partial class Program
                                 break;
                             }
 
-                            var created = repo.CreateAvatar(session.AccountId, charId, avName, level: 1, gp: 5000, fp: 500);
+                            var created = repo.CreateAvatar(session.AccountId, charId, avName, level: 1, gp: world.StartGp, fp: world.StartFp);
                             var resp = new byte[8 + 1 + 128];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
                             resp[8] = (byte)Math.Min(existing.Count + 1, 3); // 생성 후 아바타 수(1-기반)
@@ -544,6 +570,7 @@ public static partial class Program
             try { await BroadcastAgentLeaveIfNeededAsync(session, session.CurrentAgent, world); } catch { }
             if (session.Avatar is not null) try { await BroadcastRegionCountsAsync(world, exceptId: sid); } catch { }
             client.Close();
+            Interlocked.Decrement(ref _activeClients);
             Console.WriteLine($"[Disconnected] #{sid} {remote}");
         }
     }
@@ -882,11 +909,20 @@ public static partial class Program
         {
             session.SendLock.Release();
         }
+        Interlocked.Increment(ref _packetsOut);
         LogPacket("S->C", ch, payload);
     }
 
+    /// <summary>
+    /// 주민번호·비밀번호가 들어 있는 요청은 로그에 머리 8바이트만 남긴다:
+    /// 로그인(Ch1 op1/op2), 가입 제출(Ch1 op5), 사무실의 개인 정보·비밀번호 변경(Ch1/Ch3 op1~3).
+    /// </summary>
+    internal static bool IsSensitivePacket(ushort ch, ReadOnlySpan<byte> payload)
+        => ch is 1 or 3 && payload.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(4, 4)) is 1 or 2 or 3 or 5;
+
     private static void LogPacket(string dir, ushort ch, byte[] payload, int maxShow = 36)
     {
+        if (!_logPackets) return;
         int showLen = Math.Min(payload.Length, maxShow);
         string hex = BitConverter.ToString(payload, 0, showLen).Replace("-", " ");
         string more = payload.Length > showLen ? $" ... ({payload.Length}B)" : "";

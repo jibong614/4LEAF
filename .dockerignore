@@ -5,3 +5,4 @@
 Server/bin
 Server/obj
 Server/4leaf.db*
+Server/server-settings.json

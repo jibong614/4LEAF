@@ -1,0 +1,333 @@
+<Window x:Class="FourLeafManager.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="4LEAF 서버 관리" Width="1120" Height="740" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Page}"
+        FontFamily="Malgun Gothic, Segoe UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel>
+
+    <!-- 왼쪽 메뉴 -->
+    <Border DockPanel.Dock="Left" Width="176" Background="{StaticResource GreenDark}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,18,8,16">
+          <Image Source="clover.ico" Width="26" Height="26" />
+          <TextBlock Text="4LEAF 서버" Foreground="White" FontSize="16" FontWeight="Bold" Margin="10,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
+        <Button DockPanel.Dock="Bottom" Style="{StaticResource BaseButton}" Background="Transparent" BorderBrush="#55FFFFFF" BorderThickness="1"
+                Foreground="White" Margin="14" Content="프로그램 종료" Click="Exit_Click"
+                ToolTip="창의 X 는 프로그램을 끄지 않습니다. 완전히 끝내려면 이 버튼을 누르세요." />
+        <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="Nav_SelectionChanged">
+          <ListBoxItem Content="현황" />
+          <ListBoxItem Content="접속자" />
+          <ListBoxItem Content="방" />
+          <ListBoxItem Content="계정" />
+          <ListBoxItem Content="로그" />
+          <ListBoxItem Content="설정" />
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- 위쪽: 서버 상태와 시작·중지 -->
+    <Border DockPanel.Dock="Top" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="StartButton" Style="{StaticResource Primary}" Content="서버 시작" Click="Start_Click" />
+          <Button x:Name="StopButton" Style="{StaticResource DangerButton}" Content="중지" Click="Stop_Click" />
+          <Button x:Name="RestartButton" Style="{StaticResource Secondary}" Content="다시 시작" Click="Restart_Click" />
+          <Button x:Name="GameButton" Style="{StaticResource Secondary}" Content="게임 실행" Click="Game_Click" Margin="0"
+                  ToolTip="서버가 꺼져 있으면 켠 뒤 4Leaf.exe 를 실행합니다." />
+        </StackPanel>
+        <Ellipse x:Name="StateDot" Width="14" Height="14" Margin="0,0,12,0" VerticalAlignment="Center" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="StateText" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Ink}" />
+          <TextBlock x:Name="StateDetail" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- 알림 줄 -->
+    <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed" Padding="22,9">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Background="Transparent" BorderThickness="0" Padding="6,2" Margin="0" Content="닫기" Click="BannerClose_Click" VerticalAlignment="Top" />
+        <TextBlock x:Name="BannerText" TextWrapping="Wrap" />
+      </DockPanel>
+    </Border>
+
+    <Grid Margin="22,18,22,18">
+
+      <!-- 현황 -->
+      <ScrollViewer x:Name="PageHome" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <UniformGrid Rows="1" Margin="0,0,-12,0">
+            <Border Style="{StaticResource Card}" Margin="0,0,12,14"><StackPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="접속자" />
+              <TextBlock x:Name="TileUsers" FontSize="26" FontWeight="Bold" Text="-" />
+              <TextBlock x:Name="TileUsersSub" Style="{StaticResource Hint}" /></StackPanel></Border>
+            <Border Style="{StaticResource Card}" Margin="0,0,12,14"><StackPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="채팅방" />
+              <TextBlock x:Name="TileChat" FontSize="26" FontWeight="Bold" Text="-" />
+              <TextBlock x:Name="TileChatSub" Style="{StaticResource Hint}" /></StackPanel></Border>
+            <Border Style="{StaticResource Card}" Margin="0,0,12,14"><StackPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="주사위 방" />
+              <TextBlock x:Name="TileDice" FontSize="26" FontWeight="Bold" Text="-" />
+              <TextBlock x:Name="TileDiceSub" Style="{StaticResource Hint}" /></StackPanel></Border>
+            <Border Style="{StaticResource Card}" Margin="0,0,12,14"><StackPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="계정" />
+              <TextBlock x:Name="TileAccounts" FontSize="26" FontWeight="Bold" Text="-" />
+              <TextBlock x:Name="TileAccountsSub" Style="{StaticResource Hint}" /></StackPanel></Border>
+          </UniformGrid>
+
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="14" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="지역별 접속자" />
+                <TextBlock x:Name="PlacesEmpty" Style="{StaticResource Hint}" Text="접속자가 없습니다." />
+                <ItemsControl x:Name="Places">
+                  <ItemsControl.ItemTemplate><DataTemplate>
+                    <DockPanel Margin="0,3">
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat={}{0}명}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Place}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="서버 정보" />
+                <TextBlock x:Name="InfoText" LineHeight="23" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource CardTitle}" Text="전체 공지" />
+              <TextBox x:Name="NoticeText" Height="66" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="1000" />
+              <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="게임 화면에 알림 창으로 뜹니다." />
+              <Button x:Name="NoticeButton" Style="{StaticResource Primary}" Content="접속자 모두에게 보내기" HorizontalAlignment="Left" Margin="0,10,0,0" Click="Notice_Click" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- 접속자 -->
+      <DockPanel x:Name="PageUsers" Visibility="Collapsed">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="UserNoticeButton" Style="{StaticResource Secondary}" Content="메시지 보내기" Click="UserNotice_Click" />
+            <Button x:Name="UserKickButton" Style="{StaticResource DangerButton}" Content="접속 끊기" Click="UserKick_Click" Margin="0" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource PageTitle}" Text="접속자" />
+        </DockPanel>
+        <DataGrid x:Name="UserGrid" SelectionChanged="Selection_Changed">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="#" Binding="{Binding Sid}" Width="45" />
+            <DataGridTextColumn Header="계정" Binding="{Binding Account}" Width="95" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="아바타" Binding="{Binding Avatar}" Width="100" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="위치" Binding="{Binding Place}" Width="*" MinWidth="160" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="GP" Binding="{Binding Gp, StringFormat=N0}" Width="80" ElementStyle="{StaticResource Num}" />
+            <DataGridTextColumn Header="접속 시간" Binding="{Binding ConnectedAt, Converter={StaticResource Duration}}" SortMemberPath="ConnectedAt" Width="90" />
+            <DataGridTextColumn Header="마지막 활동" Binding="{Binding LastActiveAt, Converter={StaticResource LocalTime}, ConverterParameter=HH:mm:ss}" SortMemberPath="LastActiveAt" Width="92" />
+            <DataGridTextColumn Header="주소" Binding="{Binding Remote}" Width="140" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="운영자" Binding="{Binding IsOperator, Converter={StaticResource Yes}}" SortMemberPath="IsOperator" Width="62" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+
+      <!-- 방 -->
+      <DockPanel x:Name="PageRooms" Visibility="Collapsed">
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource PageTitle}" Text="방" Margin="0,0,0,12" />
+        <TabControl x:Name="RoomTabs" Background="White" BorderBrush="{StaticResource Line}" Padding="10">
+          <TabItem x:Name="ChatTab" Header="채팅방" Padding="14,6">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                <TextBox x:Name="ChatRoomTitle" Width="230" MaxLength="38" Margin="0,0,8,0" DockPanel.Dock="Left" />
+                <StackPanel Orientation="Horizontal">
+                  <Button x:Name="ChatRenameButton" Style="{StaticResource Secondary}" Content="제목 바꾸기" Click="ChatRename_Click" />
+                  <Button x:Name="ChatPasswordButton" Style="{StaticResource Secondary}" Content="비밀번호 풀기" Click="ChatPassword_Click" />
+                  <Button x:Name="ChatNoticeButton" Style="{StaticResource Secondary}" Content="방에 메시지 보내기" Click="ChatNotice_Click" />
+                </StackPanel>
+              </DockPanel>
+              <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0" Text="서버를 켠 뒤 누군가 들어간 적이 있는 마을의 방이 나옵니다." />
+              <DataGrid x:Name="ChatGrid" SelectionChanged="ChatGrid_SelectionChanged">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="마을" Binding="{Binding TownName}" Width="140" ElementStyle="{StaticResource Trim}" />
+                  <DataGridTextColumn Header="번호" Binding="{Binding RoomId}" Width="60" />
+                  <DataGridTextColumn Header="제목" Binding="{Binding Title}" Width="*" MinWidth="120" ElementStyle="{StaticResource Trim}" />
+                  <DataGridTextColumn Header="방장" Binding="{Binding Host}" Width="90" ElementStyle="{StaticResource Trim}" />
+                  <DataGridTextColumn Header="인원" Binding="{Binding Count}" Width="55" />
+                  <DataGridTextColumn Header="최대" Binding="{Binding Max}" Width="55" />
+                  <DataGridTextColumn Header="비밀번호" Binding="{Binding HasPassword, Converter={StaticResource Yes}, ConverterParameter=있음}" SortMemberPath="HasPassword" Width="80" />
+                  <DataGridTextColumn Header="문" Binding="{Binding Closed, Converter={StaticResource Yes}, ConverterParameter=닫힘}" SortMemberPath="Closed" Width="55" />
+                  <DataGridTextColumn Header="참가자" Binding="{Binding Members}" Width="*" MinWidth="120" ElementStyle="{StaticResource Trim}" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </TabItem>
+          <TabItem x:Name="DiceTab" Header="주사위의 잔영" Padding="14,6">
+            <DockPanel>
+              <Button x:Name="DiceNoticeButton" DockPanel.Dock="Bottom" Style="{StaticResource Secondary}" Content="방에 메시지 보내기" HorizontalAlignment="Left" Margin="0,10,0,0" Click="DiceNotice_Click" />
+              <DataGrid x:Name="DiceGrid" SelectionChanged="Selection_Changed">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="마을" Binding="{Binding Town}" Width="120" ElementStyle="{StaticResource Trim}" />
+                  <DataGridTextColumn Header="번호" Binding="{Binding RoomId}" Width="60" />
+                  <DataGridTextColumn Header="제목" Binding="{Binding Title}" Width="*" MinWidth="120" ElementStyle="{StaticResource Trim}" />
+                  <DataGridTextColumn Header="방장" Binding="{Binding Host}" Width="90" ElementStyle="{StaticResource Trim}" />
+                  <DataGridTextColumn Header="인원" Binding="{Binding Count}" Width="55" />
+                  <DataGridTextColumn Header="최대" Binding="{Binding Max}" Width="55" />
+                  <DataGridTextColumn Header="상태" Binding="{Binding Playing, Converter={StaticResource Yes}, ConverterParameter=게임 중}" SortMemberPath="Playing" Width="75" />
+                  <DataGridTextColumn Header="게임 시간" Binding="{Binding StartedAt, Converter={StaticResource Duration}}" SortMemberPath="StartedAt" Width="90" />
+                  <DataGridTextColumn Header="방식" Binding="{Binding TeamMode, Converter={StaticResource Yes}, ConverterParameter=팀전}" SortMemberPath="TeamMode" Width="55" />
+                  <DataGridTextColumn Header="참가자" Binding="{Binding Members}" Width="*" MinWidth="120" ElementStyle="{StaticResource Trim}" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </TabItem>
+          <TabItem x:Name="HallTab" Header="강연·세미나" Padding="14,6">
+            <DataGrid x:Name="HallGrid">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="홀" Binding="{Binding Name}" Width="90" />
+                <DataGridTextColumn Header="방" Binding="{Binding Title}" Width="160" ElementStyle="{StaticResource Trim}" />
+                <DataGridTextColumn Header="상태" Binding="{Binding State}" Width="80" />
+                <DataGridTextColumn Header="인원" Binding="{Binding Count}" Width="60" />
+                <DataGridTextColumn Header="최대" Binding="{Binding Max}" Width="60" />
+                <DataGridTextColumn Header="내용" Binding="{Binding Detail}" Width="*" ElementStyle="{StaticResource Trim}" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </TabItem>
+        </TabControl>
+      </DockPanel>
+
+      <!-- 계정 -->
+      <DockPanel x:Name="PageAccounts" Visibility="Collapsed">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <TextBlock Text="찾기" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBox x:Name="AccountSearch" Width="180" Margin="0,0,8,0" TextChanged="AccountSearch_TextChanged" />
+            <Button x:Name="AccountRefreshButton" Style="{StaticResource Secondary}" Content="새로 고침" Click="AccountRefresh_Click" Margin="0" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource PageTitle}" Text="계정" />
+        </DockPanel>
+        <Border x:Name="AccountPanel" DockPanel.Dock="Bottom" Style="{StaticResource Card}" Margin="0,12,0,0" IsEnabled="False">
+          <StackPanel>
+            <TextBlock x:Name="AccountTitle" Style="{StaticResource CardTitle}" Text="계정을 고르세요" />
+            <WrapPanel>
+              <StackPanel x:Name="AvatarEdit" Orientation="Horizontal" Margin="0,0,24,6">
+                <TextBlock Text="레벨" VerticalAlignment="Center" /><TextBox x:Name="EditLevel" Width="52" Margin="6,0,12,0" />
+                <TextBlock Text="GP" VerticalAlignment="Center" /><TextBox x:Name="EditGp" Width="110" Margin="6,0,12,0" />
+                <TextBlock Text="FP" VerticalAlignment="Center" /><TextBox x:Name="EditFp" Width="70" Margin="6,0,12,0" />
+                <Button Style="{StaticResource Primary}" Content="아바타 저장" Click="AvatarSave_Click" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBlock Text="새 비밀번호" VerticalAlignment="Center" /><PasswordBox x:Name="EditPassword" Width="130" MaxLength="15" Padding="6,5" Margin="6,0,8,0" BorderBrush="#C3CEC7" />
+                <Button Style="{StaticResource Secondary}" Content="비밀번호 바꾸기" Click="Password_Click" />
+                <Button Style="{StaticResource DangerButton}" Content="계정 지우기" Click="AccountDelete_Click" Margin="0" />
+              </StackPanel>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="AccountsOff" DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="서버가 켜져 있어야 계정을 볼 수 있습니다." Margin="0,0,0,8" />
+        <DataGrid x:Name="AccountGrid" SelectionChanged="AccountGrid_SelectionChanged">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="계정" Binding="{Binding Account.Id}" Width="90" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="이름" Binding="{Binding Account.RealName}" Width="75" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="성별" Binding="{Binding Account.Gender}" Width="48" />
+            <DataGridTextColumn Header="접속" Binding="{Binding Account.Online, Converter={StaticResource Yes}, ConverterParameter=접속 중}" SortMemberPath="Account.Online" Width="64" />
+            <DataGridTextColumn Header="아바타" Binding="{Binding Avatar.Name}" Width="*" MinWidth="90" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="레벨" Binding="{Binding Avatar.Level}" Width="55" ElementStyle="{StaticResource Num}" />
+            <DataGridTextColumn Header="GP" Binding="{Binding Avatar.Gp, StringFormat=N0}" Width="85" ElementStyle="{StaticResource Num}" />
+            <DataGridTextColumn Header="FP" Binding="{Binding Avatar.Fp, StringFormat=N0}" Width="60" ElementStyle="{StaticResource Num}" />
+            <DataGridTextColumn Header="접속 횟수" Binding="{Binding Account.LoginCount, StringFormat=N0}" Width="82" ElementStyle="{StaticResource Num}" />
+            <DataGridTextColumn Header="이용 시간" Binding="{Binding Account.TotalSeconds, Converter={StaticResource Duration}}" SortMemberPath="Account.TotalSeconds" Width="88" />
+            <DataGridTextColumn Header="마지막 로그인" Binding="{Binding Account.LastLoginAt, Converter={StaticResource LocalTime}}" SortMemberPath="Account.LastLoginAt" Width="140" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+
+      <!-- 로그 -->
+      <DockPanel x:Name="PageLog" Visibility="Collapsed">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <CheckBox x:Name="LogPacketsBox" Content="패킷 보기" Click="LogFilter_Changed" VerticalAlignment="Center" Margin="0,0,14,0" />
+            <CheckBox x:Name="LogFollowBox" Content="맨 아래 따라가기" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" />
+            <TextBox x:Name="LogSearch" Width="160" Margin="0,0,8,0" TextChanged="LogFilter_Changed" ToolTip="이 글자가 들어 있는 줄만 봅니다." />
+            <Button Style="{StaticResource Secondary}" Content="지우기" Click="LogClear_Click" />
+            <Button Style="{StaticResource Secondary}" Content="파일로 저장" Click="LogSave_Click" Margin="0" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource PageTitle}" Text="로그" />
+        </DockPanel>
+        <ListBox x:Name="LogList" FontFamily="Consolas, Malgun Gothic" FontSize="12" BorderBrush="{StaticResource Line}" SelectionMode="Extended"
+                 VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Auto" KeyDown="LogList_KeyDown">
+          <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="6,1" /></Style></ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate><DataTemplate>
+            <TextBlock>
+              <Run Foreground="{StaticResource Muted}" Text="{Binding Time, Mode=OneWay, Converter={StaticResource LocalTime}, ConverterParameter=HH:mm:ss}" />
+              <Run Text="{Binding Text, Mode=OneWay}" />
+            </TextBlock>
+          </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+
+      <!-- 설정 -->
+      <DockPanel x:Name="PageSettings" Visibility="Collapsed">
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource PageTitle}" Text="설정" Margin="0,0,0,12" />
+        <Border DockPanel.Dock="Bottom" Padding="0,12,0,0">
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="저장" Click="SettingsSave_Click" />
+            <Button Style="{StaticResource Secondary}" Content="되돌리기" Click="SettingsReload_Click" ToolTip="저장하지 않은 변경을 버립니다." />
+            <Button x:Name="BuildButton" Style="{StaticResource Secondary}" Content="서버 다시 빌드" Click="Build_Click" ToolTip="서버가 꺼져 있을 때 소스에서 실행 파일을 새로 만듭니다(.NET 10 SDK 필요)." />
+          </StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="0,0,8,0">
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="접속 (서버를 다시 시작하면 적용)" Margin="0" />
+                <TextBlock Style="{StaticResource Label}" Text="접속 허용 범위" />
+                <ComboBox x:Name="SetBind" Width="380" HorizontalAlignment="Left" />
+                <TextBlock Style="{StaticResource Label}" Text="포트" />
+                <TextBox x:Name="SetPort" Width="100" HorizontalAlignment="Left" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="4LEAF 클라이언트는 33000 포트로만 접속합니다. 특별한 이유가 없으면 그대로 두세요." />
+                <TextBlock Style="{StaticResource Label}" Text="DB 파일 (계정·아바타 저장)" />
+                <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="찾기" Margin="8,0,0,0" Click="BrowseDb_Click" /><TextBox x:Name="SetDb" /></DockPanel>
+                <TextBlock Style="{StaticResource Label}" Text="클라이언트 폴더 (DBInfo.pak 이 있는 곳)" />
+                <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="찾기" Margin="8,0,0,0" Click="BrowseClient_Click" /><TextBox x:Name="SetClient" /></DockPanel>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="운영 (저장하면 바로 적용)" Margin="0" />
+                <TextBlock Style="{StaticResource Label}" Text="로그인 창 News" />
+                <TextBox x:Name="SetNews" Height="74" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="500" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="첫 줄이 News 칸에 나옵니다(한글 약 11자까지 보임). 둘째 줄부터는 마우스를 올리면 나옵니다." />
+                <TextBlock Style="{StaticResource Label}" Text="월드맵 공지" />
+                <TextBox x:Name="SetMapNotice" Height="60" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="500" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="첫 줄이 제목, 둘째 줄부터 본문입니다." />
+                <TextBlock Style="{StaticResource Label}" Text="운영자 계정" />
+                <TextBox x:Name="SetOperators" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="쉼표로 구분합니다. 게임 안의 운영 명령을 쓸 수 있게 되며, 다음 로그인부터 적용됩니다." />
+                <TextBlock Style="{StaticResource Label}" Text="새 아바타의 시작 포인트" />
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="GP" VerticalAlignment="Center" /><TextBox x:Name="SetGp" Width="110" Margin="6,0,16,0" />
+                  <TextBlock Text="FP" VerticalAlignment="Center" /><TextBox x:Name="SetFp" Width="80" Margin="6,0,0,0" />
+                </StackPanel>
+                <CheckBox x:Name="SetLogPackets" Content="패킷 내용을 로그에 남기기" Margin="0,14,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Margin="0">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="관리 프로그램" />
+                <CheckBox x:Name="SetAutoStart" Content="관리 프로그램을 켜면 서버도 시작" />
+                <TextBlock Style="{StaticResource Label}" Text="창의 X 를 누르면" />
+                <RadioButton x:Name="CloseMinimize" GroupName="close" Content="작업 표시줄로 내리기" Margin="0,2,0,6" />
+                <RadioButton x:Name="CloseTray" GroupName="close" Content="작업 표시줄에서도 숨기고 시계 옆 알림 영역 아이콘만 남기기" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</Window>

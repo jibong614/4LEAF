@@ -1,0 +1,33 @@
+using System.IO;
+using System.Text.Json;
+using FourLeafServer;
+
+namespace FourLeafManager;
+
+/// <summary>관리 프로그램 자체의 설정. 서버 설정(server-settings.json)과 따로 사용자 폴더에 둔다.</summary>
+internal sealed class ManagerSettings
+{
+    /// <summary>관리 프로그램을 켜면 서버도 켠다.</summary>
+    public bool AutoStartServer { get; set; }
+    /// <summary>X 를 누르면 false = 작업 표시줄로 최소화, true = 작업 표시줄에서도 숨기고 알림 영역 아이콘만 남긴다.</summary>
+    public bool CloseToTray { get; set; }
+    /// <summary>X 를 눌러도 꺼지지 않는다는 안내를 이미 보여 줬다.</summary>
+    public bool CloseHintShown { get; set; }
+
+    private static string FilePath => Path.Combine(
+        Environment.GetEnvironmentVariable("FOURLEAF_MANAGER_DATA") is { Length: > 0 } d ? d
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "4LEAF-Manager"),
+        "manager-settings.json");
+
+    public static ManagerSettings Load()
+    {
+        try { return JsonSerializer.Deserialize<ManagerSettings>(File.ReadAllText(FilePath), AdminJson.Options) ?? new(); }
+        catch { return new(); } // 없거나 깨졌으면 기본값
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, AdminJson.Options));
+    }
+}

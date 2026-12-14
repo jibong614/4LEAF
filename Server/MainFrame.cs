@@ -101,7 +101,7 @@ public static partial class Program
         {
             // 월드맵 공지 요청 [u32 2]. 실제 클라는 이 요청을 Ch3 으로 보낸다(본문 없이 code 0 만 주면 공지 바에 쓰레기 글자가 찍힌다).
             case 0 when payload.Length >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(8, 4)) == 2:
-                await SendWorldMapNoticeAsync(session, reqPtr, 3);
+                await SendWorldMapNoticeAsync(session, reqPtr, world, 3);
                 break;
             // 사무실 창(회원 검색·내 정보 수정·비밀번호 변경). 실제 클라는 Ch1 이 아니라 Ch3 으로 보낸다.
             case 1 or 2 or 3 when session.Avatar is not null:
