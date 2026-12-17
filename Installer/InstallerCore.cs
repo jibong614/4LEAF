@@ -329,6 +329,21 @@ namespace FourLeafInstaller
 
         // ───────────── 2단계: 패치 ─────────────
 
+        private static readonly (string Name, string Backup, string Original, string Patched,
+            string[] Previous, Func<byte[], byte[]> Apply, string Purpose)[] ClientPatches =
+        {
+            (WinCore, WinCoreOld, WinCorePatch.OriginalSha256, WinCorePatch.PatchedSha256,
+                WinCorePatch.PrevPatchedSha256s, WinCorePatch.Apply, "접속 및 한글 조합창"),
+            (FourLeafDll, FourLeafDllOld, FourLeafDllPatch.OriginalSha256, FourLeafDllPatch.PatchedSha256,
+                FourLeafDllPatch.PrevPatchedSha256s, FourLeafDllPatch.Apply, "닉네임 표시 및 입력 지연"),
+            ("Lime.dll", "Lime.dll.orig", LimeDllPatch.OriginalSha256, LimeDllPatch.PatchedSha256,
+                Array.Empty<string>(), LimeDllPatch.Apply, "한글 입력 취소 오류"),
+        };
+
+        // 웹 설치기는 .orig, Windows 설치기는 기존 _old.dll 백업도 사용한다.
+        private static string FindOriginal(string dll, string backup, string expected) =>
+            new[] { backup, dll + ".orig" }.Distinct().FirstOrDefault(f => File.Exists(f) && Sha256(f) == expected);
+
         /// <summary>접속 설정과 WinCore, 4Leaf, Lime 호환성 패치를 적용한다.</summary>
         public static void Patch(string gameDir, string host, Action<string> log)
         {
@@ -336,16 +351,55 @@ namespace FourLeafInstaller
             if (!IsValidHost(host)) throw new ArgumentException($"접속 서버 주소가 올바르지 않습니다(IPv4 예: 127.0.0.1): {host}");
             if (IsGameRunning(gameDir)) throw new InvalidOperationException("4LEAF 가 실행 중입니다. 게임을 끈 뒤 다시 패치하세요.");
 
-            // WinCore.dll 판부터 확인한다(모르는 판이면 아무 파일도 건드리지 않는다)
-            var dll = Path.Combine(gameDir, WinCore);
-            var dllOld = Path.Combine(gameDir, WinCoreOld);
-            var sha = Sha256(dll);
-            bool upgradeFromPrev = WinCorePatch.PrevPatchedSha256s.Contains(sha) && File.Exists(dllOld) && Sha256(dllOld) == WinCorePatch.OriginalSha256;
-            if (sha != WinCorePatch.PatchedSha256 && sha != WinCorePatch.OriginalSha256 && !upgradeFromPrev)
-                throw new InvalidDataException(
-                    "이 WinCore.dll 은 패치할 수 있는 판(2003-01-21, 73,778 바이트)이 아닙니다.\n" +
-                    $"SHA256 {sha}, 크기 {new FileInfo(dll).Length:N0} 바이트.\n" +
-                    "설치가 아직 끝나지 않았거나, 설치본의 판이 다를 수 있습니다. 아무 파일도 바꾸지 않았습니다.");
+            // 세 파일 모두 적용 가능한지 확인한 뒤에만 설치 폴더에 쓴다.
+            var pending = new List<(string Dll, string Backup, string Before, string Original, string Patched, byte[] Bytes)>();
+            foreach (var patch in ClientPatches)
+            {
+                var dll = Path.Combine(gameDir, patch.Name);
+                if (!File.Exists(dll)) throw new FileNotFoundException($"{patch.Name}이 없습니다. 설치 폴더를 확인하세요.", dll);
+                var before = Sha256(dll);
+                var backup = Path.Combine(gameDir, patch.Backup);
+                var saved = FindOriginal(dll, backup, patch.Original);
+                if (before != patch.Original)
+                {
+                    if (before != patch.Patched && !patch.Previous.Contains(before))
+                        throw new InvalidDataException($"{patch.Name}의 버전을 지원하지 않습니다. SHA256 {before}");
+                    if (saved == null)
+                        throw new InvalidDataException($"{patch.Name}의 원본 백업을 확인할 수 없습니다. 원본 DLL을 복원한 뒤 다시 시도하세요.");
+                    if (before == patch.Patched)
+                    {
+                        log($"{patch.Name} 패치와 원본 백업을 확인했습니다.");
+                        continue;
+                    }
+                }
+                var bytes = patch.Apply(File.ReadAllBytes(saved ?? dll));
+                using (var hash = SHA256.Create())
+                    if (ToHex(hash.ComputeHash(bytes)) != patch.Patched)
+                        throw new InvalidDataException($"{patch.Name} 패치 결과가 예상과 다릅니다.");
+                pending.Add((dll, saved ?? backup, before, patch.Original, patch.Patched, bytes));
+            }
+
+            foreach (var file in pending)
+            {
+                if (File.Exists(file.Backup) && Sha256(file.Backup) != file.Original)
+                {
+                    if (file.Before != file.Original) throw new IOException($"원본 백업이 변경되었습니다. {file.Backup}");
+                    var aside = file.Backup + "." + Guid.NewGuid().ToString("N");
+                    File.Move(file.Backup, aside);
+                    log($"기존 백업을 {Path.GetFileName(aside)}로 보관했습니다.");
+                }
+                if (!File.Exists(file.Backup) && file.Before == file.Original) File.Copy(file.Dll, file.Backup);
+                var tmp = Path.Combine(gameDir, Path.GetRandomFileName());
+                try
+                {
+                    File.WriteAllBytes(tmp, file.Bytes);
+                    if (Sha256(tmp) != file.Patched || Sha256(file.Dll) != file.Before || Sha256(file.Backup) != file.Original)
+                        throw new IOException($"패치 중 파일이 변경되었습니다. {file.Dll}");
+                    File.Replace(tmp, file.Dll, null);
+                }
+                finally { if (File.Exists(tmp)) File.Delete(tmp); }
+                log($"{Path.GetFileName(file.Dll)} 패치 완료 (원본 {Path.GetFileName(file.Backup)})");
+            }
 
             // servers.ini
             var ini = Path.Combine(gameDir, ServersIni);
@@ -358,126 +412,6 @@ namespace FourLeafInstaller
             }
             File.WriteAllText(ini, iniText, Encoding.ASCII);
             log($"servers.ini 를 넣었습니다 (접속 서버 {host.Trim()}).");
-
-            // WinCore.dll
-            if (sha == WinCorePatch.PatchedSha256)
-            {
-                log("WinCore.dll 은 이미 패치되어 있습니다.");
-            }
-            else
-            {
-                var patched = WinCorePatch.Apply(File.ReadAllBytes(upgradeFromPrev ? dllOld : dll));
-                var tmp = dll + ".tmp";
-                File.WriteAllBytes(tmp, patched);
-                if (Sha256(tmp) != WinCorePatch.PatchedSha256)
-                {
-                    File.Delete(tmp);
-                    throw new InvalidDataException("패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
-                }
-                if (upgradeFromPrev)
-                {
-                    File.Delete(dll);
-                    File.Move(tmp, dll);
-                    log("WinCore.dll 을 최신 패치(IME 조합창 보정 포함)로 업데이트했습니다.");
-                }
-                else
-                {
-                    if (File.Exists(dllOld))
-                    {
-                        // 예전 백업이 원본이 아니면 덮어쓰지 않고 다른 이름으로 비켜 둔다
-                        if (Sha256(dllOld) != WinCorePatch.OriginalSha256)
-                        {
-                            var aside = Path.Combine(gameDir, $"WinCore_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
-                            File.Move(dllOld, aside);
-                            log($"기존 WinCore_old.dll 을 {Path.GetFileName(aside)} 로 옮겼습니다.");
-                        }
-                        else File.Delete(dllOld);
-                    }
-                    File.Move(dll, dllOld);
-                    File.Move(tmp, dll);
-                    log("원래 WinCore.dll 을 WinCore_old.dll 로 바꾸고 패치한 WinCore.dll 을 넣었습니다.");
-                }
-            }
-
-            // 4Leaf.dll (캐릭터 닉네임 표시 + 입력 지연 보정 패치)
-            var flDll = Path.Combine(gameDir, FourLeafDll);
-            var flOld = Path.Combine(gameDir, FourLeafDllOld);
-            if (File.Exists(flDll))
-            {
-                var flSha = Sha256(flDll);
-                bool flUpgrade = FourLeafDllPatch.PrevPatchedSha256s.Contains(flSha) && File.Exists(flOld) && Sha256(flOld) == FourLeafDllPatch.OriginalSha256;
-                if (flSha == FourLeafDllPatch.PatchedSha256)
-                {
-                    log("4Leaf.dll 은 이미 패치되어 있습니다.");
-                }
-                else if (flSha == FourLeafDllPatch.OriginalSha256 || flUpgrade)
-                {
-                    var flPatched = FourLeafDllPatch.Apply(File.ReadAllBytes(flUpgrade ? flOld : flDll));
-                    var flTmp = flDll + ".tmp";
-                    File.WriteAllBytes(flTmp, flPatched);
-                    if (Sha256(flTmp) != FourLeafDllPatch.PatchedSha256)
-                    {
-                        File.Delete(flTmp);
-                        throw new InvalidDataException("4Leaf.dll 패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
-                    }
-                    if (flUpgrade)
-                    {
-                        File.Delete(flDll);
-                        File.Move(flTmp, flDll);
-                        log("4Leaf.dll 을 최신 패치(닉네임 표시 + 한글 입력 속도 보정)로 업데이트했습니다.");
-                    }
-                    else
-                    {
-                        if (File.Exists(flOld))
-                        {
-                            if (Sha256(flOld) != FourLeafDllPatch.OriginalSha256)
-                            {
-                                var aside = Path.Combine(gameDir, $"4Leaf_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
-                                File.Move(flOld, aside);
-                                log($"기존 4Leaf_old.dll 을 {Path.GetFileName(aside)} 로 옮겼습니다.");
-                            }
-                            else File.Delete(flOld);
-                        }
-                        File.Move(flDll, flOld);
-                        File.Move(flTmp, flDll);
-                        log("원래 4Leaf.dll 을 4Leaf_old.dll 로 바꾸고 패치한 4Leaf.dll 을 넣었습니다.");
-                    }
-                }
-                else
-                {
-                    log($"4Leaf.dll 이 알려진 원본과 달라 패치를 건너뛰었습니다 (SHA256 {flSha}).");
-                }
-            }
-
-            // Lime.dll 한글 IME 조합 처리 보정
-            var limeDll = Path.Combine(gameDir, "Lime.dll");
-            var limeOld = limeDll + ".orig";
-            if (File.Exists(limeDll))
-            {
-                var limeSha = Sha256(limeDll);
-                if (limeSha == LimeDllPatch.PatchedSha256)
-                    log("Lime.dll 한글 입력 패치가 이미 적용되어 있습니다.");
-                else if (limeSha == LimeDllPatch.OriginalSha256)
-                {
-                    if (File.Exists(limeOld) && Sha256(limeOld) != LimeDllPatch.OriginalSha256)
-                    {
-                        var aside = Path.Combine(gameDir, $"Lime_old.{DateTime.Now:yyyyMMddHHmmss}.dll");
-                        File.Move(limeOld, aside);
-                        log($"기존 Lime.dll.orig 를 {Path.GetFileName(aside)} 로 옮겼습니다.");
-                    }
-                    if (!File.Exists(limeOld)) File.Copy(limeDll, limeOld);
-                    var limeTmp = limeDll + ".tmp";
-                    File.WriteAllBytes(limeTmp, LimeDllPatch.Apply(File.ReadAllBytes(limeOld)));
-                    if (Sha256(limeTmp) != LimeDllPatch.PatchedSha256)
-                    {
-                        File.Delete(limeTmp);
-                        throw new InvalidDataException("Lime.dll 패치 결과가 예상과 다릅니다. 원본은 그대로 두었습니다.");
-                    }
-                    File.Replace(limeTmp, limeDll, null);
-                    log("Lime.dll 한글 입력 패치를 적용했습니다. (원본 백업: Lime.dll.orig)");
-                }
-                else log($"Lime.dll 이 알려진 원본과 달라 패치를 건너뛰었습니다 (SHA256 {limeSha}).");
-            }
         }
 
         // ───────────── 2단계(선택): 주사위 게임 화면 보정 cnc-ddraw ─────────────
@@ -629,24 +563,14 @@ namespace FourLeafInstaller
             bool iniOk = File.Exists(ini) && File.ReadAllText(ini, Encoding.ASCII) == ServersIniText(host);
             items.Add(new CheckItem(iniOk, $"servers.ini → 접속 서버 {host.Trim()}"));
 
-            var dll = Path.Combine(gameDir, WinCore);
-            bool dllOk = File.Exists(dll) && Sha256(dll) == WinCorePatch.PatchedSha256;
-            items.Add(new CheckItem(dllOk, "WinCore.dll 패치 적용 (SHA256 일치)"));
-
-            var dllOld = Path.Combine(gameDir, WinCoreOld);
-            bool oldOk = File.Exists(dllOld) && Sha256(dllOld) == WinCorePatch.OriginalSha256;
-            items.Add(new CheckItem(oldOk, "원본을 WinCore_old.dll 로 보관"));
-
-            var flDll = Path.Combine(gameDir, FourLeafDll);
-            bool flOk = File.Exists(flDll) && Sha256(flDll) == FourLeafDllPatch.PatchedSha256;
-            items.Add(new CheckItem(flOk, "4Leaf.dll 닉네임 패치 적용 (SHA256 일치)"));
-
-            var limeDll = Path.Combine(gameDir, "Lime.dll");
-            items.Add(new CheckItem(File.Exists(limeDll) && Sha256(limeDll) == LimeDllPatch.PatchedSha256,
-                "Lime.dll 한글 입력 패치 적용 (SHA256 일치)"));
-            var limeOld = limeDll + ".orig";
-            items.Add(new CheckItem(File.Exists(limeOld) && Sha256(limeOld) == LimeDllPatch.OriginalSha256,
-                "Lime.dll 원본 백업 (SHA256 일치)"));
+            foreach (var patch in ClientPatches)
+            {
+                var dll = Path.Combine(gameDir, patch.Name);
+                var backup = FindOriginal(dll, Path.Combine(gameDir, patch.Backup), patch.Original);
+                items.Add(new CheckItem(File.Exists(dll) && Sha256(dll) == patch.Patched,
+                    $"{patch.Name} {patch.Purpose} 패치 (SHA256)"));
+                items.Add(new CheckItem(backup != null, $"{patch.Name} 원본 백업 (SHA256)"));
+            }
 
             if (graphicsFix)
             {

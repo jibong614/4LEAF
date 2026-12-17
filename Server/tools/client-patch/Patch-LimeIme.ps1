@@ -1,6 +1,6 @@
 # Local compatibility fix for the 2003-01-21 Lime.dll. Run with -Restore to undo.
 [CmdletBinding()]
-param([string]$GameDir, [switch]$Restore, [switch]$WaitForExit)
+param([string]$GameDir, [switch]$Restore, [switch]$WaitForExit, [switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
 if (!$GameDir) { $GameDir = Join-Path $PSScriptRoot '..\..\..' }
 $root = (Resolve-Path -LiteralPath $GameDir).ProviderPath
@@ -16,6 +16,9 @@ function Get-LimeHash([string]$Path) {
 
 $before = Get-LimeHash $dll
 $expected = if ($Restore) { $original } else { $fixed }
+if (($before -eq $fixed -or (Test-Path -LiteralPath $backup)) -and (!(Test-Path -LiteralPath $backup -PathType Leaf) -or (Get-LimeHash $backup) -ne $original)) {
+    throw "Invalid or missing original backup: $backup"
+}
 if ($before -eq $expected) { 'Lime.dll is already in the requested state.'; return }
 if ($before -notin @($original, $fixed)) { throw "Unknown Lime.dll version: $before" }
 $exe = Join-Path $root '4Leaf.exe'
@@ -23,6 +26,7 @@ $running = Get-Process -Name 4Leaf -ErrorAction SilentlyContinue | Where-Object 
 if ($running -and !$WaitForExit) {
     throw 'Exit 4Leaf.exe before changing Lime.dll.'
 }
+if ($CheckOnly) { return }
 if (!(Test-Path -LiteralPath $backup) -and !$Restore) {
     [IO.File]::Copy($dll, $backup, $false)
 }

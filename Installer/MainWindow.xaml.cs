@@ -29,6 +29,9 @@ namespace FourLeafInstaller
         {
             _gameDir = App.GameDirOverride ?? InstallerConfig.DefaultGameDir;
             HostBox.Text = InstallerConfig.DefaultServerHost;
+            HostBox.TextChanged += (s, e) => ResetVerification();
+            GraphicsFixBox.Checked += (s, e) => ResetVerification();
+            GraphicsFixBox.Unchecked += (s, e) => ResetVerification();
             GameDirText.Text = _gameDir;
             SetStep(1, StepState.Active);
             SetStep(2, StepState.Pending);
@@ -46,6 +49,10 @@ namespace FourLeafInstaller
         private async void InstallButton_Click(object sender, RoutedEventArgs e)
         {
             HideError();
+            ResetVerification();
+            PatchButton.IsEnabled = VerifyButton.IsEnabled = false;
+            SetStep(2, StepState.Pending);
+            Status2.Text = "설치가 끝나면 패치할 수 있습니다.";
             _cts = new CancellationTokenSource();
             InstallButton.IsEnabled = BrowseButton.IsEnabled = false;
             CancelButton.Visibility = Visibility.Visible;
@@ -95,6 +102,12 @@ namespace FourLeafInstaller
 
         private void ResetStep1Buttons()
         {
+            PatchButton.IsEnabled = VerifyButton.IsEnabled = InstallerCore.IsGameDir(_gameDir);
+            if (PatchButton.IsEnabled)
+            {
+                SetStep(2, StepState.Active);
+                Status2.Text = "기존 설치 폴더를 패치할 수 있습니다.";
+            }
             InstallButton.IsEnabled = BrowseButton.IsEnabled = true;
             DownloadProgress.Visibility = Visibility.Collapsed;
         }
@@ -131,6 +144,8 @@ namespace FourLeafInstaller
         private void OnClientInstalled(string message, bool showCloseHint = true)
         {
             _installWatch.Stop();
+            ResetVerification();
+            VerifyButton.IsEnabled = true;
             HideError();
             Status1.Text = message + (showCloseHint ? " 설치 창이 모두 닫혔으면 [패치하기] 를 누르세요." : " 아래 [패치하기] 를 누르세요.");
             RecheckButton.Visibility = Visibility.Collapsed;
@@ -143,13 +158,27 @@ namespace FourLeafInstaller
 
         // ───────────── 2·3단계 ─────────────
 
+        private void ResetVerification()
+        {
+            DoneBanner.Visibility = Visibility.Collapsed;
+            CheckList.ItemsSource = null;
+            SetStep(3, StepState.Pending);
+        }
+
+        private void SetPatchControls(bool enabled)
+        {
+            PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = enabled;
+            GraphicsFixBox.IsEnabled = HostBox.IsEnabled = VerifyButton.IsEnabled = enabled;
+        }
+
         private async void PatchButton_Click(object sender, RoutedEventArgs e)
         {
             HideError();
-            DoneBanner.Visibility = Visibility.Collapsed;
+            ResetVerification();
+            SetStep(2, StepState.Active);
             var host = HostBox.Text.Trim();
             bool graphicsFix = GraphicsFixBox.IsChecked == true;
-            PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = GraphicsFixBox.IsEnabled = false;
+            SetPatchControls(false);
             Status2.Text = "패치하는 중...";
             try
             {
@@ -176,7 +205,7 @@ namespace FourLeafInstaller
             }
             finally
             {
-                PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = GraphicsFixBox.IsEnabled = true;
+                SetPatchControls(true);
             }
         }
 
@@ -184,8 +213,10 @@ namespace FourLeafInstaller
 
         private async Task VerifyAsync()
         {
+            HideError();
+            ResetVerification();
             SetStep(3, StepState.Active);
-            VerifyButton.IsEnabled = false;
+            SetPatchControls(false);
             var dir = _gameDir;
             var host = HostBox.Text.Trim();
             bool graphicsFix = GraphicsFixBox.IsChecked == true;
@@ -212,7 +243,7 @@ namespace FourLeafInstaller
             }
             finally
             {
-                VerifyButton.IsEnabled = true;
+                SetPatchControls(true);
             }
         }
 

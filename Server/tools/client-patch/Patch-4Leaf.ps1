@@ -13,7 +13,7 @@
 #     선택된 캐릭터 이름(MainFrame+0x1D9, CP949)을 최대 15바이트(2바이트 한글 깨짐 방지)+NUL로
 #     MainFrame+0x19C(채팅방/주사위/회전/방장 비교용 ID 버퍼)에 복사한다.
 # 원본이 아닌 파일(다른 판, 이미 다른 수정이 된 파일)에는 적용하지 않는다.
-param([string]$GameDir, [switch]$Restore)
+param([string]$GameDir, [switch]$Restore, [switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
 
 $OrigSha       = 'A784158C04E5BF1EFCAAF67A2889F62D966CCC123A1FE2903961E9EDAB6E6234'
@@ -44,22 +44,26 @@ if ($exe -and (Get-Process -Name 4Leaf -ErrorAction SilentlyContinue | Where-Obj
     throw '이 폴더의 4Leaf.exe 가 실행 중이다. 게임을 끈 뒤 다시 실행'
 }
 
+$sha = Get-Sha $dll
+$legacy = Join-Path $GameDir '4Leaf_old.dll'
+if (-not (Test-Path -LiteralPath $bak -PathType Leaf) -or (Get-Sha $bak) -ne $OrigSha) {
+    if ((Test-Path -LiteralPath $legacy -PathType Leaf) -and (Get-Sha $legacy) -eq $OrigSha) {
+        $bak = $legacy
+    } elseif ($sha -ne $OrigSha -or (Test-Path -LiteralPath $bak)) {
+        throw "유효한 4Leaf.dll 원본 백업을 확인하세요: $bak 또는 $legacy"
+    }
+}
+if ($sha -ne $OrigSha -and $sha -ne $PatchSha -and $PrevPatchShas -notcontains $sha) {
+    throw "지원하지 않는 4Leaf.dll 버전입니다: $sha"
+}
 if ($Restore) {
-    if (-not (Test-Path -LiteralPath $bak)) { throw "백업이 없다: $bak" }
+    if ($sha -eq $OrigSha -or $CheckOnly) { return }
     Copy-Item -LiteralPath $bak -Destination $dll -Force
     "4Leaf.dll 을 원본으로 되돌렸다 ($bak)"
     return
 }
-
-$sha = Get-Sha $dll
 if ($sha -eq $PatchSha) { '4Leaf.dll 은 이미 패치되어 있다'; return }
-$src = $dll
-if ($PrevPatchShas -contains $sha -and (Test-Path -LiteralPath $bak) -and (Get-Sha $bak) -eq $OrigSha) {
-    $src = $bak
-} elseif ($sha -ne $OrigSha) {
-    throw "4Leaf.dll 이 알려진 원본(SHA256 $OrigSha)과 다르다: $sha. 패치하지 않는다"
-}
-
+$src = if ($sha -eq $OrigSha) { $dll } else { $bak }
 $bytes = [IO.File]::ReadAllBytes($src)
 foreach ($p in $Patches) {
     $off = [int]$p[0]; $old = ConvertFrom-Hex $p[1]; $new = ConvertFrom-Hex $p[2]
@@ -69,9 +73,23 @@ foreach ($p in $Patches) {
         $bytes[$off + $i] = $new[$i]
     }
 }
-if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $dll -Destination $bak }
-$tmp = "$dll.tmp"
-[IO.File]::WriteAllBytes($tmp, $bytes)
-if ((Get-Sha $tmp) -ne $PatchSha) { Remove-Item -LiteralPath $tmp; throw '패치 결과 해시가 맞지 않는다. 원본은 그대로 두었다' }
-Move-Item -LiteralPath $tmp -Destination $dll -Force
+if ($CheckOnly) {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        if ([BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '') -ne $PatchSha) {
+            throw '패치 결과 해시가 맞지 않습니다.'
+        }
+    } finally { $hash.Dispose() }
+    return
+}
+$tmp = Join-Path $GameDir ([IO.Path]::GetRandomFileName())
+try {
+    [IO.File]::WriteAllBytes($tmp, $bytes)
+    if ((Get-Sha $tmp) -ne $PatchSha) { throw '패치 결과 해시가 맞지 않습니다.' }
+    if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $dll -Destination $bak }
+    if ((Get-Sha $bak) -ne $OrigSha -or (Get-Sha $dll) -ne $sha) { throw '패치 중 원본이 변경되었습니다.' }
+    [IO.File]::Replace($tmp, $dll, [System.Management.Automation.Language.NullString]::Value)
+} finally {
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
+}
 "4Leaf.dll 패치 완료 (원본 백업: $bak)"

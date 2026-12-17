@@ -63,10 +63,14 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/archive/refs/heads/$Branch.zip" -OutFile $zip
     Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
     $src = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1
-    if (-not (Test-Path -LiteralPath (Join-Path $src.FullName 'Server\tools\client-patch\Patch-WinCore.ps1'))) {
-        throw "받은 저장소에 패치 도구가 없습니다(분기 $Branch)."
+    $patches = 'Patch-WinCore.ps1', 'Patch-4Leaf.ps1', 'Patch-LimeIme.ps1'
+    Write-Step '필수 패치와 클라이언트 버전 확인'
+    foreach ($name in $patches) {
+        $scriptFile = Join-Path $src.FullName "Server\tools\client-patch\$name"
+        if (-not (Test-Path -LiteralPath $scriptFile -PathType Leaf)) { throw "필수 패치가 없습니다 ($Branch): $name" }
+        & $scriptFile -GameDir $gameRoot -CheckOnly | Out-Null
     }
-    Write-Ok '내려받기 완료'
+    Write-Ok '내려받기 및 버전 확인 완료'
 
     # 3. 파일 복사 (원래 servers.ini 는 servers.ini.orig 로 보관)
     Write-Step '클라이언트 폴더에 서버 파일 넣기'
@@ -83,16 +87,10 @@ try {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# 4. WinCore.dll 및 4Leaf.dll 패치 (원본 확인 → *.orig 백업 → 적용)
+# 4. 필수 DLL 패치
 Write-Step 'WinCore.dll / 4Leaf.dll / Lime.dll 호환성 패치 적용'
-& (Join-Path $GameDir 'Server\tools\client-patch\Patch-WinCore.ps1') -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
-$patch4Leaf = Join-Path $GameDir 'Server\tools\client-patch\Patch-4Leaf.ps1'
-if (Test-Path -LiteralPath $patch4Leaf) {
-    & $patch4Leaf -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
-}
-$patchLimeIme = Join-Path $GameDir 'Server\tools\client-patch\Patch-LimeIme.ps1'
-if (Test-Path -LiteralPath $patchLimeIme) {
-    & $patchLimeIme -GameDir $GameDir | ForEach-Object { Write-Ok $_ }
+foreach ($name in $patches) {
+    & (Join-Path $gameRoot "Server\tools\client-patch\$name") -GameDir $gameRoot | ForEach-Object { Write-Ok $_ }
 }
 
 # 4b. 주사위 게임 화면 보정 (cnc-ddraw: 16비트 전체 화면 → 창 모드). 실패해도 설치는 계속한다
@@ -173,11 +171,15 @@ if ($env:FOURLEAF_NOSHORTCUT -ne '1') {
 
 Write-Host ''
 Write-Host '=========================================================='
-Write-Host '   설치 완료! 바탕화면의 "4LEAF (로컬 서버)" 로 실행하세요.'
+if (!$serverReady -and $env:FOURLEAF_NOSERVER -ne '1') {
+    Write-Warn2 '클라이언트 패치는 완료했지만 서버 준비에 실패했습니다. 위 안내를 확인하세요.'
+} else {
+    Write-Host '   클라이언트 패치 완료!'
+}
 if ($managerReady) { Write-Host '   서버 켜기·설정·접속자 관리는 "4LEAF 서버 관리" 로 합니다.' }
 Write-Host '   계정은 로그인 창의 [가입] 버튼으로 만듭니다.'
-Write-Host '   되돌리기: Server\tools\client-patch\Patch-WinCore.ps1 -Restore,'
-Write-Host '             Server\tools\client-patch\Patch-4Leaf.ps1 -Restore, Patch-LimeIme.ps1 -Restore,'
-Write-Host '             servers.ini.orig 를 servers.ini 로 복사,'
-Write-Host '             Server\tools\client-patch\Install-CncDdraw.ps1 -Restore'
+Write-Host '   되돌리기 (게임 폴더에서 실행)'
+foreach ($name in $patches) { Write-Host "     .\Server\tools\client-patch\$name -Restore" }
+if (Test-Path -LiteralPath "$ini.orig") { Write-Host '     servers.ini.orig 를 servers.ini 로 복사' }
+if ($env:FOURLEAF_NOGRAPHICSFIX -ne '1') { Write-Host '     .\Server\tools\client-patch\Install-CncDdraw.ps1 -Restore' }
 Write-Host '=========================================================='
