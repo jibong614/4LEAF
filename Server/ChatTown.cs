@@ -319,6 +319,11 @@ public static partial class Program
             case 4 when p.Length > 4: // 지도 채팅
             {
                 string text = ReadText(p, 4);
+                if (await WeatherCommandAsync(session, text, world) is { } weather)
+                {
+                    foreach (string line in weather) await SendPacketAsync(session, 11, Pw(8).U32(session.SessionId).CStr(line).ToArray());
+                    return;
+                }
                 world.Monitoring.PublicChat(session, text);
                 var pkt = Pw(8).U32(session.SessionId).CStr(text).ToArray();
                 await SendAllAsync(TownLobbyMembers(world, agent), 11, pkt);
@@ -371,6 +376,11 @@ public static partial class Program
                 {
                     foreach (string line in command == "/이모티콘" ? RoomIcons : RoomHelp)
                         await SendPacketAsync(session, 11, Pw(6).U32(sid).U8(1).CStr(line).ToArray());
+                    return;
+                }
+                if (text is not null && await WeatherCommandAsync(session, text, world) is { } weather)
+                {
+                    foreach (string line in weather) await SendPacketAsync(session, 11, Pw(6).U32(sid).U8(1).CStr(line).ToArray());
                     return;
                 }
                 if (rm is not null && rm.NoTalk.Contains(sid)) return;

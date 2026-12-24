@@ -6,7 +6,7 @@
 - 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
 - 창에서 켜고 관리하기: [Manager](../Manager/README.md) (WPF)
 - 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
-- 셀프 테스트 실행: `FourLeafServer.exe --test` (43개 통합 테스트, Docker 실행은 아래 참고)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (44개 통합 테스트, Docker 실행은 아래 참고)
 - 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
@@ -14,7 +14,8 @@
 - [MainFrame.cs](MainFrame.cs): Ch3(친구찾기·쪽지·마법가방·날씨)와 Ch1 서버 푸시
 - [Regions.cs](Regions.cs): 월드맵·켈티카의 거리·이벤트홀·사무실·채팅/주사위 지역(화면별 op 표)
 - [ChatTown.cs](ChatTown.cs): 채팅마을 지도·채팅방(방 만들기, 방 설정, 귓속말, 강퇴, 금지)
-- [Weather.cs](Weather.cs): 채팅마을 날씨 시간표, 운영자 조회·설정, 마을 지도 전달
+- [Memos.cs](Memos.cs): 쪽지 보내기, 부재중 쪽지 보관과 전달
+- [Weather.cs](Weather.cs): 채팅마을 날씨 시간표, 운영자 조회·설정과 채팅 명령 `/날씨`, 마을 지도 전달
 - [WeatherForecast.cs](WeatherForecast.cs): 서울 날씨 예보를 마을 날씨 값으로 바꾸기(매니저와 함께 씀)
 - [Halls.cs](Halls.cs): 강연홀·세미나홀
 - [Office.cs](Office.cs): 사무실 회원 검색·내 정보 수정·비밀번호 변경
@@ -25,19 +26,19 @@
 - [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 43개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 44개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
 - **월드맵 & 지역**: `WorldMap`(36B 인원 레코드·공지), `MainStreet`, `EventHall`, `Office`, `ChatRegion`, `ChatRegion2`, `KnightsRegion`, `D1Region` — 화면별 목록·입장·퇴장·채팅 op
 - **채팅타운**: `CT_*`, `KT_*` (Ch10->Ch11, 방 목록, 방 개설(집모양·방 종류·비밀번호)·입장, 자리 이동, 채팅·이모티콘, 귓속말, 방 설정, 강퇴·금지·방장 위임)
 - **사무실 / 접속 관리**: 회원 검색, 내 정보 수정, 비밀번호 변경, 중복 로그인 시 강제 로그인, 운영자 계정(`FOURLEAF_OPERATORS`)
-- **마을 날씨**: 운영자(`FOURLEAF_OPERATORS`)로 로그인하면 툴바에 날씨 단추가 생깁니다. 마을마다 시간대별로 반디·안개·구름·비·눈의 양을 정하면 그 마을 지도를 보는 사람에게 바로 적용되고, 서버를 다시 켜도 남습니다. 창의 "모든 타운에 적용"을 누르면 22개 마을에 모두 적용됩니다. 매니저는 서울 날씨를 하루 두 번 모든 마을에 적용할 수 있습니다([매니저 설명](../Manager/README.md#채팅마을-날씨)).
+- **마을 날씨**: 채팅마을 지도에 반디·안개·구름·비·눈을 보여 줍니다. 매니저가 서울 날씨를 하루 두 번 모든 마을에 적용합니다([매니저 설명](../Manager/README.md#채팅마을-날씨)). 운영자용 날씨 창의 요청도 처리하지만, 배포된 클라이언트에는 그 창의 그림(`WeatherM.pak`)이 없어 단추가 나오지 않습니다. 대신 운영자는 채팅마을의 지도나 방에서 `/날씨 비 많음`(이 마을), `/날씨 전체 눈`(모든 마을), `/날씨 맑음`처럼 입력해 바꿉니다. `/날씨`만 입력하면 누구나 지금 날씨를 봅니다. 종류는 비·눈·안개·구름·반디, 양은 적음·약간·보통·많음이고, 양을 빼면 보통입니다.
 - **강연홀 / 세미나홀**: 로비·방 전환, 강연 예약·시작·종료, 강연실 운영자 명령(`/강퇴 이름`, `/설정 10:00-22:00`, `/설정` 조회, `/설정 00:00-24:00` 해제), 세미나 방장 권한(제목, 전체 채팅 금지, 보너스 GP)
 - **상점 5종**: `DressShop`, `DressShop2`, `AccessoryShop`, `HairShop`, `CardShop` — 진열, 가격·중고가, 구매·판매, 장착 중 판매 거부
 - **가방(마법가방)**: 35칸, 아이템 키 `(class<<16)|id`, 5B 장착 마스크(Ch1 op7 / Ch3 op7)
 - **주사위의 잔영**: 로비(방 생성·비밀번호·입장 오류), 대기실(팀·카드·레디·강퇴·밴·옵션), 시작 seed, 인게임 lockstep 중계·배리어·투표, 종료 보상
-- **툴바(Ch3)**: 친구찾기 op5, 쪽지 op6(접속 중이면 Ch1 푸시 5로 전달), 운영자 날씨 조회·설정 op0x0A/0x0B(그 밖에는 권한 없음)
+- **툴바(Ch3)**: 친구찾기 op5, 쪽지 op6(접속 중이면 Ch1 푸시 5로 전달, 아니면 보관했다가 다음 접속 때 전달), 운영자 날씨 조회·설정 op0x0A/0x0B(그 밖에는 권한 없음)
 
 ## 채팅 도움말
 

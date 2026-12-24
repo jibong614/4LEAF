@@ -47,8 +47,8 @@ pwsh Server/tools/offscreen/winctl.ps1 "use DMainFrame; sdbl 370 135; wait 9000;
 | `dbl X Y` | 더블클릭(게시 메시지). 이탈 메시지가 끼면 무시되어 남겨만 둔 것 |
 | `rclick X Y`, `hover X Y` | 우클릭, 마우스 올리기 |
 | `drag X1 Y1 X2 Y2` | 끌기(거리 좌우 이동) |
-| `type TEXT` | 문자 입력. 한글 가능. 마지막으로 누른 창으로 간다 |
-| `typeime TEXT` | 한글을 IME 조합 메시지(0x10D → 0x10F 조합 중·완성 → 0x10E)로 입력. 가입 양식처럼 `type` 의 한글이 안 들어가는 Lime 입력칸용 |
+| `type TEXT` | 문자 입력. 마지막으로 누른 창으로 간다. 한글은 칸에 따라 버려진다. 앞뒤 공백은 지워진다 |
+| `typeime TEXT` | 한글을 IME 조합 메시지(0x10D → 0x10F 조합 중·완성 → 0x10E)로 입력. 가입 양식과 채팅칸처럼 `type` 의 한글이 안 들어가는 Lime 입력칸용. 영문·공백도 섞을 수 있으니 `typeime /설정 10:00-22:00` 처럼 한 번에 넣는다(`type` 과 나누면 순서가 바뀔 수 있다) |
 | `key VK` | 가상 키(16진). 엔터는 `key 0D` |
 | `wait MS` | 기다리기 |
 | `waitfor CLASS [MS]` | 대상 창 아래에 그 클래스의 자식 창이 보일 때까지 기다린 뒤 1초 더 쉰다(기본 30000 ms, 넘으면 오류). 예 `waitfor DChatTownMap`, `waitfor DChatRegion` |
@@ -80,7 +80,7 @@ pwsh Server/tools/offscreen/winctl.ps1 "use DMainFrame; sdbl 370 135; wait 9000;
 | 이벤트홀 | 강연홀 / 세미나홀 | `sdbl 205 220` / `sdbl 570 220` |
 | 강연홀 로비 | 1관 | `sdbl 178 239` |
 | 강연실 | 예약하기·취소하기 / 나가기 | `click 680 434` / `click 757 457` |
-| 강연실 | 채팅 입력 | `click 250 573; type 안녕; key 0D` |
+| 강연실 | 채팅 입력 | `click 250 573; typeime 안녕; key 0D`(지도·홀 로비의 채팅칸도 같은 자리) |
 | 세미나 대기실 | 입장 | `click 530 185` |
 | 세미나장 | EXIT | `click 752 577` |
 | 예약 주제 창(`DTitleDialog`) | 입력 / 예약 | `click 100 56; type 주제` / `click 77 80` |

@@ -867,7 +867,7 @@
                     <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="채팅마을 날씨" Margin="0,0,0,24">
                       <StackPanel>
                         <CheckBox x:Name="SetSeoulWeather" Content="서울 날씨를 하루 두 번(6시, 18시) 적용" />
-                        <TextBlock Style="{StaticResource Hint}" Text="모든 마을에 앞으로 24시간의 예보를 적용합니다. 게임에서 운영자가 정한 날씨는 다음 적용 때 바뀝니다. 날씨 자료: Open-Meteo.com" />
+                        <TextBlock Style="{StaticResource Hint}" Text="모든 마을에 앞으로 24시간의 예보를 적용합니다. 날씨 자료: Open-Meteo.com" />
                         <Button x:Name="WeatherNowButton" Content="지금 적용" HorizontalAlignment="Left" Margin="0,10,0,0" Click="WeatherNow_Click" />
                         <TextBlock x:Name="WeatherStatus" Style="{StaticResource Hint}" />
                       </StackPanel>

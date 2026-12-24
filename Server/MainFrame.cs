@@ -159,24 +159,9 @@ public static partial class Program
                 await SendCh3Async(session, reqPtr, 0, data);
                 break;
             }
-            case 6 when payload.Length >= 25 && session.Avatar is not null: // 쪽지 [수신ID16][u8 kind][text]
-            {
-                string to = ReadCString(payload, 8, 16);
-                byte kind = payload[24];
-                string text = ReadText(payload, 25, MemoBytes);
-                var t = FindOnline(world, to);
-                repo.SendMemo(session.Avatar.Name, t?.Avatar?.Name ?? to, text);
-                if (t is null)
-                {
-                    await SendCh3Async(session, reqPtr, ErrNotFound); // "접속해있지 않거나 존재하지 않는 아이디"
-                    break;
-                }
-                string fromId = IdOf(session);
-                await PushCh1Async(t, 5, new PacketWriter(Cp949).Fixed(fromId, 16).U8(kind).CStr(text).ToArray());
-                await SendCh3Async(session, reqPtr, 0);
-                Console.WriteLine($"    -> Memo delivered '{fromId}' -> '{t.Avatar!.Name}' kind={kind}");
+            case 6 when payload.Length >= 25 && session.Avatar is not null: // 쪽지 (Memos.cs)
+                await HandleMemoAsync(session, reqPtr, payload, repo, world);
                 break;
-            }
             case 7 when payload.Length >= 9: // 마법가방 적용 [mask 5B]
             {
                 byte[] mask = payload.AsSpan(8, Math.Min(5, payload.Length - 8)).ToArray();

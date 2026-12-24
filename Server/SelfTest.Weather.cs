@@ -60,10 +60,22 @@ public static partial class SelfTest
                && WeatherForecast.LastSlot(now.Date.AddHours(17.9)) == now.Date.AddHours(6) && WeatherForecast.LastSlot(now.Date.AddHours(5)) == now.Date.AddHours(-6), "twice a day");
     }
 
+    private static void TestWeatherWords()
+    {
+        static int? P(string text) => WeatherForecast.ParseWords(text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        Assert(P("맑음") == 0 && P("비") == 3 << 3 && P("비 많음 안개") == (4 << 3 | 3 << 9) && P("눈 적음 구름 약간 반디 보통") == (1 | 2 << 6 | 3 << 12), "weather words");
+        Assert(P("비 많음 비 없음") == 0 && P("비 많음 비 적음") == 1 << 3, "the last word wins");
+        foreach (string bad in new[] { "", "많음", "비 많음 많음", "태풍", "맑음 비", "비 태풍" }) Assert(P(bad) is null, $"refused words '{bad}'");
+        for (int cell = 0; cell < 0x8000; cell++)
+            if (TownWeather.Parse(1, 1, WeatherTable(1, _ => (ushort)cell)) is not null)
+                Assert(P(WeatherForecast.Describe(cell).Replace(",", "")) == cell, $"text and words agree {cell:X4}");
+    }
+
     private static async Task RunWeatherTestAsync(Encoding cp949)
     {
         TestWeatherTable();
         TestForecast();
+        TestWeatherWords();
         string path = Path.Combine(Path.GetTempPath(), $"4leaf_weather_{Guid.NewGuid():N}.db");
         const string Town = "CT_Snow01", TownPath = "/WorldMap/ChatRegion/CT_Snow01";
         const ushort Snow = 4 | 2 << 6, Mixed = 1 << 12 | 2 << 9 | 3 << 6 | 4 << 3; // 눈 많음·구름 약간 / 반디·안개·구름·비
@@ -203,8 +215,39 @@ public static partial class SelfTest
             Assert(p[4] == 1 && U16At(p, 7) == Mixed && repo.GetTownWeather("KT_Sea03") is { Terms: 1, Periods: 24 }, "manager weather reaches every town");
             Assert(await Code(boss, Query(Town)) == 0 && await Code(boss, Set(Town, 1, 4, WeatherTable(4, _ => Mixed))) == 0, "back to one table");
 
+            // 채팅 명령 /날씨: 본인에게만 답하고, 바꾸는 것은 운영자만
+            async Task<List<string>> Say(NetworkStream s, string text, int lines, bool room = false)
+            {
+                await SendFrameAsync(s, 11, [(byte)(room ? 1 : 4), 0, 0, 0, .. room ? new byte[] { 1 } : [], .. cp949.GetBytes(text + "\0")]);
+                var got = new List<string>();
+                int at = room ? 9 : 8;
+                int me = world.Sessions.Values.Single(x => x.AccountId == (s == boss ? "boss" : "guest")).SessionId;
+                while (got.Count < lines)
+                {
+                    var d = await Until(s, 11, room ? 6u : 8u);
+                    if (U32At(d, 4) == me) got.Add(ReadCString(d, at, d.Length - at, cp949)); // 다른 사람의 채팅은 건너뛴다
+                }
+                return got;
+            }
+            Assert((await Say(guest, "/날씨", 1))[0].StartsWith("[날씨] 지금 ") && (await Say(guest, "/날씨 비 많음", 1))[0].Contains("운영자만")
+                   && (await Say(guest, "/날씨 전체 맑음", 1))[0].Contains("운영자만") && repo.GetTownWeather(Town)!.Cells.All(c => c == Mixed), "players can only look");
+            Assert((await Say(boss, "/날씨", 4))[0].Contains("비 많음") && (await Say(boss, "/날씨 태풍", 4))[0].Contains("알 수 없는")
+                   && (await Say(boss, "/날씨 전체", 4))[0].Contains("알 수 없는") && repo.GetTownWeather(Town)!.Cells.All(c => c == Mixed), "help and bad words change nothing");
+            Assert((await Say(boss, "/날씨 눈  많음 구름 약간", 1))[0] == "[날씨] 이 마을: 눈 많음, 구름 약간", "operator changes this town");
+            Assert(repo.GetTownWeather(Town)!.Cells.All(c => c == Snow) && repo.GetTownWeather("KT_Sea01")!.Cells.All(c => c == Mixed), "only this town");
+            await NoSkyAfterDrain(guest, "after command"); // 운영자의 명령과 답은 다른 사람에게 보이지 않는다
+            Assert((await Say(boss, "/날씨 전체 비", 1))[0] == "[날씨] 모든 마을: 비 보통"
+                   && new[] { Town, "CT_Plain01", "KT_Sea03" }.All(t => repo.GetTownWeather(t)!.Cells.All(c => c == 3 << 3)), "all towns by command");
+            while (U16At(await Until(other, 11, 9), 7) != 3 << 3) { }
+            Assert((await Say(boss, "/날씨꽃", 1))[0] == "/날씨꽃", "other words are ordinary chat");
+            await SendFrameAsync(boss, 11, [0, 0, 0, 0, 99, 0]);
+            await SwitchToRoomAsync(boss);
+            Assert((await Say(boss, "/날씨 맑음", 1, room: true))[0] == "[날씨] 이 마을: 맑음" && repo.GetTownWeather(Town)!.Cells.All(c => c == 0), "command works inside a chat room");
+            Assert(await Code(boss, Set(Town, 1, 4, WeatherTable(4, _ => Mixed))) == 0, "back to one table");
+
             // 운영자에서 빠지면 접속 중이어도 바로 막힌다
             world.Operators = new(StringComparer.OrdinalIgnoreCase);
+            Assert((await Say(boss, "/날씨 눈", 1, room: true))[0].Contains("운영자만"), "revoked operator command");
             Assert(await Code(boss, Query(Town)) == 0x1E, "revoked operator");
 
             // 재시작: DB 를 다시 열어도 남고, 망가진 표는 맑음으로 본다
@@ -220,7 +263,13 @@ public static partial class SelfTest
             async Task NoSkyAfterDrain(NetworkStream s, string text)
             {
                 await SendFrameAsync(s, 11, [4, 0, 0, 0, .. cp949.GetBytes(text + "\0")]);
-                while (ReadCString(await Until(s, 11, 8), 8, 40, cp949) != text) { }
+                while (true)
+                {
+                    var d = await Until(s, 11, 8);
+                    string line = ReadCString(d, 8, d.Length - 8, cp949);
+                    if (line == text) return;
+                    Assert(!line.Contains("날씨"), $"weather command leaked: {line}");
+                }
             }
         }
         finally

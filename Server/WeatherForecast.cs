@@ -67,13 +67,30 @@ public static class WeatherForecast
         return fog << 9 | cloud << 6 | rain << 3 | snow;
     }
 
+    private static readonly string[] Amounts = ["없음", "적음", "약간", "보통", "많음"];
+    private static readonly (string Name, int Shift)[] Effects = [("눈", 0), ("비", 3), ("안개", 9), ("구름", 6), ("반디", 12)];
+
     /// <summary>칸 하나를 말로: "구름 약간, 비 보통". 모두 0 이면 "맑음".</summary>
     public static string Describe(int cell)
     {
-        string[] amounts = ["", "적음", "약간", "보통", "많음"];
-        var parts = new[] { ("눈", 0), ("비", 3), ("안개", 9), ("구름", 6), ("반디", 12) }
-            .Select(k => (Name: k.Item1, Amount: Math.Min(cell >> k.Item2 & 7, 4))).Where(k => k.Amount > 0)
-            .Select(k => $"{k.Name} {amounts[k.Amount]}").ToList();
+        var parts = Effects.Select(e => (e.Name, Amount: Math.Min(cell >> e.Shift & 7, 4))).Where(e => e.Amount > 0)
+            .Select(e => $"{e.Name} {Amounts[e.Amount]}").ToList();
         return parts.Count == 0 ? "맑음" : string.Join(", ", parts);
+    }
+
+    /// <summary>말을 칸 하나로: "비 많음 안개", "맑음". 양을 안 적으면 보통. 모르는 말이 있으면 null.</summary>
+    internal static int? ParseWords(IReadOnlyList<string> words)
+    {
+        if (words is ["맑음"]) return 0;
+        int cell = 0;
+        for (int i = 0; i < words.Count; i++)
+        {
+            int effect = Array.FindIndex(Effects, e => e.Name == words[i]);
+            if (effect < 0) return null;
+            int amount = i + 1 < words.Count ? Array.IndexOf(Amounts, words[i + 1]) : -1;
+            if (amount >= 0) i++; else amount = 3;
+            cell = cell & ~(7 << Effects[effect].Shift) | amount << Effects[effect].Shift;
+        }
+        return words.Count == 0 ? null : cell;
     }
 }

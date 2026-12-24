@@ -304,6 +304,8 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "gender", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "last_attendance_kst", "TEXT");
         EnsureColumn("avatars", "uniform_granted", "INTEGER NOT NULL DEFAULT 0");
+        // 보관 쪽지의 받는 계정. 바로 전한 쪽지와 이 기능이 없던 때의 쪽지는 NULL 이라 다시 전하지 않는다
+        EnsureColumn("memos", "to_account", "TEXT COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE");
         EraseStoredSsn();
     }
 
@@ -797,11 +799,36 @@ CREATE TABLE IF NOT EXISTS memos (
             senderName, receiverName, SealText(content, MemoContext(senderName, receiverName)));
     }
 
-    public List<MemoRecord> GetMemos(string receiverName)
+    /// <summary>쪽지의 받는 ID(아바타 이름, 클라가 아는 앞 15바이트, 계정 ID)로 계정을 찾는다.</summary>
+    internal string? FindMemoReceiver(string id)
     {
-        var rows = _db.Query(
-            "SELECT id, sender_name, receiver_name, content, is_read, created_at FROM memos WHERE receiver_name = ? ORDER BY id DESC;",
-            receiverName);
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (FindAccountIdByAvatarName(id) is { } owner) return owner;
+        foreach (var r in _db.Query("SELECT name, account_id FROM avatars WHERE substr(name, 1, length(?)) = ? COLLATE NOCASE;", id, id))
+            if (string.Equals(Program.TruncateCp949((string)r["name"]!, 15), id, StringComparison.OrdinalIgnoreCase)) return (string)r["account_id"]!;
+        return _db.Query("SELECT id FROM accounts WHERE id = ?;", id).SingleOrDefault()?["id"] as string;
+    }
+
+    /// <summary>접속하지 않은 계정에 전할 쪽지를 보관한다. 정한 수를 넘으면 보관하지 않고 false.</summary>
+    internal bool KeepMemo(string senderName, string receiverName, string account, string content, int max, int maxPerSender)
+        => _db.Transaction(() =>
+        {
+            var waiting = _db.Query("SELECT sender_name FROM memos WHERE to_account = ? AND is_read = 0;", account);
+            if (waiting.Count >= max || waiting.Count(r => string.Equals((string)r["sender_name"]!, senderName, StringComparison.OrdinalIgnoreCase)) >= maxPerSender) return false;
+            _db.Execute("INSERT INTO memos (sender_name, receiver_name, content, to_account) VALUES (?, ?, ?, ?);",
+                senderName, receiverName, SealText(content, MemoContext(senderName, receiverName)), account);
+            return true;
+        });
+
+    /// <summary>아직 전하지 못한 보관 쪽지. 오래된 것부터.</summary>
+    internal List<MemoRecord> GetKeptMemos(string account)
+        => ReadMemos("to_account = ? AND is_read = 0 ORDER BY id", account);
+
+    public List<MemoRecord> GetMemos(string receiverName) => ReadMemos("receiver_name = ? ORDER BY id DESC", receiverName);
+
+    private List<MemoRecord> ReadMemos(string condition, string value)
+    {
+        var rows = _db.Query($"SELECT id, sender_name, receiver_name, content, is_read, created_at FROM memos WHERE {condition};", value);
         var list = new List<MemoRecord>(rows.Count);
         foreach (var r in rows)
         {

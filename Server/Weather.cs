@@ -44,6 +44,9 @@ internal sealed record TownWeather(int Terms, int Periods, ushort[] Cells)
         return bytes;
     }
 
+    /// <summary>하루 종일 같은 날씨. 하늘색은 실제 시각을 따른다.</summary>
+    internal static TownWeather Always(int cell) => new(1, 24, [.. Enumerable.Repeat((ushort)cell, 24)]);
+
     /// <summary>그 시각의 하늘 단계(0~47)와 날씨 칸.</summary>
     internal (int Step, ushort Cell) At(DateTime utcNow)
     {
@@ -98,6 +101,36 @@ public static partial class Program
     {
         repo.SetTownWeather(towns, weather);
         foreach (string town in towns) world.Weather[town] = weather;
+    }
+
+    /// <summary>
+    /// 채팅마을(지도와 방 안)의 /날씨. 배포된 클라에는 운영자 날씨 창의 그림이 없어 이 명령으로 바꾼다.
+    /// "/날씨" 는 누구나 지금 날씨를 보고, "/날씨 비 많음", "/날씨 전체 눈" 은 운영자만 쓴다. 본인에게만 답한다. 이 명령이 아니면 null.
+    /// </summary>
+    private static async Task<string[]?> WeatherCommandAsync(ClientSession session, string text, WorldState world)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (words.Length == 0 || words[0] != "/날씨") return null;
+        string town = session.CurrentAgent;
+        bool allowed = session.AccountId is { } account && world.Operators.Contains(account);
+        string now = $"[날씨] 지금 {WeatherForecast.Describe(WeatherOf(world, town).At(DateTime.UtcNow).Cell)}";
+        string[] usage = ["예) /날씨 비 많음, /날씨 전체 눈, /날씨 맑음", "종류: 비 눈 안개 구름 반디", "양: 적음 약간 보통 많음"];
+        if (words.Length == 1) return allowed ? [now, .. usage] : [now];
+        if (!allowed) return ["[날씨] 운영자만 바꿀 수 있습니다."];
+
+        bool all = words[1] == "전체";
+        if (WeatherForecast.ParseWords(words[(all ? 2 : 1)..]) is not { } cell) return ["[날씨] 알 수 없는 날씨입니다.", .. usage];
+        string? name = DefaultTownSlots.Keys.FirstOrDefault(t => t.Equals(town, StringComparison.OrdinalIgnoreCase));
+        if (world.Repo is not { } repo || name is null && !all) return ["[날씨] 이곳에서는 바꿀 수 없습니다."];
+        try { SetWeather(world, repo, all ? DefaultTownSlots.Keys : [name!], TownWeather.Always(cell)); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Weather] {town} 저장 실패: {ex.Message}");
+            return ["[날씨] 저장하지 못했습니다."];
+        }
+        Console.WriteLine($"    -> 날씨 변경 {(all ? "모든 마을" : name)}: {WeatherForecast.Describe(cell)} (운영자 {LogText(session.AccountId!)})");
+        await TickWeatherAsync(world, DateTime.UtcNow);
+        return [$"[날씨] {(all ? "모든 마을" : "이 마을")}: {WeatherForecast.Describe(cell)}"];
     }
 
     /// <summary>

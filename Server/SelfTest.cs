@@ -483,7 +483,9 @@ public static partial class SelfTest
             memoBody.CopyTo(memoPkt, 25);
             await SendFrameAsync(s, 3, memoPkt);
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)) == 0x55667788 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0x15, "Ch3 Memo op=6 to offline user -> code 0x15");
+            Assert(ch == 3 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(0, 4)) == 0x55667788 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Ch3 Memo op=6 to offline user is kept");
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 1 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 5 && ReadCString(p, 8, 16, cp949) == "test" && p[24] == 3, "sender is told that the memo was kept");
             var savedMemos = repo.GetMemos("test");
             Assert(savedMemos.Any(m => m.SenderName == "보리스" && m.Content == "채널3 쪽지 테스트!"), "Ch3 Memo saved to SQLite");
             Console.WriteLine("[PASS] 18. Channel 3 Memo Send (op=6) & SQLite Persistence");
@@ -599,6 +601,7 @@ public static partial class SelfTest
             TestDiceRelayRules();
             await RunHostileClientTestAsync(cp949);
             await RunWeatherTestAsync(cp949); // 27. 마을 날씨 — SelfTest.Weather.cs
+            await RunMemoTestAsync(cp949); // 28. 부재중 쪽지 — SelfTest.Memos.cs
             Console.WriteLine("\n[ALL SELF-TESTS PASSED!]");
         }
         finally
