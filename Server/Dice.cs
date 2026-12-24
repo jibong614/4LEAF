@@ -787,10 +787,14 @@ public static partial class Program
     /// <summary>봇이 차례를 받고 자동 진행할 때까지의 간격(화면을 따라갈 수 있게 조금 둔다).</summary>
     internal static readonly TimeSpan D1BotDelay = TimeSpan.FromSeconds(2);
 
+    /// <summary>3004 의 kind 3: 콤비·파티로 진행할지 묻는 투표(41013710). 3006 을 받으면 클라가 열린 창을 가결로 닫는다.</summary>
+    private const uint D1VoteBarrier = 3;
+
     /// <summary>배리어가 풀린 직후: 지금 차례가 봇이면 잠시 뒤 3006 을 보내도록 예약한다.</summary>
     private static void D1ScheduleBotLocked(D1Room r)
     {
-        bool botTurn = r.TurnIdx >= 0 && r.TurnIdx < r.Players.Count && r.Players[r.TurnIdx].IsBot;
+        // 봇 차례의 투표는 같은 팀 사람이 답한다. 관계없는 클라는 스스로 찬성을 보내므로 봇이 재촉할 일이 없다
+        bool botTurn = r.BarrierKind != D1VoteBarrier && r.TurnIdx >= 0 && r.TurnIdx < r.Players.Count && r.Players[r.TurnIdx].IsBot;
         // 7은 일반 선택, 8~10은 방향 선택이다. 한 명일 때만 선택 대기를 줄인다.
         bool soloChoice = r.Active.Count == 1 && r.BarrierKind is >= 7 and <= 10;
         r.BotFollowUp = botTurn && soloChoice;

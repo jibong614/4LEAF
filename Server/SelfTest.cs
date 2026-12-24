@@ -602,6 +602,7 @@ public static partial class SelfTest
             await RunHostileClientTestAsync(cp949);
             await RunWeatherTestAsync(cp949); // 27. 마을 날씨 — SelfTest.Weather.cs
             await RunMemoTestAsync(cp949); // 28. 부재중 쪽지 — SelfTest.Memos.cs
+            await RunAttendanceTestAsync(cp949); // 29. 출석 FP — SelfTest.Attendance.cs
             Console.WriteLine("\n[ALL SELF-TESTS PASSED!]");
         }
         finally

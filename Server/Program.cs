@@ -39,6 +39,8 @@ public sealed class ClientSession
     public bool IsOperator { get; set; }          // 로그인 플래그 bit1 (FOURLEAF_OPERATORS 에 있는 계정)
     internal volatile int ShownWeather = -1;      // 마을 지도에 마지막으로 보낸 날씨. 지도 채널이 닫혀 있으면 -1
     internal bool MemosDelivered { get; set; }    // 접속하지 않은 동안 온 쪽지를 이번 접속에서 전했다
+    internal volatile string? AttendanceDay;      // 이번 접속에서 출석을 처리한 한국 날짜
+    internal int UnseenAttendanceFp;              // 받았지만 아직 화면에 알리지 않은 출석 FP
     internal string? WeatherTown { get; set; }    // 운영자 날씨 창이 마지막으로 조회한 마을 = 창에서 고른 마을
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
     public byte ChatDir { get; set; }             // 채팅방 방향(1 = 좌우 반전)
@@ -174,7 +176,7 @@ public static partial class Program
             while (true)
             {
                 await Task.Delay(1000);
-                try { await TickHallsAsync(world); await TickD1Async(world, DateTimeOffset.UtcNow); await TickWeatherAsync(world, DateTime.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Tick] {ex}"); }
+                try { await TickHallsAsync(world); await TickD1Async(world, DateTimeOffset.UtcNow); await TickWeatherAsync(world, DateTime.UtcNow); TickAttendance(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Tick] {ex}"); }
             }
         });
         var listener = new TcpListener(config.BindAddress, port);
@@ -286,6 +288,7 @@ public static partial class Program
                         {
                             await RegionOnCh10OpenAsync(session, world);
                             await DeliverKeptMemosAsync(session, repo);
+                            await ShowAttendanceAsync(session);
                         }
                         // SpeechHall/SeminarHall: Ch10 op0/op1 -> 클라가 Ch11 을 연다
                         else if (arg == 10 && GetHallKind(session.CurrentAgent) != HallKind.None && session.Avatar is not null)
@@ -542,13 +545,8 @@ public static partial class Program
                             MigrateLegacyCards(av.Id, repo, world.Catalog);
                             av = EnsureSeasonalUniform(av, repo);
                             av = SyncBagAndEquipBlobs(av, repo, sort: true);
-                            if (world.AttendanceFp > 0)
-                            {
-                                var day = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(9))
-                                    .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-                                av = repo.AwardPoints(av, 0, world.AttendanceFp, $"Attendance {day}", day);
-                            }
-                            session.Avatar = av;
+                            session.Avatar = GiveAttendance(session, av, repo, world.AttendanceFp, KstDay(DateTimeOffset.UtcNow));
+                            av = session.Avatar;
                             session.ConnectedAt = DateTimeOffset.UtcNow;
                             session.SessionGpAwarded = false;
                             var resp = new byte[8 + 288];

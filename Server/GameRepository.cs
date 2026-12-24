@@ -735,24 +735,30 @@ CREATE TABLE IF NOT EXISTS memos (
         else _db.Execute("UPDATE avatar_cards SET quantity = ? WHERE id = ?;", quantity, cardRowId);
     }
 
-    public AvatarRecord AwardPoints(AvatarRecord av, int gp, int fp, string reason, string? attendanceDay = null)
-        => _db.Transaction(() =>
-        {
-            var row = _db.Query(@"SELECT v.gp, v.fp, a.last_attendance_kst FROM avatars v
-                JOIN accounts a ON a.id = v.account_id WHERE v.id = ? AND a.id = ?", av.Id, av.AccountId).SingleOrDefault();
-            if (row is null) return av;
-            var current = av with { Gp = Convert.ToUInt32(row["gp"]), Fp = Convert.ToUInt16(row["fp"]) };
-            if (attendanceDay != null && string.CompareOrdinal(row["last_attendance_kst"] as string, attendanceDay) >= 0)
-                return current;
-            // FP가 상한에 가까워도 GP는 전액 지급하고 실제 지급분만 기록한다.
-            int credit = Math.Clamp(fp, 0, ushort.MaxValue - current.Fp);
-            if (gp == 0 && credit == 0) return current;
-            var result = AdjustPointsCore(av.Id, gp, credit, reason);
-            if (!result.Ok) return current;
-            if (attendanceDay != null)
-                _db.Execute("UPDATE accounts SET last_attendance_kst = ? WHERE id = ?", attendanceDay, av.AccountId);
-            return current with { Gp = result.NewGp, Fp = result.NewFp };
-        });
+    public AvatarRecord AwardPoints(AvatarRecord av, int gp, int fp, string reason)
+        => _db.Transaction(() => AwardPointsCore(av, gp, fp, reason, null).Avatar);
+
+    /// <summary>한국 날짜 day 의 출석 FP. 계정당 하루 한 번만 주고, 실제로 준 FP 를 함께 돌려준다(이미 받았으면 0).</summary>
+    public (AvatarRecord Avatar, int PaidFp) AwardAttendance(AvatarRecord av, int fp, string day)
+        => _db.Transaction(() => AwardPointsCore(av, 0, fp, $"Attendance {day}", day));
+
+    private (AvatarRecord Avatar, int PaidFp) AwardPointsCore(AvatarRecord av, int gp, int fp, string reason, string? attendanceDay)
+    {
+        var row = _db.Query(@"SELECT v.gp, v.fp, a.last_attendance_kst FROM avatars v
+            JOIN accounts a ON a.id = v.account_id WHERE v.id = ? AND a.id = ?", av.Id, av.AccountId).SingleOrDefault();
+        if (row is null) return (av, 0);
+        var current = av with { Gp = Convert.ToUInt32(row["gp"]), Fp = Convert.ToUInt16(row["fp"]) };
+        if (attendanceDay != null && string.CompareOrdinal(row["last_attendance_kst"] as string, attendanceDay) >= 0)
+            return (current, 0);
+        // FP가 상한에 가까워도 GP는 전액 지급하고 실제 지급분만 기록한다.
+        int credit = Math.Clamp(fp, 0, ushort.MaxValue - current.Fp);
+        if (gp == 0 && credit == 0) return (current, 0);
+        var result = AdjustPointsCore(av.Id, gp, credit, reason);
+        if (!result.Ok) return (current, 0);
+        if (attendanceDay != null)
+            _db.Execute("UPDATE accounts SET last_attendance_kst = ? WHERE id = ?", attendanceDay, av.AccountId);
+        return (current with { Gp = result.NewGp, Fp = result.NewFp }, credit);
+    }
 
     public (bool Ok, uint NewGp, ushort NewFp) AdjustPoints(long avatarId, int deltaGp, int deltaFp, string reason)
         => _db.Transaction(() => AdjustPointsCore(avatarId, deltaGp, deltaFp, reason));

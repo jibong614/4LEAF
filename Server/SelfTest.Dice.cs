@@ -432,6 +432,24 @@ public static partial class SelfTest
         await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
         await ExpectAsync(s, 10, 3006, "bot turn -> 3006 auto");
 
+        // 전투의 방어 굴림은 3004 [2][방어자] 다(41010B26). 사람이 봇을 공격하면 방어자인 봇이 곧바로 굴린다
+        await SendFrameAsync(s, 10, Req(3004, 2, 1));
+        await ExpectAsync(s, 10, 3003, "barrier (bot defends) -> 3003");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        await ExpectAsync(s, 10, 3006, "bot defence -> 3006 auto");
+
+        // 봇 차례의 콤비·파티 투표(kind 3)는 사람이 답할 때까지 기다린다 (다음 프레임이 곧바로 투표 결과여야 한다)
+        await SendFrameAsync(s, 10, Req(3004, 3, 1));
+        await ExpectAsync(s, 10, 3003, "barrier (vote on bot turn) -> 3003");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        await SendFrameAsync(s, 10, Req(3002));
+        p = await ExpectAsync(s, 10, 3000, "bot does not close the vote window");
+        Assert(U32At(p, 4) == 5, "the human's refusal counts");
+        await SendFrameAsync(s, 10, Req(3004, 3, 1));
+        await ExpectAsync(s, 10, 3003, "barrier (unanswered vote) -> 3003");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow.AddSeconds(Program.D1InputTimeoutSec + 1));
+        await ExpectAsync(s, 10, 3006, "unanswered vote closes at the usual timeout");
+
         // 사람 차례(gameIdx 0)면 봇 자동 진행이 없다 (다음 프레임이 곧바로 2000 중계여야 한다)
         await SendFrameAsync(s, 10, Req(3004, 7, 0));
         await ExpectAsync(s, 10, 3003, "barrier (human turn) -> 3003");
@@ -443,6 +461,9 @@ public static partial class SelfTest
         var items = DiceItems.Load(ServerConfig.Load().ClientDir, cp949);
         Assert(items.Count == 21 && items.Sum(c => c.Weight) == 64 && items[7] is { Name: "어빌리티 25", Type: 8 }, "item cards from CRD.pak");
         Assert(DiceItems.DealStartingHands(1, 2, items) is [[13, 1, 9], { Count: 3 }], "starting hand matches the client's deal");
+        // 2026-12-25 실제 게임 화면에서 본 손패(seed 153921984, 아래부터)와 봇이 쓴 카드(1번 어빌리티 25)
+        Assert(DiceItems.DealStartingHands(153921984, 2, items).Select(h => string.Join(",", h.Select(c => items[c].Name)))
+            .SequenceEqual(["여신의 신발,어빌리티 50 감소,아마겟돈", "지혜의반지,어빌리티 25,4칸 전후진"]), "starting hands match a real game");
         Assert(DiceItems.DealStartingHands(1, 1, []) is [{ Count: 0 }] && DiceItems.Load("Z:/none", cp949).Count == 0, "no item file -> no hands");
         Assert(room.BotHands is [{ Count: 0 }, _], "only bots have tracked hands");
 

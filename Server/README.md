@@ -6,7 +6,7 @@
 - 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
 - 창에서 켜고 관리하기: [Manager](../Manager/README.md) (WPF)
 - 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
-- 셀프 테스트 실행: `FourLeafServer.exe --test` (44개 통합 테스트, Docker 실행은 아래 참고)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (45개 통합 테스트, Docker 실행은 아래 참고)
 - 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
@@ -14,6 +14,7 @@
 - [MainFrame.cs](MainFrame.cs): Ch3(친구찾기·쪽지·마법가방·날씨)와 Ch1 서버 푸시
 - [Regions.cs](Regions.cs): 월드맵·켈티카의 거리·이벤트홀·사무실·채팅/주사위 지역(화면별 op 표)
 - [ChatTown.cs](ChatTown.cs): 채팅마을 지도·채팅방(방 만들기, 방 설정, 귓속말, 강퇴, 금지)
+- [Attendance.cs](Attendance.cs): 출석 FP 지급과 안내
 - [Memos.cs](Memos.cs): 쪽지 보내기, 부재중 쪽지 보관과 전달
 - [Weather.cs](Weather.cs): 채팅마을 날씨 시간표, 운영자 조회·설정과 채팅 명령 `/날씨`, 마을 지도 전달
 - [WeatherForecast.cs](WeatherForecast.cs): 서울 날씨 예보를 마을 날씨 값으로 바꾸기(매니저와 함께 씀)
@@ -26,7 +27,7 @@
 - [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 44개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 45개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
