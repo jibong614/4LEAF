@@ -10,6 +10,7 @@ public partial class SkinDialog : Window
     private SkinDialog(Window owner, string text, MessageBoxButton buttons, bool input)
     {
         InitializeComponent();
+        TitleBar.Match(this);
         Owner = owner;
         Head.Text = input ? "메시지 보내기" : "확인";
         Body.Text = text;

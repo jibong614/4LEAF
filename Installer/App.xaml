@@ -3,34 +3,31 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnMainWindowClose">
   <Application.Resources>
-    <SolidColorBrush x:Key="Green" Color="#2E7D32" />
-    <SolidColorBrush x:Key="GreenDark" Color="#1B5E20" />
-    <SolidColorBrush x:Key="GreenSoft" Color="#E8F5E9" />
-    <SolidColorBrush x:Key="Ink" Color="#1F2A24" />
-    <SolidColorBrush x:Key="Muted" Color="#5F6B64" />
-    <SolidColorBrush x:Key="Line" Color="#DDE5DF" />
-    <SolidColorBrush x:Key="Danger" Color="#C62828" />
+    <SolidColorBrush x:Key="Green" Color="#1F7A45" />
+    <SolidColorBrush x:Key="GreenDark" Color="#196539" />
+    <SolidColorBrush x:Key="GreenSoft" Color="#E3EFE7" />
+    <SolidColorBrush x:Key="Ink" Color="#262626" />
+    <SolidColorBrush x:Key="Muted" Color="#5C5C5C" />
+    <SolidColorBrush x:Key="Line" Color="#CFCFCF" />
+    <SolidColorBrush x:Key="Danger" Color="#B3261E" />
 
-    <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="White" />
+    <!-- 단계는 상자로 감싸지 않고 위쪽 구분선으로만 나눈다 -->
+    <Style x:Key="Step" TargetType="Border">
       <Setter Property="BorderBrush" Value="{StaticResource Line}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="Padding" Value="20,18" />
-      <Setter Property="Margin" Value="0,0,0,14" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+      <Setter Property="Padding" Value="0,16,0,22" />
     </Style>
 
-    <Style x:Key="Badge" TargetType="Border">
+    <Style x:Key="StepNumber" TargetType="TextBlock">
       <Setter Property="Width" Value="30" />
-      <Setter Property="Height" Value="30" />
-      <Setter Property="CornerRadius" Value="15" />
-      <Setter Property="Background" Value="#B0BEC5" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
       <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,0,14,0" />
     </Style>
 
     <Style x:Key="StepTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="17" />
+      <Setter Property="FontSize" Value="16" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="Foreground" Value="{StaticResource Ink}" />
     </Style>
@@ -43,15 +40,14 @@
     </Style>
 
     <Style x:Key="BaseButton" TargetType="Button">
-      <Setter Property="Padding" Value="16,8" />
+      <Setter Property="Padding" Value="14,6" />
       <Setter Property="Margin" Value="0,0,8,0" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                    BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
@@ -70,13 +66,14 @@
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
       <Setter Property="Background" Value="{StaticResource Green}" />
       <Setter Property="Foreground" Value="White" />
-      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource Green}" />
+      <Setter Property="BorderThickness" Value="1" />
     </Style>
 
     <Style x:Key="Secondary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-      <Setter Property="Background" Value="White" />
+      <Setter Property="Background" Value="#F3F3F3" />
       <Setter Property="Foreground" Value="{StaticResource Ink}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+      <Setter Property="BorderBrush" Value="#A6A6AB" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
   </Application.Resources>

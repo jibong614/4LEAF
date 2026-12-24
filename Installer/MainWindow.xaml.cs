@@ -260,13 +260,13 @@ namespace FourLeafInstaller
 
         private void SetStep(int step, StepState state)
         {
-            var (badge, text) = step == 1 ? (Badge1, BadgeText1) : step == 2 ? (Badge2, BadgeText2) : (Badge3, BadgeText3);
+            var number = step == 1 ? StepNumber1 : step == 2 ? StepNumber2 : StepNumber3;
             switch (state)
             {
-                case StepState.Pending: badge.Background = new SolidColorBrush(Color.FromRgb(0xB0, 0xBE, 0xC5)); text.Text = step.ToString(); break;
-                case StepState.Active: badge.Background = (Brush)FindResource("Green"); text.Text = step.ToString(); break;
-                case StepState.Done: badge.Background = (Brush)FindResource("GreenDark"); text.Text = "✓"; break;
-                case StepState.Error: badge.Background = (Brush)FindResource("Danger"); text.Text = "!"; break;
+                case StepState.Pending: number.Foreground = (Brush)FindResource("Muted"); number.Text = step.ToString(); break;
+                case StepState.Active: number.Foreground = (Brush)FindResource("Green"); number.Text = step.ToString(); break;
+                case StepState.Done: number.Foreground = (Brush)FindResource("GreenDark"); number.Text = "✓"; break;
+                case StepState.Error: number.Foreground = (Brush)FindResource("Danger"); number.Text = "!"; break;
             }
         }
 

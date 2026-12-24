@@ -17,6 +17,7 @@ public partial class SkinWindow : ManagerWindow
     internal SkinWindow(ServerController server, ManagerSettings prefs) : base(server, prefs)
     {
         InitializeComponent();
+        TitleBar.Match(this);
         _towns = new(Towns.All.Select(t => new TownItem(t)));
         TownList.ItemsSource = _towns;
         Setup();

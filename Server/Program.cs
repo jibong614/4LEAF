@@ -38,6 +38,7 @@ public sealed class ClientSession
     public string? OfficeSearchId { get; set; }   // 사무실 회원 검색 직후의 대상 ID (같은 ID 의 Ch3 op5 를 접속 위치 조회로 본다)
     public bool IsOperator { get; set; }          // 로그인 플래그 bit1 (FOURLEAF_OPERATORS 에 있는 계정)
     internal volatile int ShownWeather = -1;      // 마을 지도에 마지막으로 보낸 날씨. 지도 채널이 닫혀 있으면 -1
+    internal string? WeatherTown { get; set; }    // 운영자 날씨 창이 마지막으로 조회한 마을 = 창에서 고른 마을
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
     public byte ChatDir { get; set; }             // 채팅방 방향(1 = 좌우 반전)
     public readonly SemaphoreSlim SendLock = new(1, 1);

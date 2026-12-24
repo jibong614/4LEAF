@@ -4,7 +4,7 @@
         Title="4LEAF 서버 관리" Width="440" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Editor}"
         FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-  <HeaderedContentControl Style="{StaticResource Dialog}" Margin="14">
+  <HeaderedContentControl Style="{StaticResource Dialog}" Margin="18,16">
     <HeaderedContentControl.Header><TextBlock x:Name="Head" /></HeaderedContentControl.Header>
     <StackPanel>
       <TextBlock x:Name="Body" TextWrapping="Wrap" LineHeight="20" />

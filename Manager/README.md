@@ -65,6 +65,15 @@ dotnet build Manager -c Release
 
 두 값 모두 0~65535 범위에서 설정할 수 있습니다. 0으로 저장하면 해당 보상을 끕니다.
 
+## 채팅마을 날씨
+
+**설정 → 프로그램 → 채팅마을 날씨**가 켜져 있으면 서울 날씨를 하루 두 번, 한국 시각 6시와 18시에 받아 모든 채팅마을에 적용합니다. 기본은 켜짐입니다. 그 시각에 매니저나 서버가 꺼져 있었으면 다음에 둘 다 켜졌을 때 적용합니다. 받지 못하면 10분 뒤에 다시 시도합니다.
+
+- 한 번에 앞으로 24시간의 시간별 예보를 넣습니다. 비·눈·안개·구름의 양이 매시 바뀌며 매니저를 꺼도 서버에 남습니다. 24시간이 지나도록 새로 받지 못하면 같은 표를 되풀이합니다.
+- 게임의 날씨 창에서 정한 날씨는 다음 적용 때 덮어씁니다. 직접 정한 날씨를 유지하려면 끄고 저장합니다.
+- **지금 적용**은 켜짐 여부와 상관없이 바로 받아 적용합니다.
+- 자료는 [Open-Meteo](https://open-meteo.com/)(CC BY 4.0)에서 받습니다. 가입이나 키가 필요 없고 비상업용으로 무료입니다. 보내는 정보는 서울 좌표뿐입니다.
+
 ## 운영 모니터링
 
 - **공개 채팅 감시**에서 감시 단어를 한 줄에 하나씩 입력하고 저장합니다. 중복을 빼고 최대 10,000개를 등록할 수 있습니다. 등록 이후 공개 채팅에서 일치한 계정, 아바타, 장소와 발췌를 확인할 수 있습니다. 귓속말·쪽지·팀 채팅은 감시 대상에서 제외합니다.
@@ -95,12 +104,14 @@ dotnet build Manager -c Release
 
 동작은 [ManagerWindow.cs](ManagerWindow.cs), 배치는 [Skin/SkinWindow.xaml](Skin/SkinWindow.xaml) 한 곳에 있습니다. 화면에는 `ManagerWindow` 가 이름으로 찾는 부품이 모두 있어야 합니다.
 
-색상 모드는 [Skin/SimpleDark.xaml](Skin/SimpleDark.xaml), [Skin/SimpleLight.xaml](Skin/SimpleLight.xaml)에서 정의합니다. 두 모드가 [Skin/SimpleStyles.xaml](Skin/SimpleStyles.xaml)의 컨트롤 스타일을 공유합니다. 이전 4Leaf 테마의 리소스 로더와 스타일은 매니저 빌드에서 제외합니다.
+색상 모드는 [Skin/SimpleDark.xaml](Skin/SimpleDark.xaml), [Skin/SimpleLight.xaml](Skin/SimpleLight.xaml)에서 정의합니다. 두 모드가 [Skin/SimpleStyles.xaml](Skin/SimpleStyles.xaml)의 컨트롤 스타일을 공유합니다. 이전 4Leaf 테마의 리소스 로더와 스타일은 매니저 빌드에서 제외합니다. 제목 표시줄은 [Skin/TitleBar.cs](Skin/TitleBar.cs)가 화면 색에 맞춥니다(Windows 11).
+
+화면을 고칠 때는 영역을 상자로 감싸지 않습니다. 제목 줄(`Dialog`)과 구분선으로 나누고, 테두리는 표·목록·입력 칸·단추에만 씁니다. 모서리는 직각이고 강조색은 주요 단추와 선택 표시에만 씁니다.
 
 ## 서버와의 연결
 
 서버([Server/Admin.cs](../Server/Admin.cs))의 로컬 파이프 `FourLeafServer.Admin.{포트}` 로 JSON 한 줄씩 주고받습니다. 같은 Windows 사용자만 접속할 수 있고 네트워크 포트는 열지 않습니다.
-자료형은 [Server/AdminModels.cs](../Server/AdminModels.cs), 상품 가격표는 [Server/ItemCatalog.cs](../Server/ItemCatalog.cs) 와 [Server/ShopRules.cs](../Server/ShopRules.cs) 를 함께 씁니다. 설정은 `Server\server-settings.json` 에 저장되어 배치 파일로 켠 서버에도 적용됩니다(git 에는 올리지 않음).
+자료형은 [Server/AdminModels.cs](../Server/AdminModels.cs), 상품 가격표는 [Server/ItemCatalog.cs](../Server/ItemCatalog.cs) 와 [Server/ShopRules.cs](../Server/ShopRules.cs), 날씨 변환은 [Server/WeatherForecast.cs](../Server/WeatherForecast.cs) 를 함께 씁니다. 설정은 `Server\server-settings.json` 에 저장되어 배치 파일로 켠 서버에도 적용됩니다(git 에는 올리지 않음).
 
 **Docker 로 켠 서버는 관리할 수 없습니다.** 같은 포트를 쓰므로 `Server` 폴더에서 `docker compose stop server` 로 끈 뒤 시작하세요.
 Docker 서버의 계정은 볼륨 `fourleaf-data` 에, 여기서 켠 서버의 계정은 `Server\4leaf.db` 에 있어 서로 다릅니다.

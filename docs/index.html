@@ -10,99 +10,89 @@
 <meta property="og:image" content="https://jibong614.github.io/4LEAF/screenshots/worldmap.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍀</text></svg>">
 <style>
-  :root {
-    --bg: #f4f7ff; --ink: #1d2340; --muted: #5b6382; --card: #ffffff; --line: #dde3f5;
-    --blue: #5d7fd6; --blue-dark: #3f5fb8; --sky: #a9bdf0; --leaf: #3fae5a; --leaf-dark: #2b8a43;
-    --warn-bg: #fff7e6; --warn-line: #f3c56b; --code: #1f2540;
-    --radius: 14px; --shadow: 0 10px 30px rgba(45, 65, 140, .12);
-  }
+  /* 상자·그림자·둥근 모서리 없이 글과 구분선으로만 나눈다 */
+  :root { --bg: #ffffff; --ink: #1f1f1f; --muted: #5a5a5a; --line: #d4d4d4; --side: #f4f4f2;
+          --leaf: #1f7a45; --leaf-dark: #196539; --code: #242424; color-scheme: light dark; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #11152a; --ink: #e8ecff; --muted: #a4acd0; --card: #1a2040; --line: #2c3563;
-            --sky: #2a3a78; --warn-bg: #2b2412; --warn-line: #8a6a22; --code: #0b0e1d; --shadow: 0 10px 30px rgba(0,0,0,.35); }
+    :root { --bg: #1b1b1b; --ink: #e4e4e4; --muted: #a6a6a6; --line: #3c3c3c; --side: #252525; --leaf: #6fbf8b; --leaf-dark: #8bd0a3; --code: #111111; }
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
+  body { margin: 0; background: var(--bg); color: var(--ink); word-break: keep-all; overflow-wrap: break-word;
          font: 16px/1.7 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
-  a { color: var(--blue); }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  a { color: var(--leaf); }
+  a:hover { color: var(--leaf-dark); }
+  code { font: .9em ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 20px; }
 
   /* 상단 */
-  header.top { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(10px);
-               background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 1px solid var(--line); }
-  header.top .wrap { display: flex; align-items: center; gap: 18px; height: 56px; }
-  .brand { font-weight: 800; letter-spacing: -.02em; text-decoration: none; color: var(--ink); }
-  nav { margin-left: auto; display: flex; gap: 16px; font-size: 14px; }
+  header.top { border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; gap: 18px; height: 52px; }
+  .brand { font-weight: 700; text-decoration: none; color: var(--ink); }
+  nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
   nav a { color: var(--muted); text-decoration: none; }
-  nav a:hover { color: var(--ink); }
+  nav a:hover { color: var(--ink); text-decoration: underline; }
 
   /* 첫 화면 */
-  .hero { padding: 64px 0 40px; background:
-            radial-gradient(1200px 400px at 50% -80px, var(--sky), transparent 70%); }
-  .hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
-  .badge { display: inline-block; font-size: 13px; font-weight: 700; color: var(--leaf-dark);
-           background: color-mix(in srgb, var(--leaf) 14%, transparent); padding: 4px 10px; border-radius: 99px; }
-  h1 { font-size: clamp(30px, 4.4vw, 46px); line-height: 1.2; letter-spacing: -.03em; margin: 14px 0 12px; }
-  h1 em { font-style: normal; color: var(--leaf); }
-  .lead { color: var(--muted); font-size: 18px; margin: 0 0 26px; }
-  .cta { display: flex; flex-wrap: wrap; gap: 12px; }
-  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 12px;
-         font-weight: 700; text-decoration: none; border: 1px solid transparent; cursor: pointer; font-size: 16px; }
-  .btn.primary { background: var(--leaf); color: #fff; box-shadow: 0 6px 18px color-mix(in srgb, var(--leaf) 40%, transparent); }
-  .btn.primary:hover { background: var(--leaf-dark); }
-  .btn.ghost { background: var(--card); color: var(--ink); border-color: var(--line); }
-  .btn.ghost:hover { border-color: var(--blue); }
-  .hint { font-size: 13px; color: var(--muted); margin-top: 12px; }
-  .shot { border-radius: var(--radius); box-shadow: var(--shadow); width: 100%; height: auto; display: block;
-          border: 1px solid var(--line); image-rendering: auto; }
+  .hero { padding: 48px 0 36px; }
+  .hero .wrap { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 40px; align-items: start; }
+  .kind { font-size: 14px; color: var(--muted); margin: 0; }
+  h1 { font-size: clamp(26px, 3.4vw, 36px); line-height: 1.3; letter-spacing: -.02em; margin: 6px 0 14px; }
+  .lead { margin: 0 0 22px; }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+  .btn { padding: 10px 18px; background: #1f7a45; color: #fff; font-weight: 700; text-decoration: none; }
+  .btn:hover { background: #196539; color: #fff; }
+  .hint { font-size: 14px; color: var(--muted); margin: 14px 0 0; }
+  .shot { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
 
-  .notice { margin: 0 auto; max-width: 1080px; padding: 0 20px; }
-  .notice div { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: var(--radius);
-                padding: 14px 18px; font-size: 15px; }
+  .notice p { margin: 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 15px; }
 
-  section { padding: 64px 0 8px; }
-  h2 { font-size: 28px; letter-spacing: -.02em; margin: 0 0 8px; }
-  .sub { color: var(--muted); margin: 0 0 28px; }
+  section { padding: 48px 0 0; }
+  h2 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
 
   /* 스크린샷 */
-  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
-  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-           padding: 12px; box-shadow: var(--shadow); }
-  figure img { width: 100%; height: 300px; object-fit: contain; border-radius: 8px; background: #0f1330; display: block; }
-  figcaption { font-size: 14px; color: var(--muted); padding: 10px 4px 2px; }
+  .gallery { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 28px 24px; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: 330px; object-fit: contain; background: var(--side); border: 1px solid var(--line); display: block; }
+  figcaption { font-size: 14px; color: var(--muted); padding-top: 8px; }
   figcaption b { color: var(--ink); }
 
-  /* 기능 */
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .card { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 14px; }
-  .card h3 { margin: 0 0 6px; font-size: 17px; }
-  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  /* 기능: 이름과 설명을 나란히 둔 목록 */
+  dl.features { margin: 0; border-top: 1px solid var(--line); }
+  dl.features div { display: grid; grid-template-columns: 180px minmax(0,1fr); gap: 20px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  dt { font-weight: 700; }
+  dd { margin: 0; }
 
   /* 설치 */
-  .install { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 20px; }
+  .install { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 40px; }
+  .install h3 { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 16px; }
   ol.steps { margin: 0; padding-left: 22px; }
-  ol.steps li { margin-bottom: 10px; }
-  .codebox { position: relative; background: var(--code); color: #d8e0ff; border-radius: 12px; padding: 16px 64px 16px 16px;
-             font: 13px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; overflow-x: auto; white-space: pre; }
-  .copy { position: absolute; top: 8px; right: 8px; font: 600 12px system-ui; padding: 5px 10px; border-radius: 8px;
-          border: 1px solid #3a4475; background: #2a3260; color: #fff; cursor: pointer; }
-  .need { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
-  .chip { font-size: 13px; background: var(--card); border: 1px solid var(--line); padding: 4px 10px; border-radius: 99px; }
+  ol.steps li { margin-bottom: 8px; }
+  .codebox { position: relative; background: var(--code); color: #e4e4e4; padding: 44px 14px 14px;
+             font: 13px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .copy { position: absolute; top: 0; right: 0; font: 13px "Malgun Gothic", system-ui, sans-serif; padding: 6px 14px;
+          border: 0; background: #444; color: #fff; cursor: pointer; }
+  .copy:hover { background: #555; }
 
-  details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; }
+  /* 질문 */
+  details { border-top: 1px solid var(--line); padding: 12px 0; }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
   summary { cursor: pointer; font-weight: 700; }
-  details p { color: var(--muted); margin: 10px 0 2px; font-size: 15px; }
+  details p { margin: 8px 0 4px; }
 
-  footer { margin-top: 64px; padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+  footer { margin-top: 56px; padding: 20px 0 36px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
   footer p { margin: 4px 0; }
 
   @media (max-width: 860px) {
     .hero .wrap, .install { grid-template-columns: minmax(0,1fr); }
-    .grid { grid-template-columns: 1fr 1fr; }
-    .gallery { grid-template-columns: 1fr; }
     nav { display: none; }
   }
-  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } figure img { height: 220px; } }
+  @media (max-width: 560px) {
+    .gallery { grid-template-columns: minmax(0,1fr); }
+    figure img { height: 260px; }
+    dl.features div { grid-template-columns: minmax(0,1fr); gap: 0; }
+  }
 </style>
 </head>
 <body>
@@ -123,13 +113,13 @@
 <div class="hero">
   <div class="wrap">
     <div>
-      <span class="badge">비공식 · 비영리 에뮬레이터 서버</span>
-      <h1>추억 속 <em>4LEAF</em>,<br>내 PC 에서 다시 켜 보기</h1>
+      <p class="kind">비공식 · 비영리 에뮬레이터 서버</p>
+      <h1>추억 속 4LEAF,<br>내 PC 에서 다시 켜 보기</h1>
       <p class="lead">서비스가 끝나 로그인 창에서 멈추던 4LEAF(포립) 클라이언트를, 로컬에서 도는 에뮬레이터 서버로
         다시 접속해 볼 수 있게 합니다. 월드맵, 채팅방, 상점, 주사위의 잔영까지.</p>
       <div class="cta">
-        <a class="btn primary" href="4LEAF-Setup.bat" download>⬇ 설치하기 (Windows)</a>
-        <a class="btn ghost" href="https://github.com/jibong614/4LEAF">GitHub 에서 보기</a>
+        <a class="btn" href="4LEAF-Setup.bat" download>설치하기 (Windows)</a>
+        <a href="https://github.com/jibong614/4LEAF">GitHub 에서 보기</a>
       </div>
       <p class="hint">설치기는 직접 가지고 있는 4LEAF 클라이언트 폴더에 서버를 넣어 줍니다. 게임 파일은 내려받지 않습니다.</p>
     </div>
@@ -137,14 +127,14 @@
   </div>
 </div>
 
-<div class="notice">
-  <div>⚠️ <b>이 프로젝트는 4LEAF 게임 자체가 아닙니다.</b> 게임은 원 개발사의 작품이며, 이 저장소는 원 개발사·운영사와 관계없는 개인 프로젝트입니다.
-    게임 클라이언트는 배포하지 않으므로, 예전에 설치해 두었던 클라이언트처럼 직접 가지고 있는 파일이 필요합니다.</div>
+<div class="notice wrap">
+  <p><b>이 프로젝트는 4LEAF 게임 자체가 아닙니다.</b> 게임은 원 개발사의 작품이며, 이 저장소는 원 개발사·운영사와 관계없는 개인 프로젝트입니다.
+    게임 클라이언트는 배포하지 않으므로, 예전에 설치해 두었던 클라이언트처럼 직접 가지고 있는 파일이 필요합니다.</p>
 </div>
 
 <section id="shots">
   <div class="wrap">
-    <h2>📸 스크린샷</h2>
+    <h2>스크린샷</h2>
     <p class="sub">모두 원본 클라이언트로 이 서버에 접속해 찍은 화면입니다.</p>
     <div class="gallery">
       <figure><img src="screenshots/login.png" alt="로그인 창" loading="lazy">
@@ -161,25 +151,25 @@
 
 <section id="features">
   <div class="wrap">
-    <h2>✨ 되살린 기능</h2>
+    <h2>되살린 기능</h2>
     <p class="sub">클라이언트를 분석해 서버가 주고받던 패킷을 다시 만들었습니다. 계정·아바타·가방·GP 는 SQLite 에 저장됩니다.</p>
-    <div class="grid">
-      <div class="card"><h3>🔐 로그인·가입</h3><p>입학 공지, ID 중복 확인, 회원 가입, 중복 접속 처리, 아바타 만들기·선택</p></div>
-      <div class="card"><h3>🗺️ 월드맵·지역</h3><p>켈티카의 거리, 하이아칸 채팅 지역, 기사단 지역, 이벤트홀, 사무실</p></div>
-      <div class="card"><h3>💬 채팅마을</h3><p>22개 마을, 방 만들기·입장, 채팅·이모티콘·귓속말, 방장 설정·강퇴·금지</p></div>
-      <div class="card"><h3>🛍️ 상점</h3><p>드레스샵 2곳, 악세사리·헤어·카드샵 — 진열, 가격 문의, 구매, 중고 판매</p></div>
-      <div class="card"><h3>🎤 강연·세미나홀</h3><p>강연 예약·시작·종료, 세미나 방장 기능과 보너스 GP</p></div>
-      <div class="card"><h3>🎲 주사위의 잔영</h3><p>로비, 대기실(팀·카드 덱·레디), 게임 진행 중계와 결과 보상</p></div>
-    </div>
+    <dl class="features">
+      <div><dt>로그인·가입</dt><dd>입학 공지, ID 중복 확인, 회원 가입, 중복 접속 처리, 아바타 만들기·선택</dd></div>
+      <div><dt>월드맵·지역</dt><dd>켈티카의 거리, 하이아칸 채팅 지역, 기사단 지역, 이벤트홀, 사무실</dd></div>
+      <div><dt>채팅마을</dt><dd>22개 마을, 방 만들기·입장, 채팅·이모티콘·귓속말, 방장 설정·강퇴·금지</dd></div>
+      <div><dt>상점</dt><dd>드레스샵 2곳, 악세사리·헤어·카드샵 — 진열, 가격 문의, 구매, 중고 판매</dd></div>
+      <div><dt>강연·세미나홀</dt><dd>강연 예약·시작·종료, 세미나 방장 기능과 보너스 GP</dd></div>
+      <div><dt>주사위의 잔영</dt><dd>로비, 대기실(팀·카드 덱·레디), 게임 진행 중계와 결과 보상</dd></div>
+    </dl>
   </div>
 </section>
 
 <section id="install">
   <div class="wrap">
-    <h2>🚀 설치</h2>
+    <h2>설치</h2>
     <p class="sub">Windows 10/11 에서 동작합니다.</p>
     <div class="install">
-      <div class="card">
+      <div>
         <h3>설치기로 (권장)</h3>
         <ol class="steps">
           <li><a href="4LEAF-Setup.bat" download><b>4LEAF-Setup.bat</b></a> 을 받아 <b>4Leaf.exe 가 있는 클라이언트 폴더</b>에 넣고 더블클릭합니다.</li>
@@ -188,11 +178,11 @@
           <li>.NET 10 SDK 가 있으면 서버를 창에서 켜고 관리하는 <b>4LEAF 서버 관리</b> 프로그램도 함께 설치합니다.</li>
           <li>바탕화면의 <b>4LEAF (로컬 서버)</b> 를 실행하고 <b>[가입]</b> 으로 계정을 만듭니다.</li>
         </ol>
-        <div class="need"><span class="chip">4LEAF 클라이언트(직접 보유)</span><span class="chip">Docker Desktop 또는 .NET 10 SDK</span></div>
+        <p class="hint">준비물: 4LEAF 클라이언트(직접 보유), Docker Desktop 또는 .NET 10 SDK</p>
       </div>
-      <div class="card">
+      <div>
         <h3>PowerShell 한 줄로</h3>
-        <p class="sub" style="margin:0 0 12px">클라이언트 폴더에서 PowerShell 을 열고 붙여 넣습니다.</p>
+        <p class="sub">클라이언트 폴더에서 PowerShell 을 열고 붙여 넣습니다.</p>
         <div class="codebox" id="oneliner">$w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadString('https://jibong614.github.io/4LEAF/install.ps1')<button class="copy" data-copy="oneliner">복사</button></div>
         <p class="hint">되돌리기: <code>Server\tools\client-patch\Patch-WinCore.ps1 -Restore</code> 후 <code>servers.ini.orig</code> 를 <code>servers.ini</code> 로 복사.
           설치 스크립트 내용은 <a href="install.ps1">install.ps1</a> 에서 볼 수 있습니다.</p>
@@ -203,7 +193,7 @@
 
 <section id="faq">
   <div class="wrap">
-    <h2>❓ 자주 묻는 질문</h2>
+    <h2>자주 묻는 질문</h2>
     <details><summary>게임 파일은 어디서 받나요?</summary>
       <p>이 프로젝트는 게임 클라이언트를 배포하지 않습니다. 직접 가지고 있는 클라이언트를 사용해 주세요.</p></details>
     <details><summary>WinCore.dll 패치는 무엇을 바꾸나요?</summary>

@@ -1,31 +1,32 @@
 <!-- 관리 화면의 밝은 색상 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="Title" Color="#E8EEF2" />
-  <SolidColorBrush x:Key="Editor" Color="#F2F6F8" />
-  <SolidColorBrush x:Key="Side" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="Line" Color="#D5E1E7" />
-  <SolidColorBrush x:Key="Ink" Color="#253746" />
-  <SolidColorBrush x:Key="Strong" Color="#142732" />
-  <SolidColorBrush x:Key="Navy" Color="#4B6171" />
-  <SolidColorBrush x:Key="HintInk" Color="#526879" />
-  <SolidColorBrush x:Key="BarInk" Color="#253746" />
+  <SolidColorBrush x:Key="Title" Color="#EDEDED" />
+  <SolidColorBrush x:Key="Editor" Color="#FAFAFA" />
+  <SolidColorBrush x:Key="Side" Color="#F0F0F0" />
+  <SolidColorBrush x:Key="Table" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Line" Color="#CFCFCF" />
+  <SolidColorBrush x:Key="Ink" Color="#262626" />
+  <SolidColorBrush x:Key="Strong" Color="#111111" />
+  <SolidColorBrush x:Key="Navy" Color="#454545" />
+  <SolidColorBrush x:Key="HintInk" Color="#5C5C5C" />
+  <SolidColorBrush x:Key="BarInk" Color="#262626" />
   <SolidColorBrush x:Key="CaptionInk" Color="#616161" />
-  <SolidColorBrush x:Key="Accent" Color="#086854" />
-  <SolidColorBrush x:Key="AccentHover" Color="#087C65" />
-  <SolidColorBrush x:Key="AccentDown" Color="#075442" />
+  <SolidColorBrush x:Key="Accent" Color="#1F7A45" />
+  <SolidColorBrush x:Key="AccentHover" Color="#258A50" />
+  <SolidColorBrush x:Key="AccentDown" Color="#196539" />
   <SolidColorBrush x:Key="AccentInk" Color="#FFFFFF" />
   <SolidColorBrush x:Key="Input" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="InputLine" Color="#AABAC5" />
-  <SolidColorBrush x:Key="ButtonBack" Color="#E9EFF3" />
-  <SolidColorBrush x:Key="ButtonHover" Color="#DCE8EE" />
-  <SolidColorBrush x:Key="ButtonDown" Color="#D2E0E7" />
-  <SolidColorBrush x:Key="Hover" Color="#ECF3F6" />
-  <SolidColorBrush x:Key="Picked" Color="#D4F0E8" />
-  <SolidColorBrush x:Key="Thumb" Color="#A4B7C2" />
-  <SolidColorBrush x:Key="ThumbHover" Color="#829DAA" />
+  <SolidColorBrush x:Key="InputLine" Color="#A6A6AB" />
+  <SolidColorBrush x:Key="ButtonBack" Color="#F3F3F3" />
+  <SolidColorBrush x:Key="ButtonHover" Color="#E4E4E4" />
+  <SolidColorBrush x:Key="ButtonDown" Color="#D6D6D6" />
+  <SolidColorBrush x:Key="Hover" Color="#EBEBEB" />
+  <SolidColorBrush x:Key="Picked" Color="#D3E8DA" />
+  <SolidColorBrush x:Key="Thumb" Color="#BDBDC2" />
+  <SolidColorBrush x:Key="ThumbHover" Color="#96969C" />
   <SolidColorBrush x:Key="StateOn" Color="#2E8B47" />
   <SolidColorBrush x:Key="StateBusy" Color="#A86E00" />
-  <SolidColorBrush x:Key="StateOff" Color="#526879" />
+  <SolidColorBrush x:Key="StateOff" Color="#5C5C5C" />
   <SolidColorBrush x:Key="ErrorInk" Color="#B3261E" />
 </ResourceDictionary>

@@ -160,6 +160,8 @@ public sealed record AdminRequest(string Cmd)
     public bool GpActivityOnly { get; init; }
     public int? PacketRateThreshold { get; init; }
     public int? TrafficRateThreshold { get; init; }
+    /// <summary>setWeather: 0시부터 23시까지의 마을 날씨 값.</summary>
+    public List<int>? WeatherHours { get; init; }
 }
 
 public sealed record AdminResponse(bool Ok)

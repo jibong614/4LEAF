@@ -28,6 +28,8 @@
     <!-- 상품 가격표: 품목표 읽기와 기본 가격 규칙 -->
     <Compile Include="..\Server\ItemCatalog.cs" Link="Shared\ItemCatalog.cs" />
     <Compile Include="..\Server\ShopRules.cs" Link="Shared\ShopRules.cs" />
+    <!-- 서울 날씨 예보를 마을 날씨 값으로 바꾸기 -->
+    <Compile Include="..\Server\WeatherForecast.cs" Link="Shared\WeatherForecast.cs" />
   </ItemGroup>
 
 </Project>

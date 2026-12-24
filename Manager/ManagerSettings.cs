@@ -27,6 +27,11 @@ internal sealed class ManagerSettings
     /// <summary>X 를 눌러도 꺼지지 않는다는 안내를 이미 보여 줬다.</summary>
     public bool CloseHintShown { get; set; }
 
+    /// <summary>서울 날씨를 하루 두 번(6시, 18시) 받아 모든 채팅마을에 적용한다.</summary>
+    public bool SeoulWeather { get; set; } = true;
+    /// <summary>서울 날씨를 마지막으로 적용한 시각(UTC).</summary>
+    public DateTime? SeoulWeatherAt { get; set; }
+
     private static string FilePath => Path.Combine(
         Environment.GetEnvironmentVariable("FOURLEAF_MANAGER_DATA") is { Length: > 0 } d ? d
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "4LEAF-Manager"),

@@ -780,9 +780,15 @@ CREATE TABLE IF NOT EXISTS memos (
             ? TownWeather.Parse(Convert.ToInt32(row["terms"]), Convert.ToInt32(row["periods"]), row["cells"] as byte[] ?? [])
             : null;
 
-    internal void SetTownWeather(string town, TownWeather weather)
-        => _db.Execute("INSERT OR REPLACE INTO town_weather (town, terms, periods, cells) VALUES (?, ?, ?, ?);",
-            town, weather.Terms, weather.Periods, weather.TableBytes());
+    /// <summary>여러 마을을 한꺼번에 바꾼다. 도중에 실패하면 모두 그대로 둔다.</summary>
+    internal void SetTownWeather(IEnumerable<string> towns, TownWeather weather)
+        => _db.Transaction(() =>
+        {
+            foreach (string town in towns)
+                _db.Execute("INSERT OR REPLACE INTO town_weather (town, terms, periods, cells) VALUES (?, ?, ?, ?);",
+                    town, weather.Terms, weather.Periods, weather.TableBytes());
+            return true;
+        });
 
     public long SendMemo(string senderName, string receiverName, string content)
     {

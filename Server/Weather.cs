@@ -94,10 +94,33 @@ public static partial class Program
         }
     }
 
+    private static void SetWeather(WorldState world, GameRepository repo, IReadOnlyCollection<string> towns, TownWeather weather)
+    {
+        repo.SetTownWeather(towns, weather);
+        foreach (string town in towns) world.Weather[town] = weather;
+    }
+
+    /// <summary>
+    /// 매니저의 setWeather: 시각별 24칸을 모든 마을에 적용한다. 실제 하루가 게임 속 하루가 된다(Term 1).
+    /// </summary>
+    internal static async Task<AdminResponse> SetAllWeatherAsync(WorldState world, GameRepository repo, List<int>? hours)
+    {
+        if (hours is not { Count: WeatherForecast.Hours } || hours.Any(h => h is < 0 or > ushort.MaxValue)) return Fail("날씨 값이 올바르지 않습니다.");
+        var table = new byte[WeatherForecast.Hours * 2];
+        for (int i = 0; i < hours.Count; i++) BinaryPrimitives.WriteUInt16LittleEndian(table.AsSpan(i * 2), (ushort)hours[i]);
+        if (TownWeather.Parse(1, WeatherForecast.Hours, table) is not { } weather) return Fail("날씨 값이 올바르지 않습니다.");
+        SetWeather(world, repo, DefaultTownSlots.Keys, weather);
+        Console.WriteLine($"[Admin] 모든 마을 날씨 변경 (지금 {WeatherForecast.Describe(weather.At(DateTime.UtcNow).Cell)})");
+        await TickWeatherAsync(world, DateTime.UtcNow);
+        return Done("모든 마을에 날씨를 적용했습니다.");
+    }
+
     /// <summary>
     /// 0x0A 조회 [마을 이름] → [u8 L][이름][u8 Term 수][u8 Period 수][표], 0x0B 설정 [u8 L][이름][u8 Term 수][u8 Period 수][표] → 코드만.
     /// 창의 '모든 타운' 단추(4001CBE0)는 22곳에 연달아 보내려 하지만, 전송 함수(40026A60)가 앞 요청의 답을 기다리는 동안의
-    /// 요청을 버리므로 첫 마을 하나만 온다. 마을 하나를 고른 설정과 같은 모양이라 서버에서 구분할 수 없다.
+    /// 요청을 버리므로 첫 마을 하나만 온다. 그 첫 마을은 창에서 고른 마을이 아니다. 반대로 마을 하나를 설정할 때(4001D720)는 늘
+    /// 고른 마을이 오고, 창은 마을 칸의 글자가 바뀔 때마다 조회(4001CDE0)를 보낸다. 그래서 마지막으로 조회한 마을과 다른 마을의
+    /// 설정은 '모든 타운' 이다. 조회한 적이 없으면 한 마을만 바꾼다.
     /// </summary>
     private static async Task HandleWeatherAsync(ClientSession session, byte[] reqPtr, uint op, byte[] p, GameRepository repo, WorldState world)
     {
@@ -121,6 +144,7 @@ public static partial class Program
         }
         if (!set)
         {
+            session.WeatherTown = town;
             var now = WeatherOf(world, town);
             await SendCh3Async(session, reqPtr, 0, new PacketWriter(Cp949).U8(town.Length).Bytes(Cp949.GetBytes(town))
                 .U8(now.Terms).U8(now.Periods).Bytes(now.TableBytes()).ToArray());
@@ -133,15 +157,15 @@ public static partial class Program
             await SendCh3Async(session, reqPtr, ErrInvalidData);
             return;
         }
-        try { repo.SetTownWeather(town, weather); }
+        bool all = session.WeatherTown is { } selected && selected != town;
+        try { SetWeather(world, repo, all ? DefaultTownSlots.Keys : [town], weather); }
         catch (Exception ex)
         {
             Console.WriteLine($"[Weather] {town} 저장 실패: {ex.Message}");
             await SendCh3Async(session, reqPtr, ErrProcessing);
             return;
         }
-        world.Weather[town] = weather;
-        Console.WriteLine($"    -> 날씨 변경 {town}: Term {weather.Terms}, Period {weather.Periods} (운영자 {LogText(account)})");
+        Console.WriteLine($"    -> 날씨 변경 {(all ? "모든 마을" : town)}: Term {weather.Terms}, Period {weather.Periods} (운영자 {LogText(account)})");
         await SendCh3Async(session, reqPtr, 0);
         await TickWeatherAsync(world, DateTime.UtcNow);
     }

@@ -38,6 +38,9 @@ public abstract class ManagerWindow : Window
     private readonly ObservableCollection<AdminLogLine> _log = [];
     private Forms.ToolStripMenuItem _trayStart = null!, _trayStop = null!;
     private bool _allowClose, _tookOver, _retired;
+    private bool _weatherBusy;
+    private long _weatherRetryAt;
+    private string? _weatherNow;
     private ServerState? _shownState;
 
     private T Part<T>([CallerMemberName] string name = "") where T : class
@@ -162,6 +165,9 @@ public abstract class ManagerWindow : Window
     private CheckBox SetLogPackets => Part<CheckBox>();
     private ComboBox SetTheme => Part<ComboBox>();
     private CheckBox SetAutoStart => Part<CheckBox>();
+    private CheckBox SetSeoulWeather => Part<CheckBox>();
+    private Button WeatherNowButton => Part<Button>();
+    private TextBlock WeatherStatus => Part<TextBlock>();
     private RadioButton CloseMinimize => Part<RadioButton>();
     private RadioButton CloseTray => Part<RadioButton>();
 
@@ -195,6 +201,7 @@ public abstract class ManagerWindow : Window
             await _server.PollAsync();
             if (PageMonitor.IsVisible && WindowState != WindowState.Minimized && !_monitorUnsupported && Environment.TickCount64 - _monitorLastTick >= 5000)
                 await RefreshMonitoringAsync(includeGp: false);
+            await AutoWeatherAsync();
         };
         Nav.SelectedIndex = 0;
         LoadSettingsPage();
@@ -339,6 +346,7 @@ public abstract class ManagerWindow : Window
         GameButton.IsEnabled = !_server.Busy;
         NoticeButton.IsEnabled = AccountRefreshButton.IsEnabled = running;
         MonitorRefreshButton.IsEnabled = running && !_monitorLoading;
+        WeatherNowButton.IsEnabled = running && !_weatherBusy;
         BuildButton.IsEnabled = state is ServerState.Stopped or ServerState.External;
         AccountsOff.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
 
@@ -505,6 +513,62 @@ public abstract class ManagerWindow : Window
         if (_server.State == ServerState.Running)
             await RunAsync(new("applySettings") { Settings = next });
         else ShowBanner("감시 단어를 저장했습니다. 서버를 시작하면 적용됩니다.");
+    }
+
+    // ───────────────────────── 서울 날씨 ─────────────────────────
+
+    /// <summary>6시와 18시(한국 시각)를 지난 뒤 아직 적용하지 않았으면 적용한다. 실패하면 10분 뒤에 다시 해 본다.</summary>
+    private async Task AutoWeatherAsync()
+    {
+        if (_retired || _weatherBusy || !_prefs.SeoulWeather || _server.State != ServerState.Running || Environment.TickCount64 < _weatherRetryAt) return;
+        if (_prefs.SeoulWeatherAt is { } at && WeatherForecast.Kst(at) >= WeatherForecast.LastSlot(WeatherForecast.Kst(DateTime.UtcNow))) return;
+        await ApplySeoulWeatherAsync();
+    }
+
+    private async Task<(bool Ok, string Message)> ApplySeoulWeatherAsync()
+    {
+        _weatherBusy = true;
+        WeatherNowButton.IsEnabled = false;
+        string? error = null;
+        try
+        {
+            var now = DateTime.UtcNow;
+            var kst = WeatherForecast.Kst(now);
+            var hours = await SeoulWeather.GetAsync(kst);
+            var res = await _server.SendAsync(new("setWeather") { WeatherHours = hours });
+            if (res.Ok)
+            {
+                _prefs.SeoulWeatherAt = now;
+                _weatherNow = WeatherForecast.Describe(hours[kst.Hour]);
+                try { _prefs.Save(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            else error = res.Message is not { } m || m.StartsWith("모르는 명령", StringComparison.Ordinal)
+                ? "켜져 있는 서버가 이 기능이 없는 이전 버전입니다. 새로 빌드한 뒤 다시 시작하세요." : m;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            _weatherBusy = false;
+            WeatherNowButton.IsEnabled = _server.State == ServerState.Running;
+        }
+        _weatherRetryAt = error is null ? 0 : Environment.TickCount64 + 10 * 60 * 1000;
+        ShowWeatherStatus(error);
+        return (error is null, error ?? $"서울 날씨를 모든 마을에 적용했습니다. 지금 {_weatherNow}.");
+    }
+
+    private void ShowWeatherStatus(string? error = null)
+        => WeatherStatus.Text = error is not null ? "적용하지 못했습니다. " + error
+            : _prefs.SeoulWeatherAt is { } at ? $"마지막 적용 {WeatherForecast.Kst(at):MM-dd HH:mm}" + (_weatherNow is null ? "" : $" · 그때 날씨 {_weatherNow}")
+            : "아직 적용하지 않았습니다.";
+
+    protected async void WeatherNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_weatherBusy) return;
+        var (ok, message) = await ApplySeoulWeatherAsync();
+        if (!_retired) ShowBanner(message, error: !ok);
     }
 
     // ───────────────────────── 관리 명령 ─────────────────────────
@@ -872,6 +936,8 @@ public abstract class ManagerWindow : Window
         foreach (var (theme, name) in ThemeNames) SetTheme.Items.Add(new ComboBoxItem { Content = name, Tag = theme });
         SetTheme.SelectedIndex = Array.FindIndex(ThemeNames, t => t.Theme == _prefs.Theme);
         SetAutoStart.IsChecked = _prefs.AutoStartServer;
+        SetSeoulWeather.IsChecked = _prefs.SeoulWeather;
+        ShowWeatherStatus();
         (_prefs.CloseToTray ? CloseTray : CloseMinimize).IsChecked = true;
     }
 
@@ -1094,6 +1160,7 @@ public abstract class ManagerWindow : Window
             _server.SaveSettings(next);
             _prefs.Theme = (Theme)((ComboBoxItem)SetTheme.SelectedItem).Tag;
             _prefs.AutoStartServer = SetAutoStart.IsChecked == true;
+            _prefs.SeoulWeather = SetSeoulWeather.IsChecked == true;
             _prefs.CloseToTray = CloseTray.IsChecked == true;
             _prefs.Save();
         }

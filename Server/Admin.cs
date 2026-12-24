@@ -223,6 +223,9 @@ public static partial class Program
                 Console.WriteLine("[Admin] 설정을 적용했습니다.");
                 return Done("설정을 적용했습니다.");
 
+            case "setWeather":
+                return await SetAllWeatherAsync(world, repo, req.WeatherHours);
+
             case "stop":
                 Console.WriteLine("[Admin] 서버 중지 요청");
                 return Done("서버를 중지합니다.");

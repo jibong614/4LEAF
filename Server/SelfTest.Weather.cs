@@ -36,9 +36,34 @@ public static partial class SelfTest
             Assert(TownWeather.Parse(1, 4, WeatherTable(4, i => i == 3 ? bad : (ushort)0)) is null, $"refused cell {bad:X4}");
     }
 
+    private static void TestForecast()
+    {
+        static string Json(Func<int, string> code, Func<int, string> cloud, int hours = 48) => "{\"hourly\":{\"time\":["
+            + string.Join(",", Enumerable.Range(0, hours).Select(i => $"\"{new DateTime(2026, 12, 25).AddHours(i):yyyy-MM-dd'T'HH:mm}\"")) + "],\"weather_code\":["
+            + string.Join(",", Enumerable.Range(0, hours).Select(code)) + "],\"cloud_cover\":[" + string.Join(",", Enumerable.Range(0, hours).Select(cloud)) + "]}}";
+        var now = new DateTime(2026, 12, 25, 18, 5, 0);
+        // 오늘 비, 내일 눈: 18시에 받으면 18~23시는 오늘 비, 0~17시는 내일 눈
+        var cells = WeatherForecast.Read(Json(i => i < 24 ? "63" : "73", _ => "90"), now);
+        Assert(cells.Count == 24 && cells.Skip(18).All(c => c == (4 << 6 | 3 << 3)) && cells.Take(18).All(c => c == (4 << 6 | 3)), "next 24 hours by clock hour");
+        Assert(WeatherForecast.Read(Json(_ => "0", _ => "0"), now).All(c => c == 0) && WeatherForecast.Read(Json(i => i < 18 ? "null" : "0", _ => "null"), now).All(c => c == 0), "clear sky, past gaps ignored");
+        foreach (string bad in new[] { "", "[]", "{}", "{\"error\":true}", "{\"hourly\":{\"time\":[1],\"weather_code\":[1],\"cloud_cover\":[1]}}",
+                     Json(_ => "0", _ => "0", 30), Json(i => i == 30 ? "null" : "0", _ => "0"), Json(_ => "\"x\"", _ => "0") })
+        {
+            bool refused = false;
+            try { WeatherForecast.Read(bad, now); } catch (InvalidDataException) { refused = true; }
+            Assert(refused, "broken forecast is refused");
+        }
+        for (int code = 0; code < 100; code++)
+            Assert(TownWeather.Parse(1, 1, WeatherTable(1, _ => (ushort)WeatherForecast.Cell(code, code))) is not null, $"WMO {code} fits the town table");
+        Assert(WeatherForecast.Describe(0) == "맑음" && WeatherForecast.Describe(WeatherForecast.Cell(75, 50)) == "눈 많음, 구름 약간", "weather text");
+        Assert(WeatherForecast.LastSlot(now) == now.Date.AddHours(18) && WeatherForecast.LastSlot(now.Date.AddHours(6)) == now.Date.AddHours(6)
+               && WeatherForecast.LastSlot(now.Date.AddHours(17.9)) == now.Date.AddHours(6) && WeatherForecast.LastSlot(now.Date.AddHours(5)) == now.Date.AddHours(-6), "twice a day");
+    }
+
     private static async Task RunWeatherTestAsync(Encoding cp949)
     {
         TestWeatherTable();
+        TestForecast();
         string path = Path.Combine(Path.GetTempPath(), $"4leaf_weather_{Guid.NewGuid():N}.db");
         const string Town = "CT_Snow01", TownPath = "/WorldMap/ChatRegion/CT_Snow01";
         const ushort Snow = 4 | 2 << 6, Mixed = 1 << 12 | 2 << 9 | 3 << 6 | 4 << 3; // 눈 많음·구름 약간 / 반디·안개·구름·비
@@ -155,6 +180,29 @@ public static partial class SelfTest
             p = await Until(guest, 11, 9);
             Assert(U16At(p, 7) == Mixed, "map shows current weather again");
 
+            // 창에서 CT_Snow01 을 고른 채 '모든 타운' 을 누르면 다른 마을 하나만 온다 → 모든 마을에 적용
+            Assert(await Code(boss, Set("CT_Snow02", 2, 48, snow)) == 0, "all towns button");
+            p = await Until(other, 11, 9);
+            Assert(U16At(p, 7) == Snow, "a map in another region changes too");
+            Assert(new[] { Town, "CT_Snow02", "CT_Plain01", "KT_Snow01" }.All(t => repo.GetTownWeather(t) is { Terms: 2, Periods: 48 } w && w.Cells.All(c => c == Snow))
+                   && Convert.ToInt32(db.Query("SELECT COUNT(*) AS n FROM town_weather;")[0]["n"]) == 22, "all 22 towns stored");
+            // 다른 마을을 고르면(조회) 그 마을만 바뀐다
+            Assert(await Code(boss, Query("CT_Snow02")) == 0 && await Code(boss, Set("CT_Snow02", 1, 4, WeatherTable(4, _ => 0))) == 0, "one town after selecting it");
+            Assert(repo.GetTownWeather("CT_Snow02")!.Terms == 1 && repo.GetTownWeather(Town)!.Terms == 2 && repo.GetTownWeather("CT_Plain01")!.Terms == 2, "others are untouched");
+            // 조회한 적이 없는 접속은 한 마을만 바꾼다
+            world.Sessions.Values.Single(x => x.AccountId == "boss").WeatherTown = null;
+            Assert(await Code(boss, Set("CT_Plain01", 1, 4, WeatherTable(4, _ => 0))) == 0 && repo.GetTownWeather(Town)!.Terms == 2, "no selection means one town");
+
+            // 매니저가 보낸 서울 날씨
+            var config = ServerConfig.From(new());
+            async Task<bool> Manager(List<int>? hours) => (await Program.HandleAdminAsync(new("setWeather") { WeatherHours = hours }, config, repo, world)).Ok;
+            Assert(!await Manager(null) && !await Manager([1, 2]) && !await Manager([.. Enumerable.Repeat(5, 24)]) && !await Manager([.. Enumerable.Repeat(-1, 24)])
+                   && !await Manager([.. Enumerable.Repeat(0x10000, 24)]) && repo.GetTownWeather(Town)!.Terms == 2, "bad manager weather is refused");
+            Assert(await Manager([.. Enumerable.Repeat((int)Mixed, 24)]), "manager weather");
+            p = await Until(other, 11, 9);
+            Assert(p[4] == 1 && U16At(p, 7) == Mixed && repo.GetTownWeather("KT_Sea03") is { Terms: 1, Periods: 24 }, "manager weather reaches every town");
+            Assert(await Code(boss, Query(Town)) == 0 && await Code(boss, Set(Town, 1, 4, WeatherTable(4, _ => Mixed))) == 0, "back to one table");
+
             // 운영자에서 빠지면 접속 중이어도 바로 막힌다
             world.Operators = new(StringComparer.OrdinalIgnoreCase);
             Assert(await Code(boss, Query(Town)) == 0x1E, "revoked operator");
@@ -164,7 +212,7 @@ public static partial class SelfTest
             db = new SqliteDb(path);
             var again = new WorldState { Repo = new GameRepository(db, path + ".key") };
             var kept = Program.WeatherOf(again, "ct_snow01");
-            Assert(kept.Terms == 1 && kept.Periods == 4 && kept.Cells.All(c => c == Mixed) && Program.WeatherOf(again, "CT_Sea01") == TownWeather.Clear, "weather survives a restart");
+            Assert(kept.Terms == 1 && kept.Periods == 4 && kept.Cells.All(c => c == Mixed) && Program.WeatherOf(again, "CT_Sea01") is { Terms: 1, Periods: 24 }, "weather survives a restart");
             db.Execute("UPDATE town_weather SET periods = 0;");
             Assert(Program.WeatherOf(new WorldState { Repo = again.Repo }, Town) == TownWeather.Clear, "broken row is ignored");
 
