@@ -114,20 +114,6 @@ public static partial class Program
     }
 
     /// <summary>
-    /// 지도 op9 하늘색(시간대): [u8 속도][u8 하루 칸 수][u8 지금 칸][u16 층별 팔레트(3비트 ×5: >>12, >>9, >>6, >>3, &amp;7)].
-    /// 클라(400526E0)는 단계 = 지금*48/하루(최대 48), 한 단계 길이 = 1800/속도 초로 놓고, 지도 틱(40051820)마다
-    /// 시간이 차면 단계를 하나 올려(48이면 0) 하늘·지형 층의 색을 바꾼다. 처음 받은 op9 는 바로, 이후는 서서히 바뀐다.
-    /// 이것을 받지 못하면 한 단계 길이가 0(생성자 초기값)이라 매 틱 단계가 올라 배경이 반짝인다(실클라 확인).
-    /// 그래서 지도를 열 때 한 번 보낸다: 속도 1(실제 30분마다 한 단계), 하루 48칸, 지금 칸 = 한국 시각 30분 단위.
-    /// </summary>
-    internal static byte[] BuildTownSkyPacket(DateTime utcNow)
-    {
-        var kst = utcNow.AddHours(9);
-        int half = kst.Hour * 2 + (kst.Minute >= 30 ? 1 : 0);
-        return Pw(9).U8(1).U8(48).U8(half).U16(0).ToArray();
-    }
-
-    /// <summary>
     /// 방 정보 op0: [u16 roomId][5B][tLen][title][8B, 첫 바이트 = 방 종류][플래그 bit0 이 0 이면 방장 계정 ID 16B].
     /// 클라는 방장 ID 를 로그인 계정 ID 와 비교해 방장 메뉴를 연다.
     /// </summary>
@@ -175,6 +161,7 @@ public static partial class Program
     /// <summary>지도 → 방 화면 전환: Ch11 을 닫고 Ch10 op4 를 주면 클라가 Ch11 을 다시 열면서 지도↔방을 뒤집는다.</summary>
     private static async Task ToggleTownViewAsync(ClientSession session)
     {
+        session.ShownWeather = -1; // 지도를 다시 열 때 새로 보낸다
         await SendPacketAsync(session, 0, [0x03, 0x00, 0x0B, 0x00]);
         await SendPacketAsync(session, 10, [0x04, 0x00, 0x00, 0x00]);
     }

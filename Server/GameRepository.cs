@@ -281,6 +281,13 @@ CREATE TABLE IF NOT EXISTS meta (
     value BLOB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS town_weather (
+    town       TEXT PRIMARY KEY COLLATE NOCASE,
+    terms      INTEGER NOT NULL,
+    periods    INTEGER NOT NULL,
+    cells      BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS memos (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     sender_name   TEXT NOT NULL,
@@ -766,6 +773,16 @@ CREATE TABLE IF NOT EXISTS memos (
             avatarId, deltaGp, deltaFp, reason);
         return (true, (uint)nextGp, (ushort)nextFp);
     }
+
+    /// <summary>운영자가 정한 마을 날씨. 없거나 표가 잘못돼 있으면 null.</summary>
+    internal TownWeather? GetTownWeather(string town)
+        => _db.Query("SELECT terms, periods, cells FROM town_weather WHERE town = ?;", town).SingleOrDefault() is { } row
+            ? TownWeather.Parse(Convert.ToInt32(row["terms"]), Convert.ToInt32(row["periods"]), row["cells"] as byte[] ?? [])
+            : null;
+
+    internal void SetTownWeather(string town, TownWeather weather)
+        => _db.Execute("INSERT OR REPLACE INTO town_weather (town, terms, periods, cells) VALUES (?, ?, ?, ?);",
+            town, weather.Terms, weather.Periods, weather.TableBytes());
 
     public long SendMemo(string senderName, string receiverName, string content)
     {

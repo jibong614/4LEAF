@@ -10,6 +10,8 @@ namespace FourLeafServer;
 /// </summary>
 public static partial class Program
 {
+    private const uint ErrProcessing = 0x02;
+    private const uint ErrInvalidData = 0x0D;
     private const uint ErrNotFound = 0x15;
     private const uint ErrAccessDenied = 0x1E;
 
@@ -210,7 +212,7 @@ public static partial class Program
                 break;
             }
             case 0x0A or 0x0B: // 운영자 날씨 조회/설정
-                await SendCh3Async(session, reqPtr, ErrAccessDenied);
+                await HandleWeatherAsync(session, reqPtr, op, payload, repo, world);
                 break;
             default:
                 await SendCh3Async(session, reqPtr, 0);

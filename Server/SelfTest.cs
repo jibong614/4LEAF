@@ -598,6 +598,7 @@ public static partial class SelfTest
             await TestLoginGuardAsync(repo);
             TestDiceRelayRules();
             await RunHostileClientTestAsync(cp949);
+            await RunWeatherTestAsync(cp949); // 27. 마을 날씨 — SelfTest.Weather.cs
             Console.WriteLine("\n[ALL SELF-TESTS PASSED!]");
         }
         finally

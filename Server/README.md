@@ -6,7 +6,7 @@
 - 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
 - 창에서 켜고 관리하기: [Manager](../Manager/README.md) (WPF)
 - 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
-- 셀프 테스트 실행: `FourLeafServer.exe --test` (42개 통합 테스트, Docker 실행은 아래 참고)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (43개 통합 테스트, Docker 실행은 아래 참고)
 - 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
@@ -14,6 +14,7 @@
 - [MainFrame.cs](MainFrame.cs): Ch3(친구찾기·쪽지·마법가방·날씨)와 Ch1 서버 푸시
 - [Regions.cs](Regions.cs): 월드맵·켈티카의 거리·이벤트홀·사무실·채팅/주사위 지역(화면별 op 표)
 - [ChatTown.cs](ChatTown.cs): 채팅마을 지도·채팅방(방 만들기, 방 설정, 귓속말, 강퇴, 금지)
+- [Weather.cs](Weather.cs): 채팅마을 날씨 시간표, 운영자 조회·설정, 마을 지도 전달
 - [Halls.cs](Halls.cs): 강연홀·세미나홀
 - [Office.cs](Office.cs): 사무실 회원 검색·내 정보 수정·비밀번호 변경
 - [Shops.cs](Shops.cs), [ShopRules.cs](ShopRules.cs), [Inventory.cs](Inventory.cs): 상점 5종, 진열·가격 규칙, 가방 35칸·장착 마스크
@@ -23,18 +24,19 @@
 - [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 42개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 43개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
 - **월드맵 & 지역**: `WorldMap`(36B 인원 레코드·공지), `MainStreet`, `EventHall`, `Office`, `ChatRegion`, `ChatRegion2`, `KnightsRegion`, `D1Region` — 화면별 목록·입장·퇴장·채팅 op
 - **채팅타운**: `CT_*`, `KT_*` (Ch10->Ch11, 방 목록, 방 개설(집모양·방 종류·비밀번호)·입장, 자리 이동, 채팅·이모티콘, 귓속말, 방 설정, 강퇴·금지·방장 위임)
 - **사무실 / 접속 관리**: 회원 검색, 내 정보 수정, 비밀번호 변경, 중복 로그인 시 강제 로그인, 운영자 계정(`FOURLEAF_OPERATORS`)
+- **마을 날씨**: 운영자(`FOURLEAF_OPERATORS`)로 로그인하면 툴바에 날씨 단추가 생깁니다. 마을마다 시간대별로 반디·안개·구름·비·눈의 양을 정하면 그 마을 지도를 보는 사람에게 바로 적용되고, 서버를 다시 켜도 남습니다. 창의 "모든 타운에 적용"은 원본 클라이언트가 한 마을만 보내므로 마을마다 따로 설정해야 합니다.
 - **강연홀 / 세미나홀**: 로비·방 전환, 강연 예약·시작·종료, 강연실 운영자 명령(`/강퇴 이름`, `/설정 10:00-22:00`, `/설정` 조회, `/설정 00:00-24:00` 해제), 세미나 방장 권한(제목, 전체 채팅 금지, 보너스 GP)
 - **상점 5종**: `DressShop`, `DressShop2`, `AccessoryShop`, `HairShop`, `CardShop` — 진열, 가격·중고가, 구매·판매, 장착 중 판매 거부
 - **가방(마법가방)**: 35칸, 아이템 키 `(class<<16)|id`, 5B 장착 마스크(Ch1 op7 / Ch3 op7)
 - **주사위의 잔영**: 로비(방 생성·비밀번호·입장 오류), 대기실(팀·카드·레디·강퇴·밴·옵션), 시작 seed, 인게임 lockstep 중계·배리어·투표, 종료 보상
-- **툴바(Ch3)**: 친구찾기 op5, 쪽지 op6(접속 중이면 Ch1 푸시 5로 전달), 날씨 조회는 권한 없음 응답
+- **툴바(Ch3)**: 친구찾기 op5, 쪽지 op6(접속 중이면 Ch1 푸시 5로 전달), 운영자 날씨 조회·설정 op0x0A/0x0B(그 밖에는 권한 없음)
 
 ## 채팅 도움말
 
