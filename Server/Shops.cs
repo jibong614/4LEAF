@@ -64,11 +64,12 @@ public static partial class Program
         if (k == ShopKind.Card) return card is not null;
         if (item is null) return false;
         var sd = ShopDataOf(catalog);
-        int idx = sd.IndexInType.TryGetValue(item.ItemId, out var v) ? v : 0;
+        if (!sd.IndexInType.TryGetValue(item.ItemId, out int idx)) return false;
+        int series = ShopSeries(item, idx);
         return k switch
         {
-            ShopKind.Dress => item.SubType is >= 4 and <= 9 && idx % AllDressSeries.Length < DressClassicSeries.Length,
-            ShopKind.Dress2 => item.SubType is >= 4 and <= 9 && idx % AllDressSeries.Length >= DressClassicSeries.Length,
+            ShopKind.Dress => item.SubType is >= 4 and <= 9 && DressClassicSeries.Contains(series),
+            ShopKind.Dress2 => item.SubType is >= 4 and <= 9 && DressModernSeries.Contains(series),
             ShopKind.Accessory => item.SubType is 8 or 9,
             ShopKind.Hair => item.SubType == 3,
             _ => false,
@@ -84,22 +85,18 @@ public static partial class Program
             case ShopKind.Dress2:
             {
                 // [series][type 4..9]
-                int s = Array.IndexOf(AllDressSeries, (int)a);
-                if (s < 0 || b is < 4 or > 9) return [];
-                return sd.Type(b).Where((_, i) => i % AllDressSeries.Length == s).Select(i => i.Key).ToList();
+                var series = k == ShopKind.Dress ? DressClassicSeries : DressModernSeries;
+                if (!series.Contains(a) || b is < 4 or > 9) return [];
+                return sd.Type(b).Where((item, i) => ShopSeries(item, i) == a).Select(i => i.Key).ToList();
             }
             case ShopKind.Hair:
             {
-                int s = Array.IndexOf(HairSeries, (int)a);
-                if (s < 0) return [];
-                return sd.Type(3).Where((_, i) => i % HairSeries.Length == s).Select(i => i.Key).ToList();
+                if (!HairSeries.Contains(a)) return [];
+                return sd.Type(3).Where((item, i) => ShopSeries(item, i) == a).Select(i => i.Key).ToList();
             }
             case ShopKind.Accessory:
             {
-                if (a == 17) return sd.Type(8).Select(i => i.Key).ToList();
-                int s = Array.IndexOf(AccessoryDecoCategories, (int)a);
-                if (s < 0) return [];
-                return sd.Type(9).Where((_, i) => i % AccessoryDecoCategories.Length == s).Select(i => i.Key).ToList();
+                return sd.Type(a == 17 ? (byte)8 : (byte)9).Where(item => AccessoryTab(item) == a).Select(i => i.Key).ToList();
             }
             case ShopKind.Card:
                 return catalog.AllCards.Where(c => c.SubType == a).Select(c => c.Key).ToList();
@@ -107,18 +104,24 @@ public static partial class Program
         return [];
     }
 
+    private static uint ShopPrice(WorldState world, ServerTuning tuning, uint key, CatalogItem? item, CatalogCard? card)
+        => world.ShopPrices.TryGetValue(key, out var price) ? price :
+            item is not null ? PriceOf(item, tuning) : card is not null ? PriceOf(card, tuning) : 0;
+
     /// <summary>Ch10 OpenAck 후: 사용자 목록, 입장 알림, 채널 정보.</summary>
     internal static async Task ShopOnCh10OpenAsync(ClientSession session, WorldState world)
     {
         var k = GetShopKind(session.CurrentAgent);
-        var members = world.GetRoomMembers(session.CurrentAgent);
+        session.ChannelReady = true;
+        var members = ChannelMembers(world, session);
         var list = Pw(3).U8(1);
         foreach (var m in members) User42(list, m);
         await SendPacketAsync(session, 10, list.ToArray());
         await SendAllAsync(members, 10, User42(Pw(1), session).ToArray(), session.SessionId);
         bool dress = IsDressLayout(k);
-        await SendPacketAsync(session, 10, Pw(dress ? 13u : 12u).U8(0).ToArray());
-        await SendPacketAsync(session, 10, Pw(dress ? 14u : 13u).U8(1).U16(members.Count).ToArray());
+        await SendPacketAsync(session, 10, Pw(dress ? 13u : 12u).U8(session.LocalChannel).ToArray());
+        await SendPacketAsync(session, 10, ChannelCounts(world, session.CurrentAgent));
+        await UpdateCountsAsync(world, session.CurrentAgent, session.SessionId);
     }
 
     private static async Task HandleShopPacketAsync(ClientSession session, byte[] p, GameRepository repo, WorldState world)
@@ -153,7 +156,8 @@ public static partial class Program
             {
                 string text = ReadCString(p, 4, p.Length - 4);
                 if (text.Length == 0) break;
-                await SendAllAsync(world.GetRoomMembers(session.CurrentAgent), 10, Pw(dress ? 5u : 6u).U32(session.SessionId).CStr(text).ToArray());
+                world.Monitoring.PublicChat(session, text);
+                await SendAllAsync(ChannelMembers(world, session), 10, Pw(dress ? 5u : 6u).U32(session.SessionId).CStr(text).ToArray());
                 break;
             }
             case "list" when p.Length >= 5:
@@ -178,7 +182,8 @@ public static partial class Program
             {
                 uint key = Key();
                 if (!world.Catalog.TryGetByKey(key, out var item, out var card)) { await Err(ShopErr.NotExist); break; }
-                uint price = item is not null ? PriceOf(item) : PriceOf(card!);
+                if (!ShopSells(k, world.Catalog, item, card)) { await Err(ShopErr.NotHandled); break; }
+                uint price = ShopPrice(world, world.Tuning, key, item, card);
                 var w = Pw(dress ? 7u : 8u).U32(key).U32(price).U32(ShopStock);
                 if (dress) w.U8(0); // soldOut
                 await SendPacketAsync(session, 10, w.ToArray());
@@ -188,8 +193,9 @@ public static partial class Program
             {
                 uint key = Key();
                 if (!world.Catalog.TryGetByKey(key, out var item, out var card)) { await Err(ShopErr.NotExist); break; }
-                uint price = item is not null ? PriceOf(item) : PriceOf(card!);
-                await SendPacketAsync(session, 10, Pw(dress ? 8u : 11u).U32(key).U32(UsedPrice(price)).ToArray());
+                var rules = world.Tuning;
+                uint price = ShopPrice(world, rules, key, item, card);
+                await SendPacketAsync(session, 10, Pw(dress ? 8u : 11u).U32(key).U32(UsedPrice(price, rules)).ToArray());
                 break;
             }
             case "buy" when p.Length >= 8:
@@ -202,14 +208,12 @@ public static partial class Program
                 if (IsOperator(session))
                 {
                     uint o = action == "mute" ? (dress ? 11u : 4u) : (dress ? 12u : 5u);
-                    await SendAllAsync(world.GetRoomMembers(session.CurrentAgent), 10, Op(o));
+                    await SendAllAsync(ChannelMembers(world, session), 10, Op(o));
                 }
                 break;
             case "channel" when p.Length >= 5:
             {
-                // 채널 1개(0번)만 운영: 오류 코드 = 채널오류 기준값 + (0 유효X / 2 같은 채널)
-                uint baseCode = k switch { ShopKind.Dress or ShopKind.Dress2 => 13u, ShopKind.Hair => 12u, _ => 10u };
-                await SendPacketAsync(session, 10, Pw(0).U32(baseCode + (p[4] == 0 ? 2u : 0u)).ToArray());
+                await ChangeChannelAsync(session, world, p[4]);
                 break;
             }
             default:
@@ -225,11 +229,14 @@ public static partial class Program
         if (!ShopSells(k, world.Catalog, item, card)) { await err(ShopErr.NotHandled); return; }
 
         var bag = LoadBag(av.Id, repo);
-        int slot = Array.FindIndex(bag, b => b is null);
+        int slot = (key >> 16) is 3 or 4
+            ? Array.FindLastIndex(bag, b => b is null)
+            : Array.FindIndex(bag, b => b is null);
         if (slot < 0) { await err(ShopErr.BagFull); return; }
-        if (card is not null && bag.Count(b => b?.ItemId == key) >= 3) { await err(ShopErr.TooMany); return; }
+        var rules = world.Tuning;
+        if (card is not null && bag.Count(b => b?.ItemId == key) >= rules.ShopSameCardLimit) { await err(ShopErr.TooMany); return; }
 
-        uint price = item is not null ? PriceOf(item) : PriceOf(card!);
+        uint price = ShopPrice(world, rules, key, item, card);
         string name = item?.Name ?? card!.Name;
         var (ok, newGp, newFp) = repo.AdjustPoints(av.Id, -(int)price, 0, $"Buy {name} ({k})");
         if (!ok) { await err(ShopErr.NoGp); return; }
@@ -261,8 +268,9 @@ public static partial class Program
         };
         if (!sellable) { await err(ShopErr.CannotSell); return; }
 
-        uint price = item is not null ? PriceOf(item) : card is not null ? PriceOf(card) : 0;
-        uint used = UsedPrice(price);
+        var rules = world.Tuning;
+        uint price = ShopPrice(world, rules, key, item, card);
+        uint used = UsedPrice(price, rules);
         repo.RemoveAvatarItemById(row.Id);
         var (ok, newGp, newFp) = repo.AdjustPoints(av.Id, (int)used, 0, $"Sell 0x{key:X} ({k})");
         session.Avatar = SyncBagAndEquipBlobs(av with { Gp = ok ? newGp : av.Gp, Fp = ok ? newFp : av.Fp }, repo);

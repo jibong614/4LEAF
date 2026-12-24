@@ -142,20 +142,26 @@ public static partial class Program
     private static List<ClientSession> ChatRoomMembers(WorldState world, string agent, ushort roomId)
         => world.GetRoomMembers(agent).Where(m => m.InChatRoom && m.CurrentChatRoomId == roomId && m.Avatar is not null).ToList();
 
-    /// <summary>
-    /// 마법가방 적용(Ch3 op7) 뒤 방 사람들(본인 포함)에게 바뀐 모습을 보여 준다.
-    /// 클라 방에는 모습만 바꾸는 패킷이 없다: 사첼 적용 성공 뒤 에이전트에 보내는 code4 통지를 ChatTown 은 무시하고(400039F0 `ret 4`),
-    /// op2/op3 은 빈 캐릭터 칸에 새로 만들기만 한다(40038E70). 그래서 op4 퇴장으로 지운 뒤 op3 입장으로 새 모습을 넣는다.
-    /// 채팅창에 "님이 나갔습니다 / 들어왔습니다" 가 한 번씩 찍히고 표정은 기본으로 돌아간다(자리·방향은 그대로).
-    /// </summary>
+    private static List<ClientSession> ReadyChatRoomMembers(WorldState world, string agent, ushort roomId)
+        => ChatRoomMembers(world, agent, roomId).Where(m => m.ChatRoomReady).ToList();
+
+    /// <summary>확장 패킷을 지원하는 클라이언트에서만 외형을 즉시 갱신한다.</summary>
     internal static async Task RefreshChatRoomLookAsync(ClientSession session, WorldState world)
     {
-        if (!session.InChatRoom || session.Avatar is null || !IsChatTownAgent(session.CurrentAgent)) return;
-        var members = ChatRoomMembers(world, session.CurrentAgent, session.CurrentChatRoomId);
-        if (!members.Any(m => m.SessionId == session.SessionId)) return;
-        await SendAllAsync(members, 11, Pw(4).U32(session.SessionId).ToArray());
-        await SendAllAsync(members, 11, BuildChatRoomUserEntry(session, opPrefix: 3, includeOp: true));
-        Console.WriteLine($"    -> ChatRoom look refresh sid={session.SessionId} room={session.CurrentChatRoomId} ({members.Count}명)");
+        if (!session.ChatRoomReady || session.Avatar is null || !IsChatTownAgent(session.CurrentAgent)) return;
+        var rm = FindTownRoom(world, session.CurrentAgent, session.CurrentChatRoomId);
+        if (rm is null) return;
+        await rm.MembershipLock.WaitAsync();
+        try
+        {
+            var members = ReadyChatRoomMembers(world, rm.TownAgent, rm.RoomId);
+            if (!members.Contains(session)) return;
+            var remove = Pw(4).U32(session.SessionId).U8(1).ToArray();
+            byte[] reinsert = [.. BuildChatRoomUserEntry(session, opPrefix: 3, includeOp: true), 1];
+            foreach (var member in members.Where(m => m.SilentChatRoomLook))
+                await SendPacketAsync(member, 11, remove, reinsert);
+        }
+        finally { rm.MembershipLock.Release(); }
     }
 
     private static byte AllocChatSeat(WorldState world, ClientSession session, ushort roomId)
@@ -188,35 +194,42 @@ public static partial class Program
     /// </summary>
     private static async Task ChatRoomDepartAsync(ClientSession session, string agent, ushort roomId, WorldState world, bool announce = true)
     {
-        var rest = ChatRoomMembers(world, agent, roomId).Where(m => m.SessionId != session.SessionId).ToList();
-        if (announce) await SendAllAsync(rest, 11, Pw(4).U32(session.SessionId).ToArray());
-
         var rm = FindTownRoom(world, agent, roomId);
+        bool wasReady = session.ChatRoomReady;
+        session.ChatRoomReady = false;
         if (rm is null) return;
-        rm.NoTalk.Remove(session.SessionId);
-        rm.NoMove.Remove(session.SessionId);
+        await rm.MembershipLock.WaitAsync();
+        try
+        {
+            var rest = ChatRoomMembers(world, agent, roomId).Where(m => m.SessionId != session.SessionId).ToList();
+            var ready = rest.Where(m => m.ChatRoomReady).ToList();
+            if (announce && wasReady) await SendAllAsync(ready, 11, Pw(4).U32(session.SessionId).ToArray());
+            rm.NoTalk.Remove(session.SessionId);
+            rm.NoMove.Remove(session.SessionId);
 
-        if (rest.Count == 0 && !rm.Permanent)
-        {
-            var rooms = world.GetTownRooms(agent);
-            lock (rooms) rooms.Remove(rm);
-            await SendAllAsync(TownLobbyMembers(world, agent), 11, Pw(5).U16(rm.RoomId).ToArray(), session.SessionId);
-            return;
+            if (rest.Count == 0 && !rm.Permanent)
+            {
+                var rooms = world.GetTownRooms(agent);
+                lock (rooms) rooms.Remove(rm);
+                await SendAllAsync(TownLobbyMembers(world, agent), 11, Pw(5).U16(rm.RoomId).ToArray(), session.SessionId);
+                return;
+            }
+            if (rest.Count > 0 && rm.HostId.Length > 0 && string.Equals(rm.HostId, IdOf(session), StringComparison.OrdinalIgnoreCase))
+            {
+                rm.HostId = IdOf(rest[0]);
+                await SendAllAsync(ready, 11, Pw(1).U8(5).U32(rest[0].SessionId).ToArray());
+            }
+            // 떠난 사람은 아직 방 인원으로 잡혀 있을 수 있으므로 직접 센다
+            var patch = Pw(6).U16(rm.RoomId).U8(0x10).U8(rest.Count).ToArray();
+            await SendAllAsync(TownLobbyMembers(world, agent), 11, patch, session.SessionId);
         }
-        if (rest.Count > 0 && rm.HostId.Length > 0 && string.Equals(rm.HostId, IdOf(session), StringComparison.OrdinalIgnoreCase))
-        {
-            rm.HostId = IdOf(rest[0]);
-            await SendAllAsync(rest, 11, Pw(1).U8(5).U32(rest[0].SessionId).ToArray());
-        }
-        // 떠난 사람은 아직 방 인원으로 잡혀 있을 수 있으므로 직접 센다
-        var patch = Pw(6).U16(rm.RoomId).U8(0x10).U8(rest.Count).ToArray();
-        await SendAllAsync(TownLobbyMembers(world, agent), 11, patch, session.SessionId);
+        finally { rm.MembershipLock.Release(); }
     }
 
     private static async Task SetTownRoomTitleAsync(WorldState world, TownRoom rm, string title)
     {
         rm.Title = title;
-        await SendAllAsync(ChatRoomMembers(world, rm.TownAgent, rm.RoomId), 11, Pw(1).U8(3).CStr(title).ToArray());
+        await SendAllAsync(ReadyChatRoomMembers(world, rm.TownAgent, rm.RoomId), 11, Pw(1).U8(3).CStr(title).ToArray());
         await TownRoomPatchAsync(world, rm, 0x20);
     }
 
@@ -226,7 +239,7 @@ public static partial class Program
         int k = rm.Password.Length == 0 ? 0 : pw.Length == 0 ? 1 : 2;
         rm.Password = pw;
         rm.Flags = (byte)(pw.Length > 0 ? rm.Flags | 2 : rm.Flags & ~2);
-        await SendAllAsync(ChatRoomMembers(world, rm.TownAgent, rm.RoomId), 11, Pw(1).U8(4).U8(k).ToArray());
+        await SendAllAsync(ReadyChatRoomMembers(world, rm.TownAgent, rm.RoomId), 11, Pw(1).U8(4).U8(k).ToArray());
         await TownRoomPatchAsync(world, rm, 0x02);
     }
 
@@ -263,7 +276,6 @@ public static partial class Program
                 session.ChatSeat = AllocChatSeat(world, session, rm.RoomId);
                 session.ChatDir = 0;
                 await ToggleTownViewAsync(session);
-                await SendAllAsync(inside, 11, BuildChatRoomUserEntry(session, opPrefix: 3, includeOp: true), session.SessionId);
                 await TownRoomPatchAsync(world, rm, 0x10);
                 return;
             }
@@ -319,7 +331,9 @@ public static partial class Program
             }
             case 4 when p.Length > 4: // 지도 채팅
             {
-                var pkt = Pw(8).U32(session.SessionId).CStr(ReadCString(p, 4, p.Length - 4)).ToArray();
+                string text = ReadCString(p, 4, p.Length - 4);
+                world.Monitoring.PublicChat(session, text);
+                var pkt = Pw(8).U32(session.SessionId).CStr(text).ToArray();
                 await SendAllAsync(TownLobbyMembers(world, agent), 11, pkt);
                 return;
             }
@@ -346,7 +360,8 @@ public static partial class Program
     {
         string agent = session.CurrentAgent;
         ushort roomId = session.CurrentChatRoomId;
-        var members = ChatRoomMembers(world, agent, roomId);
+        if (!session.ChatRoomReady && op != 0) return;
+        var members = ReadyChatRoomMembers(world, agent, roomId);
         var rm = FindTownRoom(world, agent, roomId);
         int sid = session.SessionId;
         string Id16() => ReadCString(p, 4, 16);          // op5: [ID16]
@@ -374,7 +389,11 @@ public static partial class Program
                 if (rm is not null && rm.NoTalk.Contains(sid)) return;
                 var w = Pw(6).U32(sid);
                 if (command is "/?" or "/물음표") w.U8(2).U8(QuestionIcon).U8(0);
-                else if (text is not null) w.U8(1).CStr(text);
+                else if (text is not null)
+                {
+                    world.Monitoring.PublicChat(session, text);
+                    w.U8(1).CStr(text);
+                }
                 else w.U8(p[4]).Bytes(p.AsSpan(5));
                 await SendAllAsync(members, 11, w.ToArray());
                 return;

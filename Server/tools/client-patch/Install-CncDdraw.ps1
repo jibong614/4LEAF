@@ -9,6 +9,7 @@
 # ddraw.ini [ddraw] 에는 windowed=true, maintas=true, hook=2 를 넣는다. hook=2(Detours)가 꼭 필요하다:
 # Dice.dll 은 UPX 압축이라 기본값(hook=4, 가져오기 표 후킹)으로는 GetClientRect/ClientToScreen 을 잡지 못해
 # 그림이 창 시작 위치만큼 오른쪽 아래로 밀려 그려진다.
+# game_handles_close=true로 창의 X를 주잔이 처리하게 한다. 기본값은 4Leaf 프로세스를 종료한다.
 param([string]$GameDir, [switch]$Restore)
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -17,7 +18,7 @@ $Version = 'v7.1.0.0'
 $ZipUrl  = 'https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/v7.1.0.0/cnc-ddraw.zip'
 $ZipSha  = '0B13AB89A64C9918189B1DADD449EF6ED3CB3B7B19CABD96D8ADBD95505BB908'
 $DllSha  = '85E0F7D530DFDA134793A57CB3E76B0287DCC96892EE57162DD68F47283B03A9'
-$Settings = [ordered]@{ windowed = 'true'; maintas = 'true'; hook = '2' }
+$Settings = [ordered]@{ windowed = 'true'; maintas = 'true'; hook = '2'; game_handles_close = 'true' }
 
 function Get-Sha([string]$path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToUpperInvariant() }
 
@@ -99,10 +100,12 @@ try {
 
     # ddraw.ini (이미 필요한 값이 있으면 cnc-ddraw 가 저장한 창 크기 등과 함께 그대로 둔다)
     $utf8 = New-Object System.Text.UTF8Encoding($false)
-    if ((Test-Path -LiteralPath $ini) -and (Test-IniOk ([IO.File]::ReadAllText($ini, $utf8)))) { 'ddraw.ini 는 이미 창 모드 설정이다' }
+    $iniSource = if (Test-Path -LiteralPath $ini) { $ini } else { $newIni }
+    $iniText = [IO.File]::ReadAllText($iniSource, $utf8)
+    if ((Test-Path -LiteralPath $ini) -and (Test-IniOk $iniText)) { 'ddraw.ini 는 이미 창 모드와 닫기 설정을 갖추었다' }
     else {
         if ((Test-Path -LiteralPath $ini) -and -not (Test-Path -LiteralPath "$ini.orig")) { Copy-Item -LiteralPath $ini -Destination "$ini.orig"; '기존 ddraw.ini 를 ddraw.ini.orig 로 보관했다' }
-        [IO.File]::WriteAllText($ini, (Set-IniSettings ([IO.File]::ReadAllText($newIni, $utf8))), $utf8)
+        [IO.File]::WriteAllText($ini, (Set-IniSettings $iniText), $utf8)
         'ddraw.ini 를 넣었다 (' + (($Settings.Keys | ForEach-Object { "$_=$($Settings[$_])" }) -join ', ') + ')'
     }
 } finally {

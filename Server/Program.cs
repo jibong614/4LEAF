@@ -14,8 +14,14 @@ public sealed class ClientSession
     public string? AccountId { get; set; }
     public AvatarRecord? Avatar { get; set; }
     public string CurrentAgent { get; set; } = "";
+    public byte LocalChannel { get; set; }
+    public bool ChannelReady { get; set; }
+    internal string? PendingAgent { get; set; }
+    internal byte PendingChannel { get; set; }
     public D1Room? D1Room { get; set; }
     public bool InChatRoom { get; set; } = false;
+    public volatile bool ChatRoomReady;
+    public bool SilentChatRoomLook { get; set; }
     public ushort CurrentChatRoomId { get; set; } = 0;
     public ushort PendingChatRoomSlot { get; set; } = 0;
     public ushort PosX { get; set; } = 320;
@@ -31,11 +37,13 @@ public sealed class ClientSession
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
     public byte ChatDir { get; set; }             // 채팅방 방향(1 = 좌우 반전)
     public readonly SemaphoreSlim SendLock = new(1, 1);
+    internal readonly IncomingTraffic Traffic = new();
 }
 
 /// <summary>채팅마을의 방 한 칸. Flags: bit0 방장 없는 시스템 방, bit1 비밀번호 있음, bit2 문 닫힘.</summary>
 public sealed class TownRoom(ushort roomId, string townAgent, string title, byte maxUsers, byte flags = 0, string hostId = "")
 {
+    public readonly SemaphoreSlim MembershipLock = new(1, 1);
     public ushort RoomId { get; } = roomId;
     public string TownAgent { get; } = townAgent;
     public string Title { get; set; } = title;
@@ -58,19 +66,31 @@ public sealed class WorldState
     public ConcurrentDictionary<int, ClientSession> Sessions { get; } = new();
     public ConcurrentDictionary<string, List<TownRoom>> TownRooms { get; } = new();
     public D1World D1 { get; } = new();
+    internal object ChannelGate { get; } = new();
+    public int ChannelCount { get; init; } = ServerSettings.DefaultChannelCount;
+    public int ChannelLimit { get; init; }
+    public Dictionary<uint, uint> ShopPrices { get; init; } = new();
+    public int RegionLimit { get; init; }
+    public Dictionary<string, int> RegionLimits { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public ItemCatalog Catalog { get; set; } = new();
     public HallWorld Halls { get; } = new();
     public GameRepository? Repo { get; set; }
+    internal readonly OperatorMonitoring Monitoring = new();
     // 관리 프로그램에서 실행 중에 바꿀 수 있는 값 (ApplyLiveSettings)
+    public volatile ServerTuning Tuning = ServerTuning.Defaults;
     public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; set; } = ServerConfig.DefaultNews;
     public string MapNotice { get; set; } = ServerConfig.DefaultMapNotice;
     public string RegistrationNotice { get; set; } = ServerConfig.DefaultRegistrationNotice;
     public string DiceNotice { get; set; } = ServerConfig.DefaultDiceNotice;
     public int D1BotTargetCost { get; set; } = ServerConfig.DefaultD1BotTargetCost;
+    public int D1BotDifficulty { get; set; } = 2;
+    public bool D1BotChat { get; set; }
     public Dictionary<uint, int> D1MapBonuses { get; set; } = new(ServerConfig.DefaultD1MapBonuses);
     public uint StartGp { get; set; } = ServerSettings.DefaultStartGp;
     public ushort StartFp { get; set; } = ServerSettings.DefaultStartFp;
+    public int AttendanceFp { get; set; }
+    public int D1WinFp { get; set; }
 
     public int AllocSessionId() => Interlocked.Increment(ref _nextId);
 
@@ -124,7 +144,12 @@ public static partial class Program
         Console.WriteLine($"[4LEAF Catalog] Loaded {catalog.Count} items, {catalog.CardCount} cards from {pakPath}");
 
         int port = config.Port;
-        var world = new WorldState { Catalog = catalog, Repo = repo };
+        var world = new WorldState
+        {
+            Catalog = catalog, Repo = repo, ChannelCount = config.ChannelCount, ChannelLimit = config.ChannelLimit,
+            RegionLimit = config.RegionLimit, RegionLimits = config.RegionLimits,
+            ShopPrices = config.ShopPrices,
+        };
         ApplyLiveSettings(world, config);
         _ = Task.Run(async () =>
         {
@@ -207,6 +232,7 @@ public static partial class Program
                 if (len > 0 && !await ReadExactAsync(stream, payload)) break;
 
                 Interlocked.Increment(ref _packetsIn);
+                session.Traffic.Add(Environment.TickCount64 / 1000, hdr.Length + len);
                 session.LastActiveAt = DateTimeOffset.UtcNow;
                 LogPacket("C->S", ch, payload, IsSensitivePacket(ch, payload) ? 8 : 36);
 
@@ -277,6 +303,7 @@ public static partial class Program
                 }
                 else if (ch == 1 && len >= 10 && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(4, 4)) == 0 && payload[8] == 0x11)
                 {
+                    session.SilentChatRoomLook |= (payload[9] & 0x80) != 0;
                     await SendPacketAsync(session, 1, BuildHandshakeResponse(world.News));
                 }
                 else if (ch == 1 && len >= 8)
@@ -365,8 +392,6 @@ public static partial class Program
                             string regId = ReadCString(payload, 8, 16);
                             string realName = ReadCString(payload, 24, 12);
                             string regPw = ReadCString(payload, 44, 16);
-                            string hintQ = len >= 518 ? ReadCString(payload, 428, 90) : "";
-                            string hintA = len >= 548 ? ReadCString(payload, 518, 30) : "";
 
                             Console.WriteLine($"    -> Register Submit ID='{regId}' Name='{realName}'");
                             if (string.IsNullOrWhiteSpace(regId) || repo.AccountExists(regId))
@@ -375,10 +400,9 @@ public static partial class Program
                             }
                             else
                             {
-                                byte[]? regInfo = len >= 568 ? payload.AsSpan(60, 508).ToArray() : null;
-                                // 주민번호(+36, 8B)는 성별을 정하는 데만 쓰고 저장하지 않는다
-                                int gender = Gender.FromRegistration(payload.AsSpan(36, 8), regInfo);
-                                repo.CreateAccount(regId, regPw, realName, gender, hintQ, hintA, regInfo);
+                                // 이전 클라이언트도 가입 양식의 성별만 반영한다.
+                                int gender = len >= 568 ? Gender.FromRegistration(default, payload.AsSpan(60, 508)) : Gender.Unknown;
+                                repo.CreateAccount(regId, regPw, realName, gender, "", "");
                                 session.AccountId = regId;
 
                                 var resp = new byte[8 + 1045];
@@ -453,7 +477,13 @@ public static partial class Program
 
                             MigrateLegacyCards(av.Id, repo, world.Catalog);
                             av = EnsureSeasonalUniform(av, repo);
-                            av = SyncBagAndEquipBlobs(av, repo);
+                            av = SyncBagAndEquipBlobs(av, repo, sort: true);
+                            if (world.AttendanceFp > 0)
+                            {
+                                var day = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(9))
+                                    .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                                av = repo.AwardPoints(av, 0, world.AttendanceFp, $"Attendance {day}", day);
+                            }
                             session.Avatar = av;
                             session.ConnectedAt = DateTimeOffset.UtcNow;
                             session.SessionGpAwarded = false;
@@ -467,7 +497,7 @@ public static partial class Program
 
                         case 0x09: // Session-Time GP Reward on Disconnect
                         {
-                            var (elapsedSec, earnedGp) = AwardSessionTimeGp(session, repo);
+                            var (elapsedSec, earnedGp) = AwardSessionTimeGp(session, repo, world.Tuning);
                             var resp = new byte[24];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
                             BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), 7); // replyOp=7
@@ -506,9 +536,21 @@ public static partial class Program
                     agentName = canonical;
 
                     if (prevAgent != agentName)
+                    {
+                        if (!ReserveAgent(world, session, agentName))
+                        {
+                            await SendPacketAsync(session, 2, Pw(0).U32(0xC8).ToArray());
+                            continue;
+                        }
                         await BroadcastAgentLeaveIfNeededAsync(session, prevAgent, world);
-
-                    session.CurrentAgent = agentName;
+                        lock (world.ChannelGate)
+                        {
+                            session.LocalChannel = session.PendingChannel;
+                            session.CurrentAgent = agentName;
+                            session.PendingAgent = null;
+                            session.ChannelReady = false;
+                        }
+                    }
                     session.InChatRoom = false;
                     session.CurrentChatRoomId = 0;
                     Console.WriteLine($"    -> Channel 2 Agent Request: '{reqPath}' -> '{agentName}' (avatar={session.Avatar?.Name})");
@@ -565,7 +607,7 @@ public static partial class Program
         }
         finally
         {
-            AwardSessionTimeGp(session, repo);
+            AwardSessionTimeGp(session, repo, world.Tuning);
             world.Sessions.TryRemove(sid, out _);
             try { await BroadcastAgentLeaveIfNeededAsync(session, session.CurrentAgent, world); } catch { }
             if (session.Avatar is not null) try { await BroadcastRegionCountsAsync(world, exceptId: sid); } catch { }
@@ -588,8 +630,8 @@ public static partial class Program
                 await SendAllAsync(TownLobbyMembers(world, agent), 11, Pw(2).U32(session.SessionId).ToArray(), session.SessionId);
             }
         }
-        else if (IsShopAgent(agent))
-            await BroadcastUserLeaveAsync(session, agent, channel: 10, op: 2, world);
+        else if (HasChannels(agent))
+            await LeaveChannelAsync(session, world);
         else if (GetRegionKind(agent) != RegionKind.None)
             await RegionLeaveAsync(session, agent, world);
         else if (IsDiceTownAgent(agent))
@@ -599,20 +641,7 @@ public static partial class Program
     /// <summary>Ch2 실패 코드: 오류 표 0x28 '이용할 수 없습니다'.</summary>
     internal const uint Ch2UnknownAgentCode = 0x28;
 
-    /// <summary>클라 에이전트 팩토리(40003EC0, _strcmpi)가 만들 수 있는 이름. 여기 없는 이름을 code0 으로 주면 클라가 종료된다.</summary>
-    internal static readonly HashSet<string> KnownAgents = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "WorldMap", "ChatRegion", "ChatRegion2", "KnightsRegion", "MainStreet", "EventHall", "SeminarHall", "SpeechHall",
-        "DressShop", "DressShop2", "AccessoryShop", "HairShop", "CardShop", "Office", "D1Region",
-        "CT_Snow01", "CT_Snow02", "CT_Snow03", "CT_Snow04", "CT_Snow05",
-        "CT_Plain01", "CT_Plain02", "CT_Plain03", "CT_Plain04", "CT_Plain05", "CT_Plain06",
-        "CT_Sea01", "CT_Sea02", "CT_Sea03", "CT_Sea04", "CT_Sea05",
-        "KT_Plain01", "KT_Snow01", "KT_Sea01", "KT_Plain02", "KT_Sea02", "KT_Sea03",
-        "D1_Ispin_1", "D1_Ispin_2", "D1_Ispin_3", "D1_Ispin_4", "D1_Nayatrei_1", "D1_Nayatrei_2", "D1_Nayatrei_3", "D1_Nayatrei_4",
-        "D1_Cloe_1", "D1_Cloe_2", "D1_Cloe_3", "D1_Cloe_4", "D1_Mila_1", "D1_Mila_2", "D1_Mila_3", "D1_Mila_4",
-        "D1_Tichiel_1", "D1_Tichiel_2", "D1_Tichiel_3", "D1_Tichiel_4", "D1_Anais_1", "D1_Anais_2", "D1_Anais_3", "D1_Anais_4",
-        "D1_Benya_1", "D1_Benya_2", "D1_Benya_3", "D1_Benya_4",
-    };
+    internal static HashSet<string> KnownAgents => ServerConfig.KnownAgents;
 
     private static async Task SendLobbyInitAsync(ClientSession target, WorldState world)
     {
@@ -649,13 +678,12 @@ public static partial class Program
     /// </summary>
     internal static byte[] BuildHandshakeResponse(string news)
     {
-        const int MaxFirstLine = 127;
-        int nl = news.IndexOf("\r\n", StringComparison.Ordinal);
-        string first = nl >= 0 ? news[..nl] : news;
-        string rest = nl >= 0 ? news[nl..] : "";
-        while (Cp949.GetByteCount(first) > MaxFirstLine)
-            first = first[..^1];
-        byte[] text = Cp949.GetBytes(first + rest);
+        var parts = news.Replace("\0", "").Replace("\n\r", "\n").ReplaceLineEndings("\r\n")
+            .Split("\r\n", 2);
+        string first = TruncateCp949(parts[0], 23);
+        string tip = parts[0][first.Length..].TrimStart();
+        if (parts.Length == 2) tip = tip.Length == 0 ? parts[1] : tip + "\r\n" + parts[1];
+        byte[] text = Cp949.GetBytes(first + (tip.Length == 0 ? "" : "\r\n" + TruncateCp949(tip, 1000)));
         byte[] resp = new byte[10 + text.Length + 1];
         BinaryPrimitives.WriteUInt16LittleEndian(resp.AsSpan(8, 2), 0x36);
         text.CopyTo(resp, 10);
@@ -683,22 +711,29 @@ public static partial class Program
     private static async Task SendChatRoomInitAsync(ClientSession target, WorldState world)
     {
         ushort roomId = target.CurrentChatRoomId == 0 ? DefaultTownSlot(target.CurrentAgent) : target.CurrentChatRoomId;
-        var rooms = world.GetTownRooms(target.CurrentAgent);
-        var rm = rooms.FirstOrDefault(r => r.RoomId == roomId) ?? rooms.FirstOrDefault()
-            ?? new TownRoom(roomId, target.CurrentAgent, "4LEAF 자유방", 8);
-
-        // Ch11 op=0 Room Info
-        await SendPacketAsync(target, 11, BuildRoomInfoPacket(0, rm, world));
-
-        // Ch11 op=2 Room UserList: [uint32 2][N * 83B]
-        var members = ChatRoomMembers(world, target.CurrentAgent, roomId);
-        var listPkt = new byte[4 + members.Count * 83];
-        BinaryPrimitives.WriteUInt32LittleEndian(listPkt.AsSpan(0, 4), 2);
-        for (int i = 0; i < members.Count; i++)
-            BuildChatRoomUserEntry(members[i]).CopyTo(listPkt.AsSpan(4 + i * 83, 83));
-        await SendPacketAsync(target, 11, listPkt);
-
-        // 입장 안내는 보내지 않는다: op7 [0][text] 는 클라가 "- text 님은 이 방에 없습니다. -" 로 찍는 귓속말 실패 알림이다(실클라 확인).
+        var rm = FindTownRoom(world, target.CurrentAgent, roomId);
+        if (rm is null) return;
+        await rm.MembershipLock.WaitAsync();
+        try
+        {
+            if (!target.InChatRoom || target.CurrentChatRoomId != roomId) return;
+            var others = ReadyChatRoomMembers(world, target.CurrentAgent, roomId)
+                .Where(m => m.SessionId != target.SessionId).ToList();
+            await SendPacketAsync(target, 11, BuildRoomInfoPacket(0, rm, world));
+            var list = Pw(2);
+            foreach (var member in others) list.Bytes(BuildChatRoomUserEntry(member));
+            if (target.ChatRoomReady)
+            {
+                await SendPacketAsync(target, 11, list.Bytes(BuildChatRoomUserEntry(target)).ToArray());
+                return;
+            }
+            await SendPacketAsync(target, 11, list.ToArray());
+            var entry = BuildChatRoomUserEntry(target, opPrefix: 3, includeOp: true);
+            await SendPacketAsync(target, 11, entry);
+            await SendAllAsync(others, 11, entry);
+            target.ChatRoomReady = true;
+        }
+        finally { rm.MembershipLock.Release(); }
     }
 
     private static async Task SendUserListPacketAsync(ClientSession target, ushort channel, uint op, byte flagByte, WorldState world)
@@ -804,15 +839,20 @@ public static partial class Program
         }
     }
 
-    private static (uint ElapsedSeconds, uint EarnedGp) AwardSessionTimeGp(ClientSession session, GameRepository repo)
+    internal static uint SessionTimeGp(uint elapsedSeconds, ServerTuning tuning)
+        => (uint)Math.Min(2_000_000_000L, Math.Max(tuning.SessionGpMinimum,
+            (long)elapsedSeconds / tuning.SessionGpIntervalSeconds * tuning.SessionGpPerInterval));
+
+    private static (uint ElapsedSeconds, uint EarnedGp) AwardSessionTimeGp(ClientSession session, GameRepository repo, ServerTuning tuning)
     {
         if (session.Avatar is null) return (0, 0);
         uint elapsedSec = (uint)Math.Max(1L, (long)(DateTimeOffset.UtcNow - session.ConnectedAt).TotalSeconds);
-        uint earnedGp = Math.Max(1u, elapsedSec / 60u);
+        uint earnedGp = SessionTimeGp(elapsedSec, tuning);
         if (!session.SessionGpAwarded)
         {
             session.SessionGpAwarded = true;
             if (session.AccountId is not null) repo.AddPlaySeconds(session.AccountId, elapsedSec);
+            if (earnedGp == 0) return (elapsedSec, 0);
             var (ok, newGp, newFp) = repo.AdjustPoints(session.Avatar.Id, (int)earnedGp, 0, $"SessionTime ({elapsedSec}s)");
             if (ok)
             {
@@ -892,13 +932,18 @@ public static partial class Program
         return SendPacketAsync(session, ch, resp);
     }
 
-    private static async Task SendPacketAsync(ClientSession session, ushort ch, byte[] payload)
+    private static async Task SendPacketAsync(ClientSession session, ushort ch, byte[] payload, byte[]? next = null)
     {
         if (session.IsBot) return;
-        var frame = new byte[4 + payload.Length];
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(0, 2), ch);
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(2, 2), (ushort)payload.Length);
-        payload.CopyTo(frame.AsSpan(4));
+        var frame = new byte[4 + payload.Length + (next is null ? 0 : 4 + next.Length)];
+        void WriteFrame(int offset, byte[] data)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset, 2), ch);
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset + 2, 2), (ushort)data.Length);
+            data.CopyTo(frame.AsSpan(offset + 4));
+        }
+        WriteFrame(0, payload);
+        if (next is not null) WriteFrame(4 + payload.Length, next);
         await session.SendLock.WaitAsync();
         try
         {
@@ -911,6 +956,11 @@ public static partial class Program
         }
         Interlocked.Increment(ref _packetsOut);
         LogPacket("S->C", ch, payload);
+        if (next is not null)
+        {
+            Interlocked.Increment(ref _packetsOut);
+            LogPacket("S->C", ch, next);
+        }
     }
 
     /// <summary>

@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS point_logs (
     reason      TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS ix_point_logs_created_at ON point_logs(created_at);
 
 CREATE TABLE IF NOT EXISTS memos (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -158,6 +159,7 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "login_count", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "total_seconds", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "gender", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn("accounts", "last_attendance_kst", "TEXT");
         EraseStoredSsn();
     }
 
@@ -218,6 +220,37 @@ CREATE TABLE IF NOT EXISTS memos (
                     L(r["gender"]) switch { Gender.Male => "남", Gender.Female => "여", _ => "" },
                     L(r["login_count"]), L(r["total_seconds"]), T(r["created_unix"]), T(r["last_login_unix"]),
                     online.Contains(id), avatars[id].ToList());
+            }).ToList();
+    }
+
+    internal List<AdminGpIncrease> TodayGpIncreases(DateTimeOffset start, int minimum, bool activityOnly)
+    {
+        static string UtcSql(DateTimeOffset time)
+            => time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        return _db.Query("""
+            WITH totals AS (
+                SELECT a.account_id, SUM(p.delta_gp) AS net_gp,
+                    SUM(CASE WHEN p.reason = 'Admin' THEN p.delta_gp ELSE 0 END) AS admin_gp,
+                    SUM(CASE WHEN p.reason = 'Initial Avatar Creation' THEN p.delta_gp ELSE 0 END) AS initial_gp
+                FROM point_logs p
+                JOIN avatars a ON a.id = p.avatar_id
+                WHERE p.created_at >= ? AND p.created_at < ? AND p.delta_gp <> 0
+                GROUP BY a.account_id
+            ), ranked AS (
+                SELECT *, CASE WHEN ? = 1 THEN net_gp - admin_gp - initial_gp ELSE net_gp END AS increase
+                FROM totals
+            )
+            SELECT account_id, net_gp, admin_gp, initial_gp FROM ranked
+            WHERE increase >= ?
+            ORDER BY increase DESC, account_id
+            LIMIT 200;
+            """, UtcSql(start), UtcSql(start.AddDays(1)), activityOnly ? 1 : 0, minimum)
+            .Select(row =>
+            {
+                long net = Convert.ToInt64(row["net_gp"]);
+                long admin = Convert.ToInt64(row["admin_gp"]);
+                long initial = Convert.ToInt64(row["initial_gp"]);
+                return new AdminGpIncrease((string)row["account_id"]!, net, admin, initial, net - admin - initial);
             }).ToList();
     }
 
@@ -445,6 +478,17 @@ CREATE TABLE IF NOT EXISTS memos (
         _db.Execute("UPDATE avatar_items SET item_id = ?, pos = ?, sub_type = ? WHERE id = ?;", (long)key, pos, cls, itemRowId);
     }
 
+    internal void MoveBagItems(AvatarItemRecord[] moved)
+    {
+        if (moved.Length == 0) return;
+        _db.Transaction(() =>
+        {
+            foreach (var item in moved)
+                _db.Execute("UPDATE avatar_items SET pos = ? WHERE id = ? AND avatar_id = ?", item.Pos, item.Id, item.AvatarId);
+            return moved.Length;
+        });
+    }
+
     public bool RemoveAvatarItemById(long itemRowId)
     {
         var rows = _db.Query("SELECT id FROM avatar_items WHERE id = ? LIMIT 1;", itemRowId);
@@ -507,7 +551,29 @@ CREATE TABLE IF NOT EXISTS memos (
         else _db.Execute("UPDATE avatar_cards SET quantity = ? WHERE id = ?;", quantity, cardRowId);
     }
 
+    public AvatarRecord AwardPoints(AvatarRecord av, int gp, int fp, string reason, string? attendanceDay = null)
+        => _db.Transaction(() =>
+        {
+            var row = _db.Query(@"SELECT v.gp, v.fp, a.last_attendance_kst FROM avatars v
+                JOIN accounts a ON a.id = v.account_id WHERE v.id = ? AND a.id = ?", av.Id, av.AccountId).SingleOrDefault();
+            if (row is null) return av;
+            var current = av with { Gp = Convert.ToUInt32(row["gp"]), Fp = Convert.ToUInt16(row["fp"]) };
+            if (attendanceDay != null && string.CompareOrdinal(row["last_attendance_kst"] as string, attendanceDay) >= 0)
+                return current;
+            // FP가 상한에 가까워도 GP는 전액 지급하고 실제 지급분만 기록한다.
+            int credit = Math.Clamp(fp, 0, ushort.MaxValue - current.Fp);
+            if (gp == 0 && credit == 0) return current;
+            var result = AdjustPointsCore(av.Id, gp, credit, reason);
+            if (!result.Ok) return current;
+            if (attendanceDay != null)
+                _db.Execute("UPDATE accounts SET last_attendance_kst = ? WHERE id = ?", attendanceDay, av.AccountId);
+            return current with { Gp = result.NewGp, Fp = result.NewFp };
+        });
+
     public (bool Ok, uint NewGp, ushort NewFp) AdjustPoints(long avatarId, int deltaGp, int deltaFp, string reason)
+        => _db.Transaction(() => AdjustPointsCore(avatarId, deltaGp, deltaFp, reason));
+
+    private (bool Ok, uint NewGp, ushort NewFp) AdjustPointsCore(long avatarId, int deltaGp, int deltaFp, string reason)
     {
         var rows = _db.Query("SELECT gp, fp FROM avatars WHERE id = ? LIMIT 1;", avatarId);
         if (rows.Count == 0) return (false, 0, 0);

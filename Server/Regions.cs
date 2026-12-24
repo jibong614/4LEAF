@@ -128,15 +128,19 @@ public static partial class Program
     private static string FormatWorldMapNotice(string notice)
     {
         var lines = notice.Replace("\n\r", "\n").ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
-        var output = new List<string> { string.IsNullOrWhiteSpace(lines[0]) ? "4LEAF" : lines[0] };
-        foreach (string line in lines.Skip(1))
+        const int lineBytes = 24; // 약 144px. 좌우 여백을 남겨 클라이언트 자동 줄바꿈을 줄인다.
+        string title = string.IsNullOrWhiteSpace(lines[0]) ? "4LEAF" : lines[0].Trim();
+        var output = new List<string> { TruncateCp949(title, lineBytes) };
+        var body = lines.Skip(1);
+        if (title.Length > output[0].Length)
+            body = body.Prepend(title[output[0].Length..].TrimStart());
+        foreach (string line in body)
         {
             string rest = line.TrimEnd();
             if (rest.Length == 0) output.Add(" ");
             while (rest.Length > 0)
             {
-                // 본문 폭 약 160px, 반각 6px. 가능하면 단어 사이에서 끊는다.
-                string part = TruncateCp949(rest, 26);
+                string part = TruncateCp949(rest, lineBytes);
                 int space = part.LastIndexOf(' ');
                 if (part.Length < rest.Length && rest[part.Length] != ' ' && space > 0)
                     part = part[..space];
@@ -144,7 +148,9 @@ public static partial class Program
                 rest = rest[part.Length..].TrimStart();
             }
         }
-        output.Add(" "); // 펼쳤을 때 하단 여백 20px
+        // 본문 시작 위치와 테두리 여백을 확보한다. 빈 문자열은 클라의 줄 수 계산에서 빠진다.
+        if (output.Count > 1) output.Add(" ");
+        output.Add(" ");
         return string.Join('\n', output);
     }
 
@@ -153,6 +159,15 @@ public static partial class Program
     {
         var w = new PacketWriter(Cp949).Bytes(reqPtr).U32(0).CStr(FormatWorldMapNotice(world.MapNotice));
         return SendPacketAsync(session, channel, w.ToArray());
+    }
+
+    private static string FormatDiceRegionNotice(string notice)
+    {
+        // 로비 Notice 패널에는 텍스트 줄 두 칸이 있다. 구분자는 한 번만 보낸다.
+        var (first, second) = ServerConfig.DiceNoticeLines(notice);
+        const int maxTextBytes = 255;
+        first = TruncateCp949(first, maxTextBytes);
+        return second.Length == 0 ? first : first + @"\n" + TruncateCp949(second, maxTextBytes);
     }
 
     // ───────────────────────── 공통 진입/퇴장 ─────────────────────────
@@ -170,8 +185,9 @@ public static partial class Program
         {
             case RegionKind.MainStreet:
                 await SendPacketAsync(session, 10, NameCountRecords(0, MainStreetBuildings.Select(b => (b.Name, CountAgents(world, b.Agents)))));
-                await SendPacketAsync(session, 10, Pw(9).U8(1).U16(world.GetRoomMembers(agent).Count).ToArray());
-                await SendPacketAsync(session, 10, Pw(8).U8(0).ToArray());
+                session.ChannelReady = true;
+                await SendPacketAsync(session, 10, ChannelCounts(world, agent));
+                await SendPacketAsync(session, 10, Pw(8).U8(session.LocalChannel).ToArray());
                 break;
             case RegionKind.EventHall:
                 await SendPacketAsync(session, 10, Op(0)); // Speech/Seminar 버튼 활성화
@@ -185,23 +201,24 @@ public static partial class Program
             case RegionKind.D1Region:
                 await SendPacketAsync(session, 10, NameCountRecords(1, D1RoomAgents().Select(t => (t, CountAgents(world, [t])))));
                 // 주사위 공지 바는 실제 개행 대신 두 문자 '\'와 'n'으로 줄을 구분한다.
-                await SendPacketAsync(session, 10, Pw(0).U32(0).CStr(world.DiceNotice.Replace("\n", @"\n")).ToArray());
+                await SendPacketAsync(session, 10, Pw(0).U32(0).CStr(FormatDiceRegionNotice(world.DiceNotice)).ToArray());
                 break;
         }
 
-        // 사용자 목록 (flag bit0 = 목록 비우고 다시 채움)
-        var members = world.GetRoomMembers(agent);
+        if (kind == RegionKind.Office) session.ChannelReady = true;
+        var members = HasChannels(agent) ? ChannelMembers(world, session) : world.GetRoomMembers(agent);
         var list = Pw((uint)ops.List).U8(1);
         foreach (var m in members) User42(list, m);
         await SendPacketAsync(session, 10, list.ToArray());
 
         if (kind == RegionKind.Office)
         {
-            await SendPacketAsync(session, 10, Pw(7).U8(1).U16(members.Count).ToArray());
-            await SendPacketAsync(session, 10, Pw(6).U8(0).ToArray());
+            await SendPacketAsync(session, 10, ChannelCounts(world, agent));
+            await SendPacketAsync(session, 10, Pw(6).U8(session.LocalChannel).ToArray());
         }
 
         await SendAllAsync(members, 10, User42(Pw((uint)ops.Enter), session).ToArray(), session.SessionId);
+        if (HasChannels(agent)) await UpdateCountsAsync(world, agent, session.SessionId);
 
         // 환영 문구는 보내지 않는다: 채팅 op 는 화자를 sid 로 찾으므로 본인이 말한 것처럼 찍힌다(실클라 확인).
     }
@@ -222,7 +239,7 @@ public static partial class Program
         if (ops is null) return;
         string agent = session.CurrentAgent;
         uint op = BinaryPrimitives.ReadUInt32LittleEndian(p);
-        var members = world.GetRoomMembers(agent);
+        var members = HasChannels(agent) ? ChannelMembers(world, session) : world.GetRoomMembers(agent);
 
         // 관리자 명령 번호: MainStreet/Office 1=중지 2=허용, ChatRegion/D1Region 2=중지 3=허용, D1Region 1=공지
         bool chatRegion = kind is RegionKind.ChatRegion or RegionKind.D1Region;
@@ -233,6 +250,7 @@ public static partial class Program
             string text = ReadCString(p, 4, p.Length - 4);
             if (text.Length == 0) return;
             if (kind == RegionKind.D1Region && await TryD1HelpAsync(session, text, (uint)ops.Chat)) return;
+            world.Monitoring.PublicChat(session, text);
             await SendAllAsync(members, 10, Pw((uint)ops.Chat).U32(session.SessionId).CStr(text).ToArray());
         }
         else if (kind == RegionKind.D1Region && op == 1)
@@ -248,9 +266,7 @@ public static partial class Program
         }
         else if (op == 3 && p.Length >= 5 && ops.ChannelError >= 0)
         {
-            // 채널 변경 [u8 ch] — 이 서버는 채널 1개(0번)만 운영
-            uint err = p[4] == 0 ? 3u : 1u;
-            await SendPacketAsync(session, 10, Pw((uint)ops.ChannelError).U32(err).ToArray());
+            await ChangeChannelAsync(session, world, p[4]);
         }
         else
         {

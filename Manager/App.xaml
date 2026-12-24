@@ -11,7 +11,6 @@
       <local:DurationConverter x:Key="Duration" />
       <local:YesConverter x:Key="Yes" />
       <s:PlaceConverter x:Key="PlaceName" />
-      <s:CharacterConverter x:Key="Character" />
     </ResourceDictionary>
   </Application.Resources>
 </Application>

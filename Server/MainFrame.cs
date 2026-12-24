@@ -87,6 +87,9 @@ public static partial class Program
         return SendPacketAsync(target, 1, new PacketWriter(Cp949).U32(0).U32(code).Bytes(data).ToArray());
     }
 
+    private static Task NotifyGpAsync(ClientSession session, uint gp)
+        => gp == 0 ? Task.CompletedTask : PushCh1Async(session, 6, new PacketWriter(Cp949).U32(1).U32(gp).ToArray());
+
     /// <summary>같은 계정으로 접속 중인 다른 세션.</summary>
     internal static ClientSession? FindSessionByAccount(WorldState world, string accountId, ClientSession except)
         => world.Sessions.Values.FirstOrDefault(s => !ReferenceEquals(s, except)
@@ -184,6 +187,7 @@ public static partial class Program
                     }
                 }
 
+                var equipBefore = session.Avatar?.EquipBlob;
                 uint code = ApplyEquipMask(session, mask, repo);
                 await SendCh3Async(session, reqPtr, code);
                 if (code == 0)
@@ -193,7 +197,9 @@ public static partial class Program
                         byte[] notice = Cp949.GetBytes("기본 상·하의는 캐릭터 기본 외형에 포함되어 있어 해제 후에도 계속 표시됩니다.\0");
                         await PushCh1Async(session, 4, notice);
                     }
-                    await RefreshChatRoomLookAsync(session, world); // 채팅방이면 새 모습을 방에 다시 보인다
+                    if (equipBefore is not null && session.Avatar is { } avatar &&
+                        !equipBefore.AsSpan().SequenceEqual(avatar.EquipBlob))
+                        await RefreshChatRoomLookAsync(session, world);
                 }
                 break;
             }

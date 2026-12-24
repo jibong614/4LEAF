@@ -4,7 +4,7 @@ using System.Text;
 
 namespace FourLeafServer;
 
-/// <summary>강연홀(SpeechHall)·세미나홀(SeminarHall) 흐름 시험. 단일 클라이언트 기준.</summary>
+/// <summary>강연홀과 세미나홀 1인 및 2인 흐름 시험.</summary>
 public static partial class SelfTest
 {
     private static uint Op(byte[] p) => p.Length >= 4 ? BinaryPrimitives.ReadUInt32LittleEndian(p) : uint.MaxValue;
@@ -42,12 +42,39 @@ public static partial class SelfTest
         return repo.GetAvatars(sess.AccountId!).First(a => a.Id == sess.Avatar!.Id).Gp;
     }
 
-    private static async Task RunHallTestsAsync(NetworkStream s, Encoding cp949, GameRepository repo, WorldState world)
+    private static async Task HallFramesAsync(NetworkStream client, params uint[] ops)
+    {
+        foreach (uint op in ops) await ExpectAsync(client, 11, op, "hall state");
+    }
+
+    private static async Task JoinHallRoomAsync(NetworkStream client, Encoding cp949, string agent, bool guest)
+    {
+        bool speech = agent == "SpeechHall";
+        uint init = speech ? 0u : 1u;
+        if (guest)
+        {
+            await EnterAgentAsync(client, cp949, "/WorldMap/MainStreet/EventHall/" + agent, agent);
+            await ExpectAsync(client, 10, init, agent);
+            await OpenCh11Async(client, agent);
+            await HallFramesAsync(client, 0, 2);
+        }
+        await SendFrameAsync(client, 11, Ch11(0, speech ? (byte)1 : (byte)0));
+        await ExpectCh0Async(client, 3, 11, "switch to room");
+        await ExpectAsync(client, 10, init, "switch to room");
+        await OpenCh11Async(client, "room");
+        await ExpectAsync(client, 11, 0, "room info");
+        var users = await ExpectAsync(client, 11, 1, "room members");
+        Assert(users.Length == 5 + (guest ? 2 : 1) * (speech ? 42 : 83), "room participant count");
+        if (speech) await HallFramesAsync(client, 10, 11, 14, 13);
+        else await HallFramesAsync(client, 7);
+    }
+
+    private static async Task RunHallTestsAsync(NetworkStream s, NetworkStream guest, Encoding cp949, GameRepository repo, WorldState world)
     {
         // ── 강연홀 로비 ──
         await OpenCh11Async(s, "SpeechHall lobby");
         var p = await ExpectAsync(s, 11, 0, "SpeechMap op0 room records");
-        Assert(p[4] == 0 && p[5] == 1 && p[6] == SpeechRoomState.MaxUsers && p[7] == 0, "SpeechMap op0 first room record [idx0][open][30][0]");
+        Assert(p[4] == 0 && p[5] == 1 && p[6] == 30 && p[7] == 0, "SpeechMap op0 first room record [idx0][open][30][0]");
         p = await ExpectAsync(s, 11, 2, "SpeechMap op2 lobby users");
         Assert(p.Length == 5 + 42, "SpeechMap op2 contains self only");
         uint myId = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5));
@@ -116,6 +143,39 @@ public static partial class SelfTest
         Assert(world.GetRoomMembers("SpeechHall").Any(m => m.SessionId == myId && !m.InChatRoom), "back in speech lobby");
         Console.WriteLine("[PASS] 19a. SpeechHall lobby/room/reserve/start/end/leave");
 
+        // 제2 강연실에 청중이 들어와 평점을 수정한다.
+        var originalRules = world.Tuning;
+        world.Tuning = originalRules with { SpeechDurationSeconds = 90, SpeechPassAverage = 8, SpeechBaseGp = 80, SpeechGpPerPoint = 5 };
+        await JoinHallRoomAsync(s, cp949, "SpeechHall", false);
+        await SendFrameAsync(s, 11, [.. Ch11(3, (byte)topic.Length), .. topic]);
+        await HallFramesAsync(s, 8, 11);
+        Assert(U16At(await ExpectAsync(s, 11, 10, "custom speech preparation"), 11) == 90, "custom speech duration in prepare packet");
+        await HallFramesAsync(s, 11);
+        world.Tuning = originalRules;
+        await SendFrameAsync(s, 11, Ch11(5, 0));
+        await HallFramesAsync(s, 10, 13);
+        await JoinHallRoomAsync(guest, cp949, "SpeechHall", true);
+        uint guestId = U32At(await ExpectAsync(s, 11, 2, "listener joined"), 4);
+        uint speakerGp = CurrentGp(repo, world, myId), listenerGp = CurrentGp(repo, world, guestId);
+        var both = new[] { s, guest };
+        foreach (byte score in new byte[] { 3, 8 })
+        {
+            await SendFrameAsync(guest, 11, Ch11(6, score));
+            foreach (var client in both)
+                Assert(U16At(await ExpectAsync(client, 11, 13, "rating"), 4) == score, "revised vote replaces first");
+        }
+        await SendFrameAsync(s, 11, Ch11(5, 1));
+        foreach (var client in both)
+        {
+            p = await ExpectAsync(client, 11, 10, "lecture result");
+            Assert(p[4] == 3 && U16At(p, 11) == 8 && p[13] == 0, "lecture passed with 8 points");
+            Assert(client == s ? p.Length == 18 && U32At(p, 14) == 120 : p.Length == 14, "presenter keeps GP rules from preparation");
+            p = await ExpectAsync(client, 11, 14, "ranking");
+            Assert(U16At(p, 4) == 8 && ReadCString(p, 6, 16, cp949) == "보리스", "speaker leads ranking");
+        }
+        Assert(CurrentGp(repo, world, myId) == speakerGp + 120 && CurrentGp(repo, world, guestId) == listenerGp, "lecture balances");
+        Console.WriteLine("[PASS] 19c. SpeechHall two clients: revised vote, speaker GP and ranking");
+
         // ── 세미나홀 ──
         var semReq = cp949.GetBytes("/WorldMap/MainStreet/EventHall/SeminarHall\0");
         var semFrame = new byte[8 + semReq.Length];
@@ -127,6 +187,7 @@ public static partial class SelfTest
         Assert(Array.IndexOf(ap, (byte)0, 8 + 32, 32) >= 0 && ReadCString(ap, 8 + 32, 41, cp949) == "SeminarHall", "Ch2 title fits 32B");
         Assert(ReadCString(ap, 8 + 73, 55, cp949) == "/WorldMap/MainStreet/EventHall/SeminarHall", "Ch2 full path");
         Assert(!world.GetRoomMembers("SpeechHall").Any(m => m.SessionId == myId), "left SpeechHall");
+        await HallFramesAsync(guest, 3);
         await SendFrameAsync(s, 0, [0x01, 0x00, 0x0A, 0x00]);
         await ExpectCh0Async(s, 2, 10, "OpenAck(10) SeminarHall");
         p = await ExpectAsync(s, 10, 1, "SeminarHall Ch10 op1");
@@ -180,14 +241,37 @@ public static partial class SelfTest
         // 보너스 규칙: 세미나 한 번에 한 번, 2명 이상, 아바타별 쿨다운
         var bs = new SeminarState();
         var t0 = DateTime.UtcNow;
-        Assert(bs.TakeBonusRecipients([1L], t0).Count == 0 && !bs.BonusPaid, "bonus: 1 member -> none");
-        Assert(bs.TakeBonusRecipients([1L, 2L], t0).Count == 2 && bs.BonusPaid, "bonus: 2 members -> both");
-        Assert(bs.TakeBonusRecipients([1L, 2L], t0).Count == 0, "bonus: second end command -> none");
+        var bonusRules = ServerTuning.Defaults;
+        Assert(bs.TakeBonusRecipients([1L], t0, bonusRules).Count == 0 && !bs.BonusPaid, "bonus: 1 member -> none");
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0, bonusRules with { SeminarBonusGp = 0 }).Count == 0 && !bs.BonusPaid, "disabled bonus leaves event unpaid");
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0, bonusRules).Count == 2 && bs.BonusPaid, "bonus: 2 members -> both");
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0, bonusRules).Count == 0, "bonus: second end command -> none");
         bs.Reset();
-        Assert(bs.TakeBonusRecipients([1L, 2L, 3L], t0.AddMinutes(1)) is [3L], "bonus: after reset, cooldown skips 1,2");
+        Assert(bs.TakeBonusRecipients([1L, 2L, 3L], t0.AddMinutes(1), bonusRules) is [3L], "bonus: after reset, cooldown skips 1,2");
         bs.Reset();
-        Assert(bs.TakeBonusRecipients([1L, 2L], t0 + SeminarState.BonusCooldown).Count == 2, "bonus: after cooldown -> again");
+        Assert(bs.TakeBonusRecipients([1L, 2L], t0.AddMinutes(3), bonusRules with { SeminarBonusCooldownMinutes = 3 }).Count == 2,
+            "bonus: both qualify at configured cooldown boundary");
 
+        await JoinHallRoomAsync(guest, cp949, "SeminarHall", true);
+        Assert(U32At(await ExpectAsync(s, 11, 2, "seminar guest"), 4) == guestId, "same guest");
+        await SendFrameAsync(s, 11, Ch11(7, 3));
+        await SendFrameAsync(s, 11, Ch11(7, 3));
+        foreach (var client in both)
+        {
+            p = await ExpectAsync(client, 11, 10, "seminar bonus");
+            Assert(p[4] == 3 && U32At(p, 5) == 100, "seminar bonus 100 GP");
+        }
+        await SendFrameAsync(s, 11, Ch11(7, 2, 0));
+        foreach (var client in both)
+            Assert((await ExpectAsync(client, 11, 10, "unmute"))[4] == 2, "no duplicate bonus");
+        Assert(CurrentGp(repo, world, myId) == gpBefore + 100 && CurrentGp(repo, world, guestId) == listenerGp + 100, "seminar balances");
+        await SendFrameAsync(guest, 11, Ch11(6));
+        await ExpectCh0Async(guest, 3, 11, "guest returns to lobby");
+        await ExpectAsync(guest, 10, 1, "seminar lobby init");
+        await HallFramesAsync(s, 3);
+        await SendFrameAsync(guest, 0, [4, 0, 1, 0]);
+        await WaitUntilAsync(() => !world.Sessions.ContainsKey((int)guestId), "guest disconnected");
+        Console.WriteLine("[PASS] 19d. SeminarHall two clients: 100 GP each, duplicate end ignored");
         await SendFrameAsync(s, 11, Ch11(7, 6)); // 끝: 대기실로
         await ExpectCh0Async(s, 3, 11, "Seminar end -> Close(11)");
         await ExpectAsync(s, 10, 1, "Seminar end -> Ch10 op1");

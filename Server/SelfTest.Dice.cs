@@ -95,17 +95,8 @@ public static partial class SelfTest
         await cli2.ConnectAsync(IPAddress.Loopback, port);
         using var s2 = cli2.GetStream();
 
-        var login2 = new byte[8 + 1 + 20];
-        BinaryPrimitives.WriteUInt32LittleEndian(login2.AsSpan(4, 4), 1);
-        login2[8] = 4;
-        Encoding.ASCII.GetBytes("test").CopyTo(login2, 9);
-        Encoding.ASCII.GetBytes("1234").CopyTo(login2, 13);
-        await SendFrameAsync(s2, 1, login2);
-        var (ch, p) = await RecvFrameAsync(s2);
-        Assert(ch == 1 && U32At(p, 4) == 0, "Client2 Login OK");
-        await SendFrameAsync(s2, 1, [0, 0, 0, 0, 7, 0, 0, 0, 0]);
-        (ch, p) = await RecvFrameAsync(s2);
-        Assert(ch == 1 && U32At(p, 4) == 0, "Client2 SelectAvatar OK");
+        await LoginGuestAsync(s2);
+        byte[] p;
 
         await EnterAgentAsync(s2, cp949, "/WorldMap/D1Region/D1_Ispin_1", "D1_Ispin_1");
         await ExpectAsync(s2, 10, 200, "c2 200");
@@ -222,6 +213,9 @@ public static partial class SelfTest
 
         // 결과 배리어(0xBC1) → 3003 → 3013 [elapsed][numPlayers]
         // 결과 = 플레이어당 5B {등급 'A', 자기 진행률, 팀 진행률, 전투 수, 승수}
+        var previousFp = world.D1WinFp;
+        world.D1WinFp = ServerSettings.DefaultD1WinFp;
+        var shortGameWinner = repo.GetAvatars("newuser")[0];
         byte[] result = [0xC1, 0x0B, 0, 0, (byte)'A', 100, 0, 3, 2, (byte)'A', 40, 0, 3, 1];
         await SendFrameAsync(s, 10, result);
         await SendFrameAsync(s2, 10, result);
@@ -238,6 +232,8 @@ public static partial class SelfTest
             await SendFrameAsync(rs, 10, Req(3012));
             p = await ExpectAsync(rs, 10, 314, "game window closed -> 314");
             var avNow = repo.GetAvatars(acc)[0];
+            if (acc == "newuser")
+                Assert(avNow.Gp == shortGameWinner.Gp && avNow.Fp == shortGameWinner.Fp, "short game pays neither GP nor FP");
             Assert(U32At(p, 4) == avNow.Gp && p.Length == 10 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8)) == avNow.Fp, "314 [totalGP][totalFP] (client overwrites both)");
         }
         Assert(world.D1.Town("D1_Ispin_1")[roomNo].Results is { Length: 10 }, "3009 result payload kept (5B x players)");
@@ -249,13 +245,87 @@ public static partial class SelfTest
         Assert(Program.D1ComputeGp(res2, 1, 2, 200, 197, false, [0, 0], true) == 8, "loser GP = ((prog x bonus)/100 + n^2) x 2/3");
         Assert(Program.D1ComputeGp(res2, 0, 2, 100, 197, false, [0, 0], true) == 0 && Program.D1ComputeGp(res2, 0, 2, 200, 197, false, [0, 0], false) == 0, "no GP under time threshold or after leaving");
         var room = world.D1.Town("D1_Ispin_1")[roomNo];
-        Assert(!room.Playing && room.Slots.Where(x => x is not null).All(x => !x!.Ready), "room back to waiting, ready cleared");
+        world.D1WinFp = previousFp;
+        await WaitUntilAsync(() => !room.Playing, "room back to waiting");
+        Assert(room.Slots.Where(x => x is not null).All(x => !x!.Ready), "ready cleared");
 
+        await RunTeamRematchAsync(s, s2, room, repo, world);
         cli2.Close();
         await accept2;
         p = await ExpectAsync(s, 10, 302, "c1 gets 302 when c2 disconnects");
         Assert(U32At(p, 4) == id2 && U32At(p, 8) == 1 && U32At(p, 12) == 0, "302 [id][slot][newHostSlot]");
         Console.WriteLine("[PASS] 20. D1 two players: private room, 208 codes, deck(306/307), start(312), barrier(3003), relay, vote, result(3013), return(314), leave(302)");
+    }
+
+    private static async Task RunTeamRematchAsync(NetworkStream host, NetworkStream guest, D1Room room,
+        GameRepository repo, WorldState world)
+    {
+        var clients = new[] { host, guest };
+        async Task Broadcast(NetworkStream sender, byte[] request, uint op)
+        {
+            await SendFrameAsync(sender, 10, request);
+            foreach (var client in clients) await ExpectAsync(client, 10, op, "team rematch");
+        }
+
+        await Broadcast(host, [.. Req(304), .. Encoding.GetEncoding(949).GetBytes("/랜덤맵\0")], 305);
+        Assert(Program.D1Maps.Any(m => m.Id == room.MapId && m.Level == room.Level), "random map remains in difficulty");
+        Assert(Program.D1Maps.Select(m => (uint)m.Id).ToHashSet().SetEquals(ServerConfig.DefaultD1MapBonuses.Keys),
+            "all 25 maps have GP rules");
+        await Broadcast(host, [.. Req(302), 0x60, 197, 0, 1], 305);
+        await Broadcast(host, [.. Req(303, 1), 1], 306);
+        await Broadcast(guest, [.. Req(303, 1), 2], 306);
+        await Broadcast(guest, Req(303, 0), 306);
+        await Broadcast(host, Req(308), 306);
+        var start = await ExpectAsync(host, 10, 312, "team start");
+        var guestStart = await ExpectAsync(guest, 10, 312, "team start");
+        Assert(start.SequenceEqual(guestStart), "identical team start");
+        Assert(room.TeamAtStart is [1, 2], "two teams");
+        var previousFp = world.D1WinFp;
+        world.D1WinFp = 7;
+        var before = room.Players.Select(player => repo.GetAvatars(player.AccountId!)[0]).ToArray();
+        // 실제 대기 대신 테스트 방의 시작 시각만 조정한다.
+        room.StartedAt = DateTimeOffset.UtcNow.AddSeconds(-181);
+        await SendFrameAsync(host, 10, [.. Req(302), 0x60, 1, 0, 0]);
+        await SendFrameAsync(host, 10, [.. Req(303, 1), 2]);
+        await SendFrameAsync(host, 10, [.. Req(306), .. Pass16(Encoding.ASCII, "test")]);
+        await SendFrameAsync(host, 10, Req(3004, 17, 0));
+        await Broadcast(guest, Req(3004, 17, 0), 3003);
+        Assert(room.TeamMode == 1 && room.MapId == 197 && room.Slots[0]!.Team == 1 && room.Cur == 2, "match locked");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow);
+        var sync = await ExpectAsync(host, 10, 3015, "clock sync");
+        var otherSync = await ExpectAsync(guest, 10, 3015, "guest clock sync");
+        Assert(sync.Length == 8 && sync.SequenceEqual(otherSync), "same server clock for all players");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow);
+
+        // 팀 진행률은 100/40이다. 개인 진행률을 잘못 쓰면 보상이 달라진다.
+        byte[] result = [.. Req(3009), (byte)'A', 65, 100, 3, 2, (byte)'B', 20, 40, 3, 1];
+        await SendFrameAsync(host, 10, result);
+        await Broadcast(guest, result, 3003);
+        foreach (var client in clients)
+            Assert(U32At(await ExpectAsync(client, 10, 3013, "team finish"), 4) >= 180, "eligible game");
+        // 팀전에서 결과가 한 번 더 도착해도 3013과 보상은 한 번만 보낸다.
+        await SendFrameAsync(host, 10, result);
+        await Broadcast(guest, result, 3003);
+        for (int i = 0; i < clients.Length; i++)
+        {
+            await SendFrameAsync(clients[i], 10, Req(3012));
+            var totals = await ExpectAsync(clients[i], 10, 314, "team totals");
+            var after = repo.GetAvatars(before[i].AccountId)[0];
+            Assert(after.Gp == before[i].Gp + (i == 0 ? 24 : 8) && after.Fp == before[i].Fp + (i == 0 ? 7 : 0),
+                "team progress GP and win FP");
+            Assert(U32At(totals, 4) == after.Gp && U16At(totals, 8) == after.Fp, "team balances match DB");
+            var push = await ExpectAsync(clients[i], 1, 0, "game GP notification");
+            Assert(push.Length == 16 && U32At(push, 4) == 6 && U32At(push, 12) == after.Gp - before[i].Gp,
+                "notification matches actual game GP");
+            await SendFrameAsync(clients[i], 10, Req(3012));
+            await SendFrameAsync(clients[i], 10, Req(309));
+            await ExpectAsync(clients[i], 10, 308, "duplicate return ignored");
+            var again = repo.GetAvatars(before[i].AccountId)[0];
+            Assert(again.Gp == after.Gp && again.Fp == after.Fp, "return pays only once");
+        }
+        world.D1WinFp = previousFp;
+        await Broadcast(host, [.. Req(302), 0x40, 0], 305);
+        Console.WriteLine("[PASS] 20c. Team rematch: locked settings, GP/FP totals and duplicate return");
     }
 
     /// <summary>20b. 방장 혼자 남은 대기실에서 /봇 추가·빼기, 봇과 게임 시작, 봇 차례에 3006.</summary>
@@ -294,6 +364,34 @@ public static partial class SelfTest
         Assert(p.Length == 8 + 2 * 38 && botCards.All(id => id != 0) && p.AsSpan(8 + 38, 4).SequenceEqual(botCards), "312 has 2 players and the unlimited bot's own four cards");
         Assert(room.Playing && room.Active.Count == 1 && room.Players[1].IsBot, "bot is a player but not in the barrier set");
 
+        var firstMatch = p;
+        var avatarBeforeLeaving = room.Players[0].Avatar!;
+        await SendFrameAsync(s, 10, Req(3004, 12, 8));
+        await ExpectAsync(s, 10, 3003, "loading barrier before closing the window");
+        await SendFrameAsync(s, 10, Req(5001));
+        await SendFrameAsync(s, 10, Req(3012));
+        await ExpectAsync(s, 10, 314, "closing during loading returns to the waiting room");
+
+        await SendFrameAsync(s, 10, Req(308));
+        await ExpectAsync(s, 10, 306, "host auto-ready after closing during loading");
+        p = await ExpectAsync(s, 10, 312, "restart after closing during loading");
+        Assert(p.AsSpan(8).SequenceEqual(firstMatch.AsSpan(8)), "loading cancellation preserves both decks and appearances");
+
+        await SendFrameAsync(s, 10, Req(3004, 0x11, 0));
+        await ExpectAsync(s, 10, 3003, "first turn barrier before early exit");
+        await SendFrameAsync(s, 10, Req(5001));
+        await SendFrameAsync(s, 10, Req(3012));
+        p = await ExpectAsync(s, 10, 314, "early exit returns to the waiting room");
+        Assert(U32At(p, 4) == avatarBeforeLeaving.Gp &&
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8)) == avatarBeforeLeaving.Fp, "early exit does not award GP or FP");
+
+        await SendFrameAsync(s, 10, Req(308));
+        await ExpectAsync(s, 10, 306, "host auto-ready again");
+        p = await ExpectAsync(s, 10, 312, "immediate restart with the same bot");
+        Assert(p.AsSpan(8).SequenceEqual(firstMatch.AsSpan(8)), "restart preserves participant order, decks, and appearances");
+        Assert(room.Playing && room.Active.Count == 1 && room.Returned.Count == 0 &&
+            room.NextSyncMs is null, "restart resets prior game return and clock state");
+
         // 차례가 봇(gameIdx 1)일 때 배리어가 풀리면 잠시 뒤 3006
         await SendFrameAsync(s, 10, Req(3004, 7, 1));
         await ExpectAsync(s, 10, 3003, "barrier (bot turn) -> 3003");
@@ -318,7 +416,7 @@ public static partial class SelfTest
         await ExpectAsync(s, 10, 3013, "game over");
         await SendFrameAsync(s, 10, Req(3012));
         await ExpectAsync(s, 10, 314, "returned -> 314");
-        Assert(!room.Playing, "room waiting again with bot inside");
+        await WaitUntilAsync(() => !room.Playing, "room waiting again with bot inside");
 
         // 방장이 나가면 봇만 남은 방은 닫힌다
         await SendFrameAsync(s, 10, Req(300));

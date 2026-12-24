@@ -20,6 +20,8 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="clover.ico" />
+    <Compile Remove="Skin\SkinAssets.cs;Skin\SkinControls.cs;Skin\PixelMap.cs" />
+    <Page Remove="Skin\SkinStyles.xaml" />
     <!-- 서버와 함께 쓰는 설정·통신 자료형 -->
     <Compile Include="..\Server\AdminModels.cs" Link="Shared\AdminModels.cs" />
     <Compile Include="..\Server\ServerConfig.cs" Link="Shared\ServerConfig.cs" />

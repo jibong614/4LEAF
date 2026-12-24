@@ -43,11 +43,12 @@ public static partial class SelfTest
 
     private static async Task<(ushort ch, byte[] payload)> RecvFrameAsync(NetworkStream s)
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var hdr = new byte[4];
         int r = 0;
         while (r < 4)
         {
-            int n = await s.ReadAsync(hdr.AsMemory(r, 4 - r));
+            int n = await s.ReadAsync(hdr.AsMemory(r, 4 - r), timeout.Token);
             if (n <= 0) throw new EndOfStreamException("Server closed connection");
             r += n;
         }
@@ -57,11 +58,26 @@ public static partial class SelfTest
         r = 0;
         while (r < len)
         {
-            int n = await s.ReadAsync(payload.AsMemory(r, len - r));
+            int n = await s.ReadAsync(payload.AsMemory(r, len - r), timeout.Token);
             if (n <= 0) throw new EndOfStreamException("Server closed payload");
             r += n;
         }
         return (ch, payload);
+    }
+
+    private static async Task LoginGuestAsync(NetworkStream s2)
+    {
+        var login = new byte[8 + 1 + 20];
+        BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(4, 4), 1);
+        login[8] = 4;
+        Encoding.ASCII.GetBytes("test").CopyTo(login, 9);
+        Encoding.ASCII.GetBytes("1234").CopyTo(login, 13);
+        await SendFrameAsync(s2, 1, login);
+        var (ch, p) = await RecvFrameAsync(s2);
+        Assert(ch == 1 && U32At(p, 4) == 0, "c2 login");
+        await SendFrameAsync(s2, 1, [0, 0, 0, 0, 7, 0, 0, 0, 0]);
+        (ch, p) = await RecvFrameAsync(s2);
+        Assert(ch == 1 && U32At(p, 4) == 0, "c2 select avatar");
     }
 
     public static async Task RunAsync(Encoding cp949)
@@ -76,7 +92,7 @@ public static partial class SelfTest
 
         var catalog = ItemCatalog.LoadFromPak(ServerConfig.Load().DbInfoPakPath, cp949);
         Assert(catalog.Count > 900 && catalog.CardCount > 90, $"ItemCatalog loaded {catalog.Count} items, {catalog.CardCount} cards from DBInfo.pak");
-        var world = new WorldState { Catalog = catalog, Repo = repo };
+        var world = new WorldState { Catalog = catalog, Repo = repo, ChannelLimit = 1, RegionLimits = new() { ["Office"] = 1 } };
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -100,7 +116,7 @@ public static partial class SelfTest
             Console.WriteLine("[PASS] 1. DNet OpenChannel(1)");
 
             // 2. Handshake 0x11 -> PackageVersion 54
-            await SendFrameAsync(s, 1, [0xE0, 0x04, 0x0D, 0x40, 0, 0, 0, 0, 0x11, 0x00]);
+            await SendFrameAsync(s, 1, [0xE0, 0x04, 0x0D, 0x40, 0, 0, 0, 0, 0x11, 0x80]);
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 1 && p.Length > 10 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8, 2)) == 54, "Version == 54");
             // 버전 뒤 News 문자열: \0 으로 끝나고 첫 줄은 클라 버퍼(0x80B)에 들어가야 한다
@@ -110,6 +126,8 @@ public static partial class SelfTest
             Assert(cp949.GetByteCount(news.Split("\r\n")[0]) <= 127, "News 첫 줄 길이");
             byte[] longNews = Program.BuildHandshakeResponse(new string('가', 100) + "\r\n툴팁");
             Assert(Array.IndexOf(longNews, (byte)0x0D) - 10 <= 127 && longNews[^1] == 0, "긴 News 첫 줄 자르기");
+            Assert(cp949.GetString(longNews, 10, longNews.Length - 11) == new string('가', 11) + "\r\n" +
+                new string('가', 89) + "\r\n툴팁", "News overflow retained in tooltip");
             Console.WriteLine("[PASS] 2. Version Handshake (54) + News");
 
             // 3. Register Notice (0x03)
@@ -140,14 +158,43 @@ public static partial class SelfTest
             cp949.GetBytes("newuser").CopyTo(reg, 8);
             cp949.GetBytes("홍길동").CopyTo(reg, 24);
             cp949.GetBytes("pass123").CopyTo(reg, 44);
-            reg[36 + 7] = 1;     // 주민번호 뒷자리 첫 숫자 1(남)
-            reg[60 + 0x0A] = 1;  // 가입 양식 성별 칸 '여' → 이쪽이 우선
+            reg[60 + 0x0A] = 1;  // 주민번호 없이 가입 양식의 성별만 보낸다.
             await SendFrameAsync(s, 1, reg);
             (ch, p) = await RecvFrameAsync(s);
             Assert(p.Length == 8 + 1045 && p[4] == 0 && p[8 + 30] == 0, "Register Submit");
-            Assert((p[8 + 0x1C] & 1) == 1 && repo.GetAccountProfile("newuser")!.Gender == Gender.Female, "Register: chosen gender wins over SSN digit");
+            Assert((p[8 + 0x1C] & 1) == 1 && repo.GetAccountProfile("newuser")!.Gender == Gender.Female, "Register: chosen gender with no packed identifier");
             var acctCols = sqlite.Query("PRAGMA table_info(accounts);").Select(c => c["name"] as string).ToList();
             Assert(!acctCols.Contains("ssn_blob"), "Register: SSN is not stored");
+            var olderServer = Task.Run(async () =>
+            {
+                using var peer = await listener.AcceptTcpClientAsync();
+                await Program.HandleClientAsync(peer, repo, world);
+            });
+            using (var olderClient = new TcpClient())
+            {
+                await olderClient.ConnectAsync(IPAddress.Loopback, port);
+                var olderStream = olderClient.GetStream();
+                await SendFrameAsync(olderStream, 0, [1, 0, 1, 0]);
+                var (olderChannel, olderAck) = await RecvFrameAsync(olderStream);
+                Assert(olderChannel == 0 && olderAck[0] == 2 && olderAck[2] == 1, "legacy registration OpenAck");
+                var legacyRegistration = (byte[])reg.Clone();
+                legacyRegistration.AsSpan(8, 16).Clear();
+                cp949.GetBytes("legacyform").CopyTo(legacyRegistration, 8);
+                legacyRegistration.AsSpan(36, 8).Fill(1);
+                legacyRegistration.AsSpan(60 + 4, 6).Fill(1);
+                legacyRegistration[60 + 0x0A] = 1;
+                legacyRegistration.AsSpan(60 + 0x0B, 508 - 0x0B).Fill(1);
+                await SendFrameAsync(olderStream, 1, legacyRegistration);
+                var (legacyChannel, legacyReply) = await RecvFrameAsync(olderStream);
+                Assert(legacyChannel == 1 && legacyReply.Length == 8 + 1045 && legacyReply[4] == 0, "legacy registration accepted");
+                var profile = repo.GetAccountProfile("legacyform")!;
+                Assert(profile.HintQuestion == "" && profile.HintAnswer == "" &&
+                    profile.RegInfo is null && profile.Gender == Gender.Female,
+                    "Register: legacy profile fields are discarded and chosen gender is kept");
+                var member = Program.BuildMemberRecord(profile, [], forEdit: true);
+                Assert((U32At(member, 0) & 0x00400001) == 0, "No placeholder birth date or zodiac in the member record");
+            }
+            await olderServer;
             Assert(Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 3 }, default) == Gender.Male
                    && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 4 }, default) == Gender.Female
                    && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 }, default) == Gender.Female
@@ -294,7 +341,10 @@ public static partial class SelfTest
             Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4, 2)) == 0x60, "ChatRoom Ch11 op=0 RoomInfo(0x60)");
             Assert((p[7] & 1) == 0 && ReadCString(p, p.Length - 16, 16, cp949) == "보리스", "RoomInfo carries host avatar name (flags bit0 = 0) -> host buttons");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 2 && p.Length == 4 + 83, "ChatRoom Ch11 op=2 Room UserList (83B)");
+            Assert(ch == 11 && U32At(p, 0) == 2 && p.Length == 4, "ChatRoom initial list excludes the joining user");
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 11 && U32At(p, 0) == 3 && p.Length == 4 + 83, "ChatRoom shows own arrival before chat");
+            uint roomSid = U32At(p, 4);
             // 83B = [sid][아바타 이름(ID16)][아바타 구조 앞 60B: 몸 @+20, 이름 @+21, 장착 @+48][방향][자리][표정]
             Assert(ReadCString(p, 4 + 4, 16, cp949) == "보리스" && p[4 + 20] == 2 && ReadCString(p, 4 + 21, 20, cp949) == "보리스" && p[4 + 81] < 15,
                 "ChatRoom entry: ID = avatar name (self detection key), body byte, avatar name, seat");
@@ -318,11 +368,21 @@ public static partial class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 3 && p.Length == 8 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == 0, "Ch3 op7 satchel apply in ChatRoom -> code 0");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 4 && p.Length == 8, "ChatRoom look refresh op=4");
+            Assert(ch == 1 && U32At(p, 4) == 4 && ReadCString(p, 8, p.Length - 8, cp949).Contains("기본 상·하의"),
+                "base clothing notice before room refresh");
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 11 && U32At(p, 0) == 4 && p.Length == 9 && p[8] == 1, "ChatRoom look refresh is a silent removal");
             uint lookSid = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4));
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 11 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 4 + 83
-                && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4, 4)) == lookSid && p[4 + 81] == 9, "ChatRoom look refresh op=3 (same sid, seat kept)");
+            Assert(ch == 11 && U32At(p, 0) == 3 && p.Length == 4 + 83 + 1 &&
+                U32At(p, 4) == lookSid && lookSid == roomSid && p[4 + 81] == 9 && p[^1] == 1,
+                "ChatRoom reinserts the same avatar silently and keeps its seat");
+            await SendFrameAsync(s, 3, [0x21, 0x43, 0x65, 0x07, 0x07, 0, 0, 0, 0, 0, 0, 0, 0]);
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 3 && U32At(p, 4) == 0, "applying the same outfit succeeds");
+            await SendFrameAsync(s, 11, roomChatPkt);
+            (ch, p) = await RecvFrameAsync(s);
+            Assert(ch == 11 && U32At(p, 0) == 6, "unchanged outfit generates no refresh traffic");
 
             Console.WriteLine("[PASS] 11. ChatTown Ch10->Ch11, RoomList, Lobby Chat & ChatRoom Entry");
 
@@ -350,7 +410,7 @@ public static partial class SelfTest
             Console.WriteLine("[PASS] 12. SQLite Items, Cards, Memos & Point Logs");
 
             // 13~14. 상점 (DressShop / CardShop) — SelfTest.Shops.cs
-            await RunShopTestsAsync(s, cp949, repo, av);
+            await RunShopTestsAsync(s, cp949, repo, av, world);
 
             // 15. MainStreet Ch10 Enable (op=0), UserList (op=2) & Welcome Chat (op=5)
             var msReq = cp949.GetBytes("/WorldMap/MainStreet\0");
@@ -366,7 +426,7 @@ public static partial class SelfTest
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && p.Length == 4 + 10 * 36, "MainStreet Ch10 op=0 10 building records (36B)");
             Assert(ReadCString(p, 4 + 7 * 36, 34, cp949) == "매직카덴", "MainStreet building #8 = 매직카덴 (CardShop)");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 9 && p[4] == 1, "MainStreet Ch10 op=9 channel counts");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 9 && p[4] == world.ChannelCount && p.Length == 5 + 2 * world.ChannelCount && U16At(p, 5) == 1, "MainStreet Ch10 op=9 channel counts");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 8 && p[4] == 0, "MainStreet Ch10 op=8 current channel");
             (ch, p) = await RecvFrameAsync(s);
@@ -380,8 +440,12 @@ public static partial class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == 3, "MainStreet channel op3 -> op10 err=3");
             Console.WriteLine("[PASS] 15. MainStreet buildings, channels, UserList, chat(op0->op5)");
+            await RunChannelTestsAsync(s, cp949, repo, world, listener, port);
 
             // 16. D1Region Ch10 UserList (op=3) & TownCounts (op=2)
+            Assert(ServerConfig.DiceNoticeLines("한 줄 공지") == ("한 줄 공지", ""), "D1Region accepts a one-line notice");
+            Assert(ServerConfig.DiceNoticeLines("첫 번째 줄\n두 번째 줄") == ("첫 번째 줄", "두 번째 줄"), "D1Region accepts two display lines");
+            world.DiceNotice = "주사위의 잔영\r\n방을 골라 입장하세요.\r\n\r\n카드를 준비하세요.\\n즐거운 게임 되세요.";
             var d1Req = cp949.GetBytes("/WorldMap/D1Region\0");
             var d1Frame = new byte[8 + d1Req.Length];
             d1Req.CopyTo(d1Frame, 8);
@@ -394,7 +458,9 @@ public static partial class SelfTest
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 1 && p.Length == 4 + 28 * 36, "D1Region Ch10 op=1 28 room counts (7x4)");
             (ch, p) = await RecvFrameAsync(s);
-            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && ReadCString(p, 8, 200, cp949).Contains("\\n"), "D1Region Ch10 op=0 notice (title/body)");
+            Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 &&
+                ReadCString(p, 8, 200, cp949) == "주사위의 잔영\\n방을 골라 입장하세요. 카드를 준비하세요. 즐거운 게임 되세요.",
+                "D1Region keeps the first display row and folds older multi-line input into the second row");
             (ch, p) = await RecvFrameAsync(s);
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 3 && p.Length == 5 + 42, "D1Region Ch10 op=3 UserList (42B entry)");
             await SendFrameAsync(s, 10, [0, 0, 0, 0, .. cp949.GetBytes("지역 채팅\0")]);
@@ -463,7 +529,18 @@ public static partial class SelfTest
             Assert(ch == 10 && BinaryPrimitives.ReadUInt32LittleEndian(p) == 0 && p.Length == 4, "SpeechHall Ch10 op=0 (Map init -> OpenCh11)");
             Console.WriteLine("[PASS] 19. KnightsRegion, EventHall & SpeechHall Ch10 init");
 
-            await RunHallTestsAsync(s, cp949, repo, world);
+            var hallAccept = listener.AcceptTcpClientAsync();
+            using (var guest = new TcpClient())
+            {
+                await guest.ConnectAsync(IPAddress.Loopback, port);
+                using var serverSide = await hallAccept;
+                var servingGuest = Program.HandleClientAsync(serverSide, repo, world);
+                var guestStream = guest.GetStream();
+                await LoginGuestAsync(guestStream);
+                await RunHallTestsAsync(s, guestStream, cp949, repo, world);
+                guest.Close();
+                await servingGuest.WaitAsync(TimeSpan.FromSeconds(5));
+            }
 
             // 20. 주사위의 잔영 2인 게임 흐름 — SelfTest.Dice.cs
             await RunDiceMultiTestAsync(s, cp949, repo, world, listener, port);

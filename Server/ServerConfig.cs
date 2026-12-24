@@ -16,25 +16,65 @@ namespace FourLeafServer;
 /// </summary>
 public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath, string ClientDir)
 {
+    /// <summary>클라 에이전트 팩토리(40003EC0, _strcmpi)가 만들 수 있는 이름. 여기 없는 이름을 code0 으로 주면 클라가 종료된다.</summary>
+    internal static readonly HashSet<string> KnownAgents = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "WorldMap", "ChatRegion", "ChatRegion2", "KnightsRegion", "MainStreet", "EventHall", "SeminarHall", "SpeechHall",
+        "DressShop", "DressShop2", "AccessoryShop", "HairShop", "CardShop", "Office", "D1Region",
+        "CT_Snow01", "CT_Snow02", "CT_Snow03", "CT_Snow04", "CT_Snow05",
+        "CT_Plain01", "CT_Plain02", "CT_Plain03", "CT_Plain04", "CT_Plain05", "CT_Plain06",
+        "CT_Sea01", "CT_Sea02", "CT_Sea03", "CT_Sea04", "CT_Sea05",
+        "KT_Plain01", "KT_Snow01", "KT_Sea01", "KT_Plain02", "KT_Sea02", "KT_Sea03",
+        "D1_Ispin_1", "D1_Ispin_2", "D1_Ispin_3", "D1_Ispin_4", "D1_Nayatrei_1", "D1_Nayatrei_2", "D1_Nayatrei_3", "D1_Nayatrei_4",
+        "D1_Cloe_1", "D1_Cloe_2", "D1_Cloe_3", "D1_Cloe_4", "D1_Mila_1", "D1_Mila_2", "D1_Mila_3", "D1_Mila_4",
+        "D1_Tichiel_1", "D1_Tichiel_2", "D1_Tichiel_3", "D1_Tichiel_4", "D1_Anais_1", "D1_Anais_2", "D1_Anais_3", "D1_Anais_4",
+        "D1_Benya_1", "D1_Benya_2", "D1_Benya_3", "D1_Benya_4",
+    };
+
     public HashSet<string> Operators { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; init; } = DefaultNews;
+    public int ChannelCount { get; init; } = ServerSettings.DefaultChannelCount;
+    public int ChannelLimit { get; init; }
+    public Dictionary<uint, uint> ShopPrices { get; init; } = new();
+    public ServerTuning Tuning { get; init; } = ServerTuning.Defaults;
+    public int RegionLimit { get; init; }
+    public Dictionary<string, int> RegionLimits { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public string MapNotice { get; init; } = DefaultMapNotice;
     public string RegistrationNotice { get; init; } = DefaultRegistrationNotice;
     public string DiceNotice { get; init; } = DefaultDiceNotice;
     public int D1BotTargetCost { get; init; } = DefaultD1BotTargetCost;
+    public int D1BotDifficulty { get; init; } = 2;
+    public bool D1BotChat { get; init; } = true;
     public Dictionary<uint, int> D1MapBonuses { get; init; } = DefaultD1MapBonuses;
     public bool LogPackets { get; init; } = true;
     public uint StartGp { get; init; } = ServerSettings.DefaultStartGp;
     public ushort StartFp { get; init; } = ServerSettings.DefaultStartFp;
+    public int AttendanceFp { get; init; } = ServerSettings.DefaultAttendanceFp;
+    public int D1WinFp { get; init; } = ServerSettings.DefaultD1WinFp;
+    public string[] ModerationTerms { get; init; } = [];
+    public const int ModerationTermLimit = 10_000;
+
+    internal static string[] NormalizeModerationTerms(IEnumerable<string>? terms)
+        => (terms ?? []).Select(term => term?.Trim() ?? "")
+            .Where(term => term.Length is >= 2 and <= 32 && !term.Any(char.IsControl))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     public const string DefaultRegistrationNotice =
         "네냐플 마법학원 입학신청 안내\r\n\r\n" +
         "포립(4LEAF) 로컬 서버에 오신 것을 환영합니다!\r\n\r\n" +
         "[OK] 버튼을 누르시면 이용자약관 동의 후\r\n" +
         "입학신청서(회원가입) 작성 화면으로 이동합니다.\r\n\r\n" +
+        "보조키, 주소, 연락처, 생년월일, 주민등록번호는 받지 않습니다.\r\n" +
+        "직업, 취미, 좋아하는 게임, 자기소개도 입력하지 않습니다.\r\n\r\n" +
         "모든 계정·포인트·의상·아이템 정보는 SQLite DB에 저장됩니다.";
     public const string DefaultDiceNotice =
-        "주사위의 잔영\n방을 골라 입장하세요. 카드가 있어야 게임을 시작할 수 있습니다.";
+        "주사위의 잔영\n카드를 준비하고 입장하세요.";
+
+    internal static (string First, string Second) DiceNoticeLines(string notice)
+    {
+        var lines = notice.Replace("\n\r", "\n").Replace(@"\n", "\n").ReplaceLineEndings("\n").Split('\n');
+        return (lines[0].Trim(), string.Join(" ", lines.Skip(1).Select(line => line.Trim()).Where(line => line.Length > 0)));
+    }
     public const int DefaultD1BotTargetCost = 400;
     public static readonly Dictionary<uint, int> DefaultD1MapBonuses = new()
     {
@@ -103,12 +143,20 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
 
         // 월드맵 공지는 LF CR 로 줄을 나눈다(클라 공지 바)
         string mapNotice = file.MapNotice is { Length: > 0 } m
-            ? m.Replace("\r\n", "\n").Replace("\n", "\n\r")
+            ? m.Replace("\r\n", "\n").Replace("\n\r", "\n").ReplaceLineEndings("\n\r")
             : DefaultMapNotice;
 
         return new ServerConfig(bind, port, dbPath, clientDir)
         {
             Operators = ops,
+            ChannelCount = Math.Clamp(file.ChannelCount ?? ServerSettings.DefaultChannelCount, 1, 20),
+            ChannelLimit = Math.Clamp(file.ChannelLimit ?? 0, 0, 1000),
+            ShopPrices = (file.ShopPrices ?? []).Where(p => p.Value is > 0 and <= 2_000_000_000)
+                .ToDictionary(p => p.Key, p => (uint)p.Value),
+            Tuning = (file.Tuning ?? ServerTuning.Defaults).Normalized(),
+            RegionLimit = Math.Clamp(file.RegionLimit ?? 0, 0, 1000),
+            RegionLimits = (file.RegionLimits ?? []).GroupBy(p => p.Key.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => Math.Clamp(g.Last().Value, 0, 1000), StringComparer.OrdinalIgnoreCase),
             News = news,
             MapNotice = mapNotice,
             RegistrationNotice = string.IsNullOrWhiteSpace(file.RegistrationNotice)
@@ -116,12 +164,17 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
             DiceNotice = string.IsNullOrWhiteSpace(file.DiceNotice)
                 ? DefaultDiceNotice : file.DiceNotice.ReplaceLineEndings("\n"),
             D1BotTargetCost = Math.Clamp(file.D1BotTargetCost ?? DefaultD1BotTargetCost, 1, 2000),
+            D1BotDifficulty = Math.Clamp(file.D1BotDifficulty ?? 2, 0, 2),
+            D1BotChat = file.D1BotChat ?? true,
             D1MapBonuses = file.D1MapBonuses is { Count: > 0 } bonuses
                 ? bonuses.Where(x => x.Key > 0 && x.Value >= 0).ToDictionary()
                 : new Dictionary<uint, int>(DefaultD1MapBonuses),
             LogPackets = Env("FOURLEAF_LOG_PACKETS") is { } lp ? lp != "0" : file.LogPackets ?? true,
             StartGp = (uint)Math.Clamp(file.StartGp ?? ServerSettings.DefaultStartGp, 0, 2_000_000_000),
             StartFp = (ushort)Math.Clamp(file.StartFp ?? ServerSettings.DefaultStartFp, 0, ushort.MaxValue),
+            AttendanceFp = Math.Clamp(file.AttendanceFp ?? ServerSettings.DefaultAttendanceFp, 0, ushort.MaxValue),
+            D1WinFp = Math.Clamp(file.D1WinFp ?? ServerSettings.DefaultD1WinFp, 0, ushort.MaxValue),
+            ModerationTerms = NormalizeModerationTerms(file.ModerationTerms).Take(ModerationTermLimit).ToArray(),
         };
     }
 

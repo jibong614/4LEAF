@@ -20,11 +20,6 @@ public sealed class SpeechReservation
 
 public sealed class SpeechRoomState
 {
-    public const int MaxUsers = 30;
-    public const int SpeechSeconds = 300;      // 발표 제한 시간
-    public const int PrepareTimeoutSeconds = 60; // 준비 상태에서 시작 안 하면 넘어감
-    public const int ResultHoldSeconds = 5;    // 결과 표시 후 다음 발표로
-
     public required byte Index { get; init; }
     public required string Title { get; init; }
     public bool IsOpen { get; set; } = true;
@@ -34,13 +29,14 @@ public sealed class SpeechRoomState
     public SpeechReservation? Current { get; set; }
     public byte State { get; set; }            // 0=대기 1=준비 2=발표중 3=종료
     public DateTimeOffset StateSince { get; set; } = DateTimeOffset.UtcNow;
+    public ServerTuning PresentationRules { get; set; } = ServerTuning.Defaults;
     public DateTimeOffset LastTick { get; set; } = DateTimeOffset.UtcNow;
     public Dictionary<int, int> Votes { get; } = new();
     public List<(int Score, string Name)> Top3 { get; } = new();
     public readonly SemaphoreSlim Lock = new(1, 1);
 
     public int VoteSum => Votes.Values.Sum();
-    public int RemainingSeconds => Math.Max(0, SpeechSeconds - (int)(DateTimeOffset.UtcNow - StateSince).TotalSeconds);
+    public int RemainingSeconds => Math.Max(0, PresentationRules.SpeechDurationSeconds - (int)(DateTimeOffset.UtcNow - StateSince).TotalSeconds);
 }
 
 public sealed class SeminarState
@@ -49,6 +45,7 @@ public sealed class SeminarState
     public string Title { get; set; } = "4LEAF 세미나";
     public bool IsOpen { get; set; } = true;
     public ushort MaxUsers { get; set; } = SeatCount;
+    public int Capacity(ServerTuning tuning) => Math.Min(MaxUsers, tuning.SeminarCapacity);
     public string Password { get; set; } = "";
     public int HostId { get; set; }
     public int HeroId { get; set; }
@@ -75,19 +72,17 @@ public sealed class SeminarState
     public bool BonusPaid { get; set; }
     /// <summary>아바타별 마지막 보너스 시각. Reset 해도 남겨 나갔다 들어와 다시 받는 것을 막는다.</summary>
     public Dictionary<long, DateTime> LastBonusAt { get; } = new();
-    public const int BonusMinMembers = 2;                              // 방장 혼자서는 받을 수 없다
-    public static readonly TimeSpan BonusCooldown = TimeSpan.FromMinutes(30);
 
     /// <summary>
     /// 이벤트 끝 보너스를 받을 아바타를 고르고 지급 기록을 남긴다(Lock 안에서 부른다).
-    /// 이미 이번 세미나에서 줬거나 참가자가 BonusMinMembers 보다 적으면 아무도 받지 않는다.
-    /// 최근 BonusCooldown 안에 받은 아바타는 뺀다.
+    /// 세미나별 한 번만 지급하며 최소 인원과 아바타별 재지급 간격을 확인한다.
     /// </summary>
-    public List<long> TakeBonusRecipients(IReadOnlyCollection<long> avatarIds, DateTime now)
+    public List<long> TakeBonusRecipients(IReadOnlyCollection<long> avatarIds, DateTime now, ServerTuning tuning)
     {
-        if (BonusPaid || avatarIds.Count < BonusMinMembers) return [];
+        if (BonusPaid || tuning.SeminarBonusGp == 0 || avatarIds.Count < tuning.SeminarBonusMinMembers) return [];
         BonusPaid = true;
-        var due = avatarIds.Where(id => !LastBonusAt.TryGetValue(id, out var t) || now - t >= BonusCooldown).ToList();
+        var cooldown = TimeSpan.FromMinutes(tuning.SeminarBonusCooldownMinutes);
+        var due = avatarIds.Where(id => !LastBonusAt.TryGetValue(id, out var t) || now - t >= cooldown).ToList();
         foreach (var id in due) LastBonusAt[id] = now;
         return due;
     }
@@ -248,7 +243,7 @@ public static partial class Program
         foreach (var r in world.Halls.SpeechRooms)
         {
             int cur = HallRoom(world, agent, r.Index).Count;
-            w.U8(r.Index).Bool(r.IsOpen).U8(SpeechRoomState.MaxUsers).U8(cur).LenStr(r.Title, 60);
+            w.U8(r.Index).Bool(r.IsOpen).U8(world.Tuning.SpeechCapacity).U8(cur).LenStr(r.Title, 60);
         }
         return w.ToArray();
     }
@@ -297,6 +292,7 @@ public static partial class Program
         if (op == 1 && p.Length > 4) // 로비 채팅 -> op5 [u32 id][text]
         {
             string text = ReadCString(p, 4, p.Length - 4);
+            world.Monitoring.PublicChat(session, text);
             await SendAllAsync(HallLobby(world, agent), 11, Pw(5).U32(session.SessionId).CStr(text).ToArray());
         }
         else if (op == 0 && p.Length >= 5) // 강연실 입장 [u8 idx]
@@ -305,7 +301,7 @@ public static partial class Program
             var rooms = world.Halls.SpeechRooms;
             uint err = idx >= rooms.Length ? 0u
                      : !rooms[idx].IsOpen ? 2u
-                     : HallRoom(world, agent, idx).Count >= SpeechRoomState.MaxUsers ? 1u
+                     : HallRoom(world, agent, idx).Count >= world.Tuning.SpeechCapacity ? 1u
                      : uint.MaxValue;
             if (err != uint.MaxValue)
             {
@@ -351,7 +347,7 @@ public static partial class Program
             return w.U32(0).U16(cur.No).U16(r.RemainingSeconds).ToArray();
         if (r.State is 1 or 2)
         {
-            int timeSec = r.State == 1 ? SpeechRoomState.SpeechSeconds : r.RemainingSeconds;
+            int timeSec = r.State == 1 ? r.PresentationRules.SpeechDurationSeconds : r.RemainingSeconds;
             w.U32(0).U16(cur.No).U16(timeSec).U8(0).LenStr(cur.Topic, 63);
             if (world.Sessions.TryGetValue(cur.SessionId, out var sp)) AvatarInfo76(w, sp);
             else w.Bytes(new byte[76]);
@@ -369,7 +365,7 @@ public static partial class Program
         var members = HallRoom(world, agent, r.Index);
 
         // op0 방 정보: [u8 idx][u8 eventStopped][u8 max][u8 cur][u8 tlen][title]
-        await SendPacketAsync(session, 11, Pw(0).U8(r.Index).Bool(r.EventStopped).U8(SpeechRoomState.MaxUsers).U8(members.Count).LenStr(r.Title, 60).ToArray());
+        await SendPacketAsync(session, 11, Pw(0).U8(r.Index).Bool(r.EventStopped).U8(world.Tuning.SpeechCapacity).U8(members.Count).LenStr(r.Title, 60).ToArray());
         // op1 사용자 목록: [u8 flags][N x 42B]
         var list = Pw(1).U8(0);
         foreach (var m in members) User42(list, m);
@@ -426,7 +422,12 @@ public static partial class Program
             {
                 byte type = p[4];
                 var w = Pw(4).U32(session.SessionId).U8(type);
-                if (type == 1) w.CStr(ReadCString(p, 5, p.Length - 5));
+                if (type == 1)
+                {
+                    string text = ReadCString(p, 5, p.Length - 5);
+                    world.Monitoring.PublicChat(session, text);
+                    w.CStr(text);
+                }
                 else if (type == 2 && p.Length >= 6) w.U8(p[5]);
                 else return;
                 await SendAllAsync(members, 11, w.ToArray());
@@ -565,6 +566,7 @@ public static partial class Program
             }
         }
         r.State = r.Current is null ? (byte)0 : (byte)1;
+        r.PresentationRules = world.Tuning;
         r.StateSince = DateTimeOffset.UtcNow;
         r.Votes.Clear();
         await SendAllAsync(members, 11, SpeechStatePacket(r, world));
@@ -579,8 +581,9 @@ public static partial class Program
         var members = HallRoom(world, agent, r.Index);
         int score = r.VoteSum;
         int voters = r.Votes.Count;
-        bool pass = !forfeit && voters > 0 && score >= voters * 4; // 평균 4점 이상 합격
-        uint gp = pass ? (uint)(100 + score * 10) : 0u;
+        var rules = r.PresentationRules;
+        bool pass = !forfeit && voters > 0 && score >= voters * rules.SpeechPassAverage;
+        uint gp = pass ? (uint)Math.Min(2_000_000_000L, rules.SpeechBaseGp + (long)score * rules.SpeechGpPerPoint) : 0u;
 
         r.State = 3;
         r.StateSince = DateTimeOffset.UtcNow;
@@ -589,7 +592,7 @@ public static partial class Program
         {
             if (m.SessionId == cur.SessionId && pass)
             {
-                if (world.Repo is not null && m.Avatar is not null)
+                if (gp > 0 && world.Repo is not null && m.Avatar is not null)
                 {
                     var (ok, newGp, newFp) = world.Repo.AdjustPoints(m.Avatar.Id, (int)gp, 0, $"Speech #{cur.No} score {score}");
                     if (ok) m.Avatar = m.Avatar with { Gp = newGp, Fp = newFp };
@@ -627,7 +630,7 @@ public static partial class Program
             {
                 var now = DateTimeOffset.UtcNow;
                 double elapsed = (now - r.StateSince).TotalSeconds;
-                if (r.State == 1 && elapsed >= SpeechRoomState.PrepareTimeoutSeconds)
+                if (r.State == 1 && elapsed >= r.PresentationRules.SpeechPrepareSeconds)
                 {
                     await SpeechAdvanceLockedAsync(r, agent, world);
                 }
@@ -641,7 +644,7 @@ public static partial class Program
                         await SendAllAsync(HallRoom(world, agent, r.Index), 11, SpeechStatePacket(r, world, shortForm: true));
                     }
                 }
-                else if (r.State == 3 && elapsed >= SpeechRoomState.ResultHoldSeconds)
+                else if (r.State == 3 && elapsed >= r.PresentationRules.SpeechResultSeconds)
                 {
                     await SpeechAdvanceLockedAsync(r, agent, world);
                 }
@@ -658,7 +661,7 @@ public static partial class Program
         int cur = HallRoom(world, agent, 0).Count;
         // op0: [u8 flags][u8 idx][u8 status][u8 sub][u16 max][u16 cur][u8 tlen][title]
         var (status, sub) = SeminarStatus(sm);
-        return Pw(0).U8(0x03).U8(0).U8(status).U8(sub).U16(sm.MaxUsers).U16(cur).LenStr(sm.Title, 60).ToArray();
+        return Pw(0).U8(0x03).U8(0).U8(status).U8(sub).U16(sm.Capacity(world.Tuning)).U16(cur).LenStr(sm.Title, 60).ToArray();
     }
 
     /// <summary>
@@ -693,6 +696,7 @@ public static partial class Program
         if (op == 1 && p.Length > 4) // 대기실 채팅 -> op6 [id][text]
         {
             string text = ReadCString(p, 4, p.Length - 4);
+            world.Monitoring.PublicChat(session, text);
             await SendAllAsync(HallLobby(world, agent), 11, Pw(6).U32(session.SessionId).CStr(text).ToArray());
             return;
         }
@@ -705,7 +709,7 @@ public static partial class Program
         {
             int cur = HallRoom(world, agent, 0).Count;
             uint err = !sm.IsOpen ? 3u
-                     : cur >= sm.MaxUsers || sm.Seats.Count >= SeminarState.SeatCount ? 2u
+                     : cur >= sm.Capacity(world.Tuning) || sm.Seats.Count >= SeminarState.SeatCount ? 2u
                      : sm.Password.Length > 0 && p.Length < 21 ? 4u
                      : sm.Password.Length > 0 && pw != sm.Password ? 5u
                      : uint.MaxValue;
@@ -751,7 +755,7 @@ public static partial class Program
         try
         {
             // op0: [u8 idx][u32 ?][u16 ?][u8 tlen][title][u8 Zlo][u8 stageMode]
-            await SendPacketAsync(session, 11, Pw(0).U8(0).U32(sm.HostId).U16(sm.MaxUsers).LenStr(sm.Title, 60).U8(0).U8(sm.StageMode).ToArray());
+            await SendPacketAsync(session, 11, Pw(0).U8(0).U32(sm.HostId).U16(sm.Capacity(world.Tuning)).LenStr(sm.Title, 60).U8(0).U8(sm.StageMode).ToArray());
             var list = Pw(1).U8(0);
             foreach (var m in members) SeminarEntry(list, m, sm);
             await SendPacketAsync(session, 11, list.ToArray());
@@ -819,7 +823,12 @@ public static partial class Program
                 }
                 byte type = p[4];
                 var w = Pw(4).U32(session.SessionId).U8(type);
-                if (type == 1) w.CStr(ReadCString(p, 5, p.Length - 5));
+                if (type == 1)
+                {
+                    string text = ReadCString(p, 5, p.Length - 5);
+                    world.Monitoring.PublicChat(session, text);
+                    w.CStr(text);
+                }
                 else if (type == 2 && p.Length >= 6) w.U8(p[5]);
                 else break;
                 await SendAllAsync(members, 11, w.ToArray());
@@ -860,7 +869,7 @@ public static partial class Program
                         case 0: sm.IsOpen = true; bc = Pw(7).U8(0).ToArray(); break;
                         case 1: sm.IsOpen = false; bc = Pw(7).U8(1).ToArray(); break;
                         case 2 when p.Length >= 7:
-                            sm.MaxUsers = (ushort)Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(5, 2)), 2, SeminarState.SeatCount);
+                            sm.MaxUsers = (ushort)Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(5, 2)), 2, world.Tuning.SeminarCapacity);
                             bc = Pw(7).U8(2).U16(sm.MaxUsers).ToArray();
                             break;
                         case 3:
@@ -953,15 +962,16 @@ public static partial class Program
                         sm.AllMuted = p[5] != 0;
                         await SendAllAsync(members, 11, Pw(10).U8(2).U8(sm.AllMuted ? 1 : 0).ToArray());
                         break;
-                    case 3: // 이벤트 끝: 참가자 보너스 GP (세미나 한 번에 한 번, 2명 이상, 아바타별 30분에 한 번)
+                    case 3: // 이벤트 끝: 참가자 보너스 GP
                     {
-                        const uint bonus = 100;
+                        var rules = world.Tuning;
+                        uint bonus = (uint)rules.SeminarBonusGp;
                         List<long> due;
                         await sm.Lock.WaitAsync();
                         try
                         {
                             var ids = members.Where(m => m.Avatar is not null).Select(m => m.Avatar!.Id).Distinct().ToList();
-                            due = sm.TakeBonusRecipients(ids, DateTime.UtcNow);
+                            due = sm.TakeBonusRecipients(ids, DateTime.UtcNow, rules);
                         }
                         finally { sm.Lock.Release(); }
                         if (due.Count == 0)

@@ -85,7 +85,7 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 
 설치기([docs/install.ps1](docs/install.ps1))가 하는 일:
 1. 클라이언트 폴더를 찾고(현재 폴더 → `C:\4LEAF` → 폴더 선택 창), 이 저장소를 내려받아 `Server/`, `Manager/`, `servers.ini`, `Start_4LEAF.bat` 을 넣습니다. 원래 `servers.ini` 는 `servers.ini.orig` 로 보관합니다.
-2. [패치 도구](Server/tools/client-patch/)로 `WinCore.dll`(접속), `4Leaf.dll`(닉네임·입력 지연), `Lime.dll`(한글 입력 취소 오류)을 보정합니다. 세 파일을 먼저 확인하고 원본은 `.orig`로 보관합니다. 기존 Windows 설치기의 `_old.dll` 백업도 인식합니다.
+2. [패치 도구](Server/tools/client-patch/)로 `WinCore.dll`(접속), `4Leaf.dll`(닉네임·입력 지연·News 팝업), `Lime.dll`(한글 입력 취소 오류)을 보정합니다. 세 파일을 먼저 확인하고 원본은 `.orig`로 보관합니다. 기존 Windows 설치기의 `_old.dll` 백업도 인식합니다.
 3. Docker 가 켜져 있으면 서버 컨테이너를 띄우고, 없으면 .NET 10 SDK 로 빌드합니다.
 4. 주사위 게임 화면 보정으로 공개 프로그램 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) v7.1.0.0 을 내려받아(SHA256 확인) `ddraw.dll`, `ddraw.ini` 를 넣습니다([Install-CncDdraw.ps1](Server/tools/client-patch/Install-CncDdraw.ps1)). 건너뛰려면 환경 변수 `FOURLEAF_NOGRAPHICSFIX=1`.
 5. .NET 10 SDK 가 있으면 [서버 관리 프로그램](Manager/README.md)을 빌드합니다. 건너뛰려면 환경 변수 `FOURLEAF_NOMANAGER=1`.
@@ -142,7 +142,7 @@ Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서
 | 패킷 로그 보기 | `docker compose logs -f server` |
 | 서버 자체 시험 | `docker compose run --rm selftest` |
 | 서버 끄기 | `docker compose down` (데이터까지 지우려면 `down -v`) |
-| 로그인 창 News 문구 바꾸기 | `docker-compose.yml` 의 `FOURLEAF_NEWS` (줄바꿈은 `\n`) |
+| 로그인 창 News 문구 바꾸기 | 매니저의 설정 → 공지 → 로그인 창 News. 패치한 클라이언트에서 News 글자나 요약을 누르면 4Leaf의 Information 창이 열린다. Docker에서는 `FOURLEAF_NEWS`로도 설정할 수 있다(줄바꿈은 `\n`). |
 
 ---
 

@@ -92,11 +92,11 @@ public static partial class Program
             {
                 int year = BinaryPrimitives.ReadUInt16LittleEndian(reg.AsSpan(0x04, 2));
                 int month0 = reg[0x06] & 0x7F, day = reg[0x07];
-                mask |= 0x00000001;
-                body.U16(year).U8(month0).U8(day).U8(reg[0x09] & 1);
-                if (month0 < 12 && day is >= 1 and <= 31)
+                if (year is >= 1 and <= 9999 && month0 < 12 &&
+                    day >= 1 && day <= DateTime.DaysInMonth(year, month0 + 1))
                 {
-                    mask |= 0x00400000; body.U8(ZodiacByte(year, month0 + 1, day));
+                    mask |= 0x00000001 | 0x00400000;
+                    body.U16(year).U8(month0).U8(day).U8(reg[0x09] & 1).U8(ZodiacByte(year, month0 + 1, day));
                 }
             }
             if (acc.Gender != Gender.Unknown)

@@ -1,9 +1,17 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Windows.Data;
 
 namespace FourLeafManager.Skin;
 
 /// <summary>채팅 마을. 이름은 게임의 마을 간판(ChatTown.pak 의 SnowBtn·PlainBtn·SeaBtn)에 적힌 그대로다.</summary>
 internal sealed record Town(string Code, string Name, string Sheet, int Row);
+
+public sealed class PlaceConverter : IValueConverter
+{
+    public object Convert(object? value, Type t, object? p, CultureInfo c) => Towns.Rename(value as string ?? "");
+    public object ConvertBack(object? value, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
+}
 
 internal static partial class Towns
 {

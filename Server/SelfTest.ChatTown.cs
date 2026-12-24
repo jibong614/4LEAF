@@ -28,15 +28,20 @@ public static partial class SelfTest
     }
 
     /// <summary>지도 → 방 전환(CloseCh 11 + Ch10 op4) 뒤 Ch11 을 다시 열어 방 정보(op0)와 유저 목록(op2)을 받는다.</summary>
-    private static async Task<(byte[] info, byte[] list)> SwitchToRoomAsync(NetworkStream s)
+    private static async Task<(byte[] info, byte[] list, byte[] entry)> SwitchToRoomAsync(NetworkStream s, Func<Task>? beforeOpen = null)
     {
         await ExpectCh0Async(s, 3, 11, "CloseChannel(11)");
         await ExpectAsync(s, 10, 4, "Ch10 op4 (reopen Ch11)");
+        if (beforeOpen is not null) await beforeOpen();
         await SendFrameAsync(s, 0, [0x01, 0x00, 0x0B, 0x00]);
         await ExpectCh0Async(s, 2, 11, "OpenAck(11) room");
-        var info = await ExpectAsync(s, 11, 0, "room op0 info");
-        var list = await ExpectAsync(s, 11, 2, "room op2 users");
-        return (info, list);
+        var (ch, info) = await RecvFrameAsync(s);
+        Assert(ch == 11 && U32At(info, 0) == 0, "room info precedes all room traffic");
+        var (listChannel, list) = await RecvFrameAsync(s);
+        Assert(listChannel == 11 && U32At(list, 0) == 2, "room list follows room info");
+        var (entryChannel, entry) = await RecvFrameAsync(s);
+        Assert(entryChannel == 11 && U32At(entry, 0) == 3, "own arrival is the first room notification");
+        return (info, list, entry);
     }
 
     private static async Task RunChatTownMultiTestAsync(NetworkStream s, Encoding cp949, GameRepository repo, WorldState world, TcpListener listener, int port)
@@ -55,17 +60,8 @@ public static partial class SelfTest
         await cli2.ConnectAsync(IPAddress.Loopback, port);
         await accept;
         var s2 = cli2.GetStream();
-        var login = new byte[8 + 1 + 20];
-        BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(4, 4), 1);
-        login[8] = 4;
-        Encoding.ASCII.GetBytes("test").CopyTo(login, 9);
-        Encoding.ASCII.GetBytes("1234").CopyTo(login, 13);
-        await SendFrameAsync(s2, 1, login);
-        var (ch, p) = await RecvFrameAsync(s2);
-        Assert(ch == 1 && U32At(p, 4) == 0, "c2 login");
-        await SendFrameAsync(s2, 1, [0, 0, 0, 0, 7, 0, 0, 0, 0]);
-        (ch, p) = await RecvFrameAsync(s2);
-        Assert(ch == 1 && U32At(p, 4) == 0, "c2 select avatar");
+        await LoginGuestAsync(s2);
+        byte[] p;
         var (users2, _) = await EnterTownMapAsync(s2, cp949, Path, Town);
         Assert(users2.Length == 5 + 2 * 42, "c2 sees 2 map users");
         p = await ExpectAsync(s, 11, 1, "c1 gets map op1 (c2 entered)");
@@ -84,11 +80,12 @@ public static partial class SelfTest
         // 만들기 [집모양 4][인원 12][방 종류 4|0x80][tLen][title][pw16] → 정원 11 로 잘리고 0x80 은 떼어진다
         byte[] title = Z("비밀의 방");
         await SendFrameAsync(s, 11, [3, 0, 0, 0, 4, 12, 0x84, (byte)title.Length, .. title, .. Id16("pw1")]);
-        var (info, list) = await SwitchToRoomAsync(s);
+        var (info, list, entry) = await SwitchToRoomAsync(s);
         int tl = info[11];
         Assert(U16At(info, 4) == 0x20 && info[7] == 2 && info[8] == 4 && info[9] == 11 && info[10] == 1, "room info hdr [state][flags = pw][shape 4][max 11][cur 1]");
         Assert(info[12 + tl] == 4 && ReadCString(info, 12 + tl + 8, 16, cp949) == "보리스", "room info: kind 4 in the 8B block, host avatar name after it");
-        uint sid1 = U32At(list, 4);
+        uint sid1 = U32At(entry, 4);
+        Assert(list.Length == 4, "new room has no other users in snapshot");
         p = await ExpectAsync(s2, 11, 2, "c2 map: creator left the map");
         p = await ExpectAsync(s2, 11, 6, "c2 map op6: site -> open room");
         Assert(U16At(p, 4) == 0x20 && p[6] == 0x3F && p[7] == 3 && p[8] == 2 && p[9] == 4 && p[10] == 11 && p[11] == 1
@@ -102,9 +99,15 @@ public static partial class SelfTest
         p = await ExpectAsync(s2, 11, 7, "enter with wrong password");
         Assert(U32At(p, 4) == 6, "op7 code 6 (wrong password)");
         await SendFrameAsync(s2, 11, [0, 0, 0, 0, 0x20, 0, .. Id16("pw1")]);
-        (info, list) = await SwitchToRoomAsync(s2);
-        Assert(info[10] == 2 && list.Length == 4 + 2 * 83, "c2 in room: cur 2, two 83B entries");
-        Assert(list[4 + 81] != list[4 + 83 + 81], "seats do not collide");
+        (info, list, entry) = await SwitchToRoomAsync(s2, async () =>
+        {
+            await SendFrameAsync(s, 11, [1, 0, 0, 0, 1, .. Z("입장 전에 보낸 대화")]);
+            var (channel, pendingChat) = await RecvFrameAsync(s);
+            Assert(channel == 11 && U32At(pendingChat, 0) == 6, "host does not see an arrival before initialization");
+        });
+        Assert(info[10] == 2 && list.Length == 4 + 83 && U32At(list, 4) == sid1 && U32At(entry, 4) == sid2,
+            "c2 gets the existing member in the list and its own entry as a join");
+        Assert(list[4 + 81] != entry[4 + 81], "seats do not collide");
         p = await ExpectAsync(s, 11, 3, "c1 gets room op3 (c2 entered)");
         Assert(U32At(p, 4) == sid2 && ReadCString(p, 8, 16, cp949) == "test", "op3 entry = c2");
 
@@ -198,8 +201,11 @@ public static partial class SelfTest
         await SendFrameAsync(s2, 11, [0, 0, 0, 0]);
         p = await ExpectAsync(s, 11, 5, "room removed");
         Assert(U16At(p, 4) == 0x20, "map op5 [slot] when the last member leaves");
-        cli2.Dispose();
+        await ExpectCh0Async(s2, 3, 11, "last member closes room channel");
+        await ExpectAsync(s2, 10, 4, "last member returns to map");
+        await SendFrameAsync(s2, 0, [4, 0, 1, 0]);
         p = await ExpectAsync(s, 11, 2, "c2 left the map (disconnect)");
+        Assert(U32At(p, 4) == sid2, "map departure identifies the last member");
         Console.WriteLine("[PASS] 21d. ChatTown 2 clients: create bytes, map op6/op7, room settings, whisper, bans, host delegate, kick, room removal");
     }
 

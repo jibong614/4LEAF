@@ -117,6 +117,26 @@ public sealed class SqliteDb : IDisposable
 
     private string GetErrMsg() => _db != IntPtr.Zero ? PtrToUtf8(sqlite3_errmsg(_db)) : "closed";
 
+    // 공유 연결에서 다른 세션의 SQL이 트랜잭션 중간에 끼어들지 않게 한다.
+    public T Transaction<T>(Func<T> work)
+    {
+        lock (_sync)
+        {
+            Exec("BEGIN IMMEDIATE");
+            try
+            {
+                T value = work();
+                Exec("COMMIT");
+                return value;
+            }
+            catch
+            {
+                try { Exec("ROLLBACK"); } catch (InvalidOperationException) { }
+                throw;
+            }
+        }
+    }
+
     public void Exec(string sql)
     {
         lock (_sync)

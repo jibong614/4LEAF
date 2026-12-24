@@ -34,6 +34,8 @@ public sealed class D1Room
     // 게임 진행 (lockstep 중계 + 배리어)
     public bool Playing { get; set; }
     public uint Seed { get; set; }
+    public long? NextSyncMs { get; set; }
+    public int MapBonus { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public List<ClientSession> Players { get; } = new();      // gameIdx 순서
     public HashSet<int> Active { get; } = new();             // 나가지 않은 참가자
@@ -43,11 +45,13 @@ public sealed class D1Room
     public bool ResultPending { get; set; }
     public uint ElapsedAtEnd { get; set; }
     public byte[]? Results { get; set; }                     // C→S 3009 의 5B x N (gameIdx 순서)
-    public Dictionary<int, uint> GpAward { get; } = new();   // 3013 시점에 계산한 참가자별 GP
+    public Dictionary<int, (uint Gp, int Fp)> Awards { get; } = new(); // 3013 시점에 확정
     public byte[] TeamAtStart { get; set; } = [];             // gameIdx → 팀
     public DateTimeOffset? InputDeadline { get; set; }       // 이때까지 입력이 없으면 3006(자동 진행)
     public int TurnIdx { get; set; } = -1;                   // 마지막 3004 val = 그때 차례인 참가자의 gameIdx (Dice.dll 410271F0)
     public DateTimeOffset? BotActAt { get; set; }            // 봇 차례: 이때 3006 을 보내 봇 대신 자동 진행
+    public bool BotFollowUp { get; set; }
+    public uint? BarrierKind { get; set; }
     public readonly SemaphoreSlim Lock = new(1, 1);
 
     public int Cur => Slots.Count(x => x is not null);
@@ -191,6 +195,7 @@ public static partial class Program
             {
                 string text = ReadCString(p, 4, p.Length - 4);
                 if (await TryD1HelpAsync(session, text, 209)) break;
+                world.Monitoring.PublicChat(session, text);
                 await D1ToLobbyAsync(world, town, Pw(209).U32(session.SessionId).CStr(text).ToArray());
                 break;
             }
@@ -355,6 +360,9 @@ public static partial class Program
             return;
         }
 
+        // 312 이후에는 참가자·팀·맵을 유지한다. 강퇴로 배리어에 남은 참가자가 사라지면 진행이 멈춘다.
+        if (r.Playing && op is 302 or 303 or 306) return;
+
         switch (op)
         {
             case 300: // 나가기
@@ -366,9 +374,20 @@ public static partial class Program
             {
                 string text = ReadCString(p, 4, p.Length - 4);
                 if (await TryD1HelpAsync(session, text, 308)) break;
+                if (text.Trim() == "/랜덤맵")
+                {
+                    if (!isHost) { await Err(8); break; }
+                    if (r.Playing) break;
+                    var choices = D1Maps.Where(m => m.Level == r.Level && m.Id != r.MapId).ToArray();
+                    if (choices.Length == 0) { await D1NoticeAsync(session, "현재 난이도에 선택할 맵이 없습니다."); break; }
+                    var chosen = choices[Random.Shared.Next(choices.Length)];
+                    await D1OptionsAsync(session, r, [0, 0, 0, 0, 0x20, chosen.Id, chosen.Level], true, world);
+                    break;
+                }
                 // 클라는 모르는 슬래시 명령을 일반 채팅으로 보낸다(4Leaf.dll 400A7240) → /봇 은 서버 명령
                 if (D1BotCommand(text) is { } add) { await D1BotCommandAsync(session, r, add, isHost, world); break; }
                 if (me.ChatBanned) { await Err(10); break; }
+                world.Monitoring.PublicChat(session, text);
                 await D1ToRoomAsync(r, Pw(308).U32(session.SessionId).CStr(text).ToArray());
                 break;
             }
@@ -401,7 +420,13 @@ public static partial class Program
                     // 클라가 보낸 총비용은 믿지 않고 가방 카드의 소환 비용으로 다시 계산한다(0 을 보내 비용 제한을 넘는 것 방지)
                     byte cs = p[10], cardId = p[11];
                     int? total = cs < 4 ? D1DeckCost(me.Cards, cs, cardId, D1OwnedSummons(session, world)) : null;
-                    if (total is null || !D1CostAllowed(r.Limit, total.Value)) { await Err(12, cs); break; }
+                    if (total is null || !D1CostAllowed(r.Limit, total.Value))
+                    {
+                        string reason = total is null ? "카드 보유·슬롯 검사 실패" : "소환 비용 한도 초과";
+                        world.Monitoring.GameSignal(session, "주잔 덱 선택 거부", $"방 {r.No} · {reason}");
+                        await Err(12, cs);
+                        break;
+                    }
                     me.Cards[cs] = cardId;
                     me.Cost = (ushort)total.Value;
                     await D1ToRoomAsync(r, Pw(306).U8(mySlot).U32(2).U16(me.Cost).ToArray());
@@ -421,7 +446,6 @@ public static partial class Program
                 int ts = r.SlotOf(t.SessionId);
                 if (t.IsBot)
                 {
-                    if (r.Playing) break;
                     await D1RemoveBotAsync(r, ts, world);
                     break;
                 }
@@ -493,7 +517,7 @@ public static partial class Program
             for (int i = 0; i < r.Slots.Length; i++)
             {
                 if (r.Slots[i] is not { S.IsBot: true }) continue;
-                if (D1PickBotDeck(world.Catalog, limit, world.D1BotTargetCost) is not { } deck)
+                if (D1PickBotDeck(world, limit) is not { } deck)
                 {
                     await D1NoticeAsync(session, NoBotDeck);
                     return;
@@ -545,6 +569,7 @@ public static partial class Program
         [
             "[도움말] 컴퓨터와 대전하는 방법",
             "방장이 대기실 채팅에 /봇 추가를 입력하면 컴퓨터가 참가합니다.",
+            "대기실에서 방장이 /랜덤맵을 입력하면 같은 난이도의 다른 맵을 고릅니다.",
             "게임을 시작하려면 START를 누르세요.",
             "/봇 빼기로 마지막에 추가한 컴퓨터를 내보냅니다."
         ];
@@ -605,14 +630,16 @@ public static partial class Program
         return (charId, equip);
     }
 
-    private static (byte[] Cards, ushort Cost)? D1PickBotDeck(ItemCatalog catalog, byte limit, int targetCost)
+    private static (byte[] Cards, ushort Cost)? D1PickBotDeck(WorldState world, byte limit)
     {
-        var pool = catalog.AllCards.Where(c => c.ChrId != 0 && c.Summon > 0)
+        var pool = world.Catalog.AllCards.Where(c => c.ChrId != 0 && c.Summon > 0)
             .OrderBy(c => c.Summon).DistinctBy(c => c.ChrId).ToArray();
         if (pool.Length == 0) return null;
         Random.Shared.Shuffle(pool);
-        // 무제한 방도 봇 덱은 400을 목표로 구성한다. 제한 방은 허용 한도까지만 채운다.
-        int max = Math.Min(limit >= 9 ? targetCost : limit * 50, targetCost);
+        int cap = Math.Min(limit >= 9 ? world.D1BotTargetCost : limit * 50, world.D1BotTargetCost);
+        int percent = world.D1BotDifficulty switch { 0 => 60, 1 => 80, _ => 100 };
+        // 낮은 난이도에서 가장 저렴한 카드도 못 고르면 방 한도 안에서 한 장은 허용한다.
+        int max = Math.Min(cap, Math.Max(pool.Min(c => (int)c.Summon), cap * percent / 100));
         if (max <= 0) return null;
 
         // (장수, 합계)별로 조합을 저장한다. 각 말은 한 덱에 한 번만 사용한다.
@@ -650,7 +677,7 @@ public static partial class Program
         int slot = Array.FindIndex(r.Slots, x => x is null);
         if (slot < 0 || r.Cur >= r.Max) { await D1NoticeAsync(session, "빈 자리가 없습니다. 방 인원을 늘려 주세요."); return; }
 
-        if (D1PickBotDeck(world.Catalog, r.Limit, world.D1BotTargetCost) is not { } deck)
+        if (D1PickBotDeck(world, r.Limit) is not { } deck)
         {
             await D1NoticeAsync(session, NoBotDeck);
             return;
@@ -680,6 +707,16 @@ public static partial class Program
         if (sl.Team != 0) await D1ToRoomAsync(r, Pw(306).U8(slot).U32(1).U8(sl.Team).ToArray());
         await D1ToRoomAsync(r, Pw(306).U8(slot).U32(2).U16(sl.Cost).ToArray());
         await D1RoomUpdateAsync(world, r, 0x08);
+        if (world.D1BotChat)
+            await D1BotSayAsync(r, sl, "안녕하세요! 잘 부탁드려요.", "반가워요! 한 판 해요.", "저도 같이 할게요!");
+    }
+
+    private static Task D1BotSayAsync(D1Room r, D1Slot? speaker, params string[] lines)
+    {
+        speaker ??= r.Slots.FirstOrDefault(s => s is { S.IsBot: true, ChatBanned: false });
+        if (speaker is null || speaker.ChatBanned) return Task.CompletedTask;
+        return D1ToRoomAsync(r, Pw(308).U32(speaker.S.SessionId)
+            .CStr(lines[Random.Shared.Next(lines.Length)]).ToArray());
     }
 
     /// <summary>팀전이면 인원이 가장 적은 팀(1~4), 아니면 0.</summary>
@@ -710,7 +747,11 @@ public static partial class Program
     private static void D1ScheduleBotLocked(D1Room r)
     {
         bool botTurn = r.TurnIdx >= 0 && r.TurnIdx < r.Players.Count && r.Players[r.TurnIdx].IsBot;
-        r.BotActAt = botTurn && r.ElapsedAtEnd == 0 ? DateTimeOffset.UtcNow + D1BotDelay : null;
+        // 7은 일반 선택, 8~10은 방향 선택이다. 한 명일 때만 선택 대기를 줄인다.
+        bool soloChoice = r.Active.Count == 1 && r.BarrierKind is >= 7 and <= 10;
+        r.BotFollowUp = botTurn && soloChoice;
+        var delay = soloChoice ? TimeSpan.FromSeconds(1) : D1BotDelay;
+        r.BotActAt = botTurn && r.ElapsedAtEnd == 0 ? DateTimeOffset.UtcNow + delay : null;
     }
 
     // ───────────────────────── 게임 ─────────────────────────
@@ -743,13 +784,17 @@ public static partial class Program
             }
 
             r.Seed = (uint)Random.Shared.Next();
+            r.NextSyncMs = null;
+            r.MapBonus = world.D1MapBonuses.GetValueOrDefault(r.MapId);
             r.Players.Clear(); r.Active.Clear(); r.Arrived.Clear(); r.Returned.Clear(); r.Votes.Clear();
             r.ResultPending = false;
             r.ElapsedAtEnd = 0;
             r.Results = null;
-            r.GpAward.Clear();
+            r.Awards.Clear();
             r.InputDeadline = null;
             r.TurnIdx = -1;
+            r.BarrierKind = null;
+            r.BotFollowUp = false;
             r.BotActAt = null;
             r.TeamAtStart = slots.Select(x => x.sl!.Team).ToArray();
             var w = Pw(312).U32(r.Seed);
@@ -763,6 +808,8 @@ public static partial class Program
                 w.Bytes(sl.Cards).U8(av.CharId).U8(0).Bytes(look);
             }
             r.Playing = true;
+            if (world.D1BotChat)
+                await D1BotSayAsync(r, null, "이번엔 제가 먼저 도착할게요!", "다들 행운을 빌어요!", "주사위야, 잘 부탁해!");
             r.StartedAt = DateTimeOffset.UtcNow;
             Console.WriteLine($"    -> D1 room #{r.No} game start seed={r.Seed} players={r.Players.Count}");
             await D1ToRoomAsync(r, w.ToArray());
@@ -775,12 +822,35 @@ public static partial class Program
 
     private static async Task D1GamePacketAsync(ClientSession session, D1Room r, uint op, byte[] p, WorldState world)
     {
-        if (!r.Playing || !r.Active.Contains(session.SessionId)) return;
         await r.Lock.WaitAsync();
         try
         {
+            if (!r.Playing || !r.Active.Contains(session.SessionId)) return;
             if (D1RelayOps.Contains(op))
             {
+                // 클라이언트가 손패 배열을 조회하기 전에 참가자와 5칸의 범위를 확인한다.
+                int itemOffset = op switch
+                {
+                    4006 => 4,
+                    4011 when p.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == 4006 => 8,
+                    _ => 0
+                };
+                if (itemOffset != 0)
+                {
+                    if (p.Length != itemOffset + 8)
+                    {
+                        world.Monitoring.GameSignal(session, "주잔 아이템 사용 거부", $"방 {r.No} · 요청 형식 불일치");
+                        return;
+                    }
+                    uint player = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(itemOffset));
+                    uint card = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(itemOffset + 4));
+                    if (player >= r.Players.Count || card >= 5 || r.Players[(int)player] != session)
+                    {
+                        world.Monitoring.GameSignal(session, "주잔 아이템 사용 거부", $"방 {r.No} · 참가자 또는 슬롯 검사 실패");
+                        return;
+                    }
+                    r.BotActAt = null;
+                }
                 // lockstep: 보낸 사람 포함 전원에게 도착 순서대로 그대로 중계
                 await SendAllAsync(D1ActivePlayers(r), 10, p);
                 // 클라의 20초 입력 타이머가 멈추는 명령(굴림 2000, 4010[0x7D1], 4008)이면 자동 진행 대기도 끝낸다
@@ -792,7 +862,12 @@ public static partial class Program
             }
             else if (D1BarrierOps.Contains(op))
             {
-                r.Arrived.Add(session.SessionId);
+                if (!r.Arrived.Add(session.SessionId)) return;
+                if (r.Arrived.Count == 1)
+                {
+                    r.TurnIdx = -1;
+                    r.BarrierKind = null;
+                }
                 r.InputDeadline = null; // 다음 배리어까지 진행 중
                 r.BotActAt = null;
                 // 3004 [kind][val]: 대부분 val = 현재 차례 참가자의 gameIdx (410271F0 → 4100EB10). kind 12 는 초기화 값(8)
@@ -800,7 +875,17 @@ public static partial class Program
                 {
                     uint kind = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4));
                     uint val = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(8));
-                    if (kind != 12 && val < (uint)r.Players.Count) r.TurnIdx = (int)val;
+                    if (r.Arrived.Count == 1 && kind != 12 && val < (uint)r.Players.Count)
+                    {
+                        r.BarrierKind = kind;
+                        r.TurnIdx = (int)val;
+                    }
+                    else if (r.BarrierKind != kind || val != (uint)r.TurnIdx)
+                        r.TurnIdx = -1;
+                }
+                else
+                {
+                    r.TurnIdx = -1;
                 }
                 if (op == 3009)
                 {
@@ -818,6 +903,7 @@ public static partial class Program
                 // S→C 는 항상 5003 [u32 sid][u8 color][text]. color 0 은 빈 줄로 보인다: 1 흰색(일반), 2 회색(팀)
                 string text = ReadCString(p, 4, p.Length - 4);
                 if (await TryD1HelpAsync(session, text, 5003)) return;
+                if (op == 5003) world.Monitoring.PublicChat(session, text);
                 var targets = D1ActivePlayers(r);
                 if (op == 5004)
                 {
@@ -828,6 +914,7 @@ public static partial class Program
             }
             else if (op is 3001 or 3002) // 투표(콤비/파티 진행) 찬성/반대
             {
+                r.BotActAt = null;
                 r.Votes[session.SessionId] = op == 3001;
                 await D1CheckVotesLockedAsync(r);
             }
@@ -862,15 +949,33 @@ public static partial class Program
         foreach (var r in town.Values)
         {
             if (!r.Playing) continue;
+            if (r.NextSyncMs is long dueMs && Environment.TickCount64 >= dueMs)
+            {
+                await r.Lock.WaitAsync();
+                try
+                {
+                    long ms = Environment.TickCount64;
+                    if (r.Playing && r.ElapsedAtEnd == 0 && r.NextSyncMs is long next && ms >= next)
+                    {
+                        r.NextSyncMs = ms + 10_000;
+                        await SendAllAsync(D1ActivePlayers(r), 10, Pw(3015).U32(unchecked((uint)ms)).ToArray());
+                    }
+                }
+                finally { r.Lock.Release(); }
+            }
             if (r.BotActAt is { } botDue && now >= botDue)
             {
                 await r.Lock.WaitAsync();
                 try
                 {
-                    if (r.BotActAt is null || !r.Playing || r.ElapsedAtEnd != 0 || r.Active.Count == 0) { r.BotActAt = null; continue; }
-                    r.BotActAt = null;
-                    r.Votes.Clear();
-                    r.InputDeadline = now.AddSeconds(D1InputTimeoutSec); // 봇 차례에 입력이 더 필요하면 평소처럼 시간 초과로 다시
+                    if (r.BotActAt is not { } current || now < current) continue;
+                    if (!r.Playing || r.ElapsedAtEnd != 0 || r.Active.Count == 0 ||
+                        r.Arrived.Count != 0 || r.Votes.Count != 0 || r.TurnIdx < 0 ||
+                        !r.Players[r.TurnIdx].IsBot) { r.BotActAt = null; continue; }
+                    // 한 사람과 봇만 있을 때 한 번 더 확인한다. 새 입력·배리어는 예약을 취소한다.
+                    r.BotActAt = r.BotFollowUp && r.Active.Count == 1 ? now.AddSeconds(5) : null;
+                    r.BotFollowUp = false;
+                    r.InputDeadline = now.AddSeconds(D1InputTimeoutSec);
                     Console.WriteLine($"    -> D1 room #{r.No} bot turn (gameIdx {r.TurnIdx}): 3006 (auto)");
                     await SendAllAsync(D1ActivePlayers(r), 10, Op(3006));
                 }
@@ -882,6 +987,7 @@ public static partial class Program
             try
             {
                 if (!r.Playing || r.ElapsedAtEnd != 0 || r.InputDeadline is null || r.Active.Count == 0) { r.InputDeadline = null; continue; }
+                if (now < r.InputDeadline.Value) continue;
                 r.Votes.Clear(); // 3006 을 받은 클라는 열려 있는 투표창을 스스로 가결로 닫는다
                 r.InputDeadline = now.AddSeconds(D1InputTimeoutSec); // 자동 진행 뒤에도 입력이 또 필요하면 다시
                 Console.WriteLine($"    -> D1 room #{r.No} input timeout: 3006 (auto)");
@@ -891,6 +997,14 @@ public static partial class Program
         }
     }
 
+    // Dice/MapList.d1의 25개 맵과 난이도. 기본 GP 설정을 바꿔도 선택 가능한 맵은 바뀌지 않는다.
+    internal static readonly (byte Id, byte Level)[] D1Maps =
+    [
+        (205,0), (197,0), (199,0), (200,0), (193,0),
+        (187,1), (198,1), (173,1), (191,1), (189,1), (192,1), (190,1), (153,1), (159,1),
+        (219,2), (221,2), (202,2), (207,2), (165,2), (160,2), (172,2), (195,2), (180,2), (183,2), (149,2)
+    ];
+
     /// <summary>맵별 GP 보너스 (Dice.dll 4108F53C, 키 = 맵 id).</summary>
     /// <summary>GP 를 인정하는 최소 경과 시간(초): 인원 x 1.5분(내림), 2명 미만이면 3분 — 클라 결과창과 같은 기준.</summary>
     internal static uint D1MinSeconds(int n) => (uint)((n < 2 ? 3 : n * 3 / 2) * 60);
@@ -899,10 +1013,10 @@ public static partial class Program
     /// 클라 결과창(Dice.dll 41006050)과 같은 식. results = 플레이어당 5B {등급, 자기 진행률, 팀 진행률, 전투 수, 승수}.
     /// 진행률 100 이면 보너스 + n², 아니면 ((진행률 x 보너스) / 100 + n²) x 2 / 3, 팀전은 같은 팀 인원으로 나눈다. 나간 사람은 0.
     /// </summary>
-    internal static uint D1ComputeGp(byte[]? results, int idx, int n, uint elapsed, uint mapId, bool teamMode, byte[] teams, bool active, IReadOnlyDictionary<uint, int>? bonuses = null)
+    internal static uint D1ComputeGp(byte[]? results, int idx, int n, uint elapsed, uint mapId, bool teamMode, byte[] teams, bool active, IReadOnlyDictionary<uint, int>? bonuses = null, int? matchBonus = null)
     {
         if (!active || results is null || results.Length < (idx + 1) * 5 || elapsed < D1MinSeconds(n)) return 0;
-        int bonus = (bonuses ?? ServerConfig.DefaultD1MapBonuses).GetValueOrDefault(mapId);
+        int bonus = matchBonus ?? (bonuses ?? ServerConfig.DefaultD1MapBonuses).GetValueOrDefault(mapId);
         int prog = results[idx * 5 + (teamMode ? 2 : 1)];
         int gp = prog >= 100 ? bonus + n * n : (prog * bonus / 100 + n * n) * 2 / 3;
         if (teamMode && idx < teams.Length)
@@ -916,23 +1030,35 @@ public static partial class Program
         if (r.Active.Count == 0 || !r.Active.All(r.Arrived.Contains)) return;
         r.Arrived.Clear();
         var targets = D1ActivePlayers(r);
+        // 3003을 읽은 직후의 틱에서도 현재 차례 예약을 볼 수 있게 먼저 설정한다.
+        if (!r.ResultPending && r.ElapsedAtEnd == 0)
+        {
+            r.InputDeadline = DateTimeOffset.UtcNow.AddSeconds(D1InputTimeoutSec);
+            if (r.BarrierKind == 0x11) r.NextSyncMs ??= Environment.TickCount64;
+            D1ScheduleBotLocked(r);
+        }
         await SendAllAsync(targets, 10, Op(3003));
         if (r.ResultPending)
         {
             r.ResultPending = false;
             r.InputDeadline = null;
+            r.NextSyncMs = null;
             if (r.ElapsedAtEnd != 0) return; // 팀전은 결과 배리어가 두 번 올 수 있다
             r.ElapsedAtEnd = (uint)Math.Max(1, (DateTimeOffset.UtcNow - r.StartedAt).TotalSeconds);
             int n = r.Players.Count;
+            int winFp = world.D1WinFp;
             for (int i = 0; i < n; i++)
-                r.GpAward[r.Players[i].SessionId] = D1ComputeGp(r.Results, i, n, r.ElapsedAtEnd, r.MapId, r.TeamMode != 0, r.TeamAtStart, r.Active.Contains(r.Players[i].SessionId), world.D1MapBonuses);
+            {
+                var player = r.Players[i];
+                if (player.IsBot || !r.Active.Contains(player.SessionId)) continue;
+                uint gp = D1ComputeGp(r.Results, i, n, r.ElapsedAtEnd, r.MapId, r.TeamMode != 0, r.TeamAtStart, true, matchBonus: r.MapBonus);
+                int progress = i * 5 + (r.TeamMode == 0 ? 1 : 2);
+                bool won = r.ElapsedAtEnd >= D1MinSeconds(n) && r.Results is { } results &&
+                    results.Length == n * 5 && results[progress] == 100;
+                r.Awards[player.SessionId] = (gp, won ? winFp : 0);
+            }
             await SendAllAsync(targets, 10, Pw(3013).U32(r.ElapsedAtEnd).U32(n).ToArray());
-            Console.WriteLine($"    -> D1 room #{r.No} game over ({r.ElapsedAtEnd}s, gp=[{string.Join(",", r.Players.Select(p => r.GpAward.GetValueOrDefault(p.SessionId)))}])");
-        }
-        else if (r.ElapsedAtEnd == 0)
-        {
-            r.InputDeadline = DateTimeOffset.UtcNow.AddSeconds(D1InputTimeoutSec); // 클라의 20초 카운트다운 시작점
-            D1ScheduleBotLocked(r);
+            Console.WriteLine($"    -> D1 room #{r.No} game over ({r.ElapsedAtEnd}s, GP/FP=[{string.Join(",", r.Players.Select(p => r.Awards.GetValueOrDefault(p.SessionId)))}])");
         }
     }
 
@@ -960,26 +1086,25 @@ public static partial class Program
     /// <summary>0xBC4: 게임 창이 닫혀 대기실로 돌아옴 → 314 [totalGP][u16], 레디 해제.</summary>
     private static async Task D1GameReturnAsync(ClientSession session, D1Room r, WorldState world)
     {
-        if (!r.Players.Any(x => x.SessionId == session.SessionId) || !r.Returned.Add(session.SessionId)) return;
         await r.Lock.WaitAsync();
-        try { await D1GameLeaveLockedAsync(session, r, world); }
-        finally { r.Lock.Release(); }
-
-        // GP: 3013 시점에 클라 결과창과 같은 식으로 계산해 둔 값
-        int n = r.Players.Count;
-        uint gp = r.GpAward.GetValueOrDefault(session.SessionId);
-        r.GpAward.Remove(session.SessionId);
-        var av = session.Avatar!;
-        uint total = av.Gp;
-        if (gp > 0 && world.Repo is not null)
+        try
         {
-            var (ok, newGp, newFp) = world.Repo.AdjustPoints(av.Id, (int)gp, 0, $"D1 game room #{r.No} ({r.ElapsedAtEnd}s, {n}p)");
-            if (ok) { session.Avatar = av with { Gp = newGp, Fp = newFp }; total = newGp; }
+            if (!r.Playing || !r.Players.Contains(session) || !r.Returned.Add(session.SessionId)) return;
+            await D1GameLeaveLockedAsync(session, r, world);
+            uint previousGp = session.Avatar!.Gp;
+            if (r.Awards.Remove(session.SessionId, out var award) && world.Repo is { } repo &&
+                (award.Gp > 0 || award.Fp > 0))
+                session.Avatar = repo.AwardPoints(session.Avatar!, (int)award.Gp, award.Fp,
+                    $"D1 game room #{r.No} ({r.ElapsedAtEnd}s, {r.Players.Count}p)");
+            int slot = r.SlotOf(session.SessionId);
+            if (slot >= 0 && r.Slots[slot] is { } sl) sl.Ready = false;
+            var av = session.Avatar!;
+            await SendPacketAsync(session, 10, Pw(314).U32(av.Gp).U16(av.Fp).ToArray());
+            if (av.Gp > previousGp && award.Gp > 0)
+                await NotifyGpAsync(session, Math.Min(award.Gp, av.Gp - previousGp));
+            await D1MaybeEndPlayingAsync(r, world);
         }
-        if (r.Slots[r.SlotOf(session.SessionId)] is { } sl) sl.Ready = false;
-        // 314 [u32 총 GP][u16 총 FP]: 클라가 아바타의 GP/FP 를 이 값으로 덮어쓴다
-        await SendPacketAsync(session, 10, Pw(314).U32(total).U16(session.Avatar!.Fp).ToArray());
-        await D1MaybeEndPlayingAsync(r, world);
+        finally { r.Lock.Release(); }
     }
 
     private static async Task D1MaybeEndPlayingAsync(D1Room r, WorldState world, int leavingId = 0)
@@ -989,5 +1114,16 @@ public static partial class Program
         if (!allBack) return;
         r.Playing = false;
         await D1RoomUpdateAsync(world, r, 0x01);
+        if (world.D1BotChat && r.ElapsedAtEnd != 0 && leavingId == 0)
+        {
+            int winner = r.Results is { } results && results.Length == r.Players.Count * 5
+                ? Enumerable.Range(0, r.Players.Count).FirstOrDefault(i =>
+                    r.Players[i].IsBot && results[i * 5 + (r.TeamMode == 0 ? 1 : 2)] == 100, -1)
+                : -1;
+            if (winner >= 0 && r.SlotOf(r.Players[winner].SessionId) is >= 0 and var slot)
+                await D1BotSayAsync(r, r.Slots[slot], "이번 판은 제가 이겼네요!", "오늘은 주사위 운이 좋았어요!");
+            else
+                await D1BotSayAsync(r, null, "수고하셨어요!", "재밌었어요. 한 판 더 할까요?", "다음 판도 기대할게요!");
+        }
     }
 }

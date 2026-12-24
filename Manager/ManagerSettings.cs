@@ -9,7 +9,7 @@ namespace FourLeafManager;
 [JsonConverter(typeof(JsonStringEnumConverter<Theme>))]
 internal enum Theme
 {
-    /// <summary>게임 폴더에서 읽은 4Leaf 클라이언트 그림.</summary>
+    /// <summary>이전 설정 파일을 읽기 위해 남긴 값. 현재 화면에서는 어두운 모드로 전환한다.</summary>
     FourLeaf,
     /// <summary>그림 없이 개발 도구처럼 수수한 모양(어둡게·밝게).</summary>
     SimpleDark,
@@ -23,7 +23,7 @@ internal sealed class ManagerSettings
     public bool AutoStartServer { get; set; }
     /// <summary>X 를 누르면 false = 작업 표시줄로 최소화, true = 작업 표시줄에서도 숨기고 알림 영역 아이콘만 남긴다.</summary>
     public bool CloseToTray { get; set; }
-    public Theme Theme { get; set; }
+    public Theme Theme { get; set; } = Theme.SimpleDark;
     /// <summary>X 를 눌러도 꺼지지 않는다는 안내를 이미 보여 줬다.</summary>
     public bool CloseHintShown { get; set; }
 
@@ -34,7 +34,12 @@ internal sealed class ManagerSettings
 
     public static ManagerSettings Load()
     {
-        try { return JsonSerializer.Deserialize<ManagerSettings>(File.ReadAllText(FilePath), AdminJson.Options) ?? new(); }
+        try
+        {
+            var settings = JsonSerializer.Deserialize<ManagerSettings>(File.ReadAllText(FilePath), AdminJson.Options) ?? new();
+            if (settings.Theme != Theme.SimpleLight) settings.Theme = Theme.SimpleDark;
+            return settings;
+        }
         catch { return new(); } // 없거나 깨졌으면 기본값
     }
 

@@ -44,6 +44,9 @@ public static partial class SelfTest
         Assert(now is { Gp: 123456, Fp: 777, Level: 42 }, "admin setAvatar stored");
         uint myGp = me.Avatar!.Gp;
         Assert((await Do(new("setAvatar") { AvatarId = me.Avatar.Id, Gp = myGp + 5 })).Ok && me.Avatar.Gp == myGp + 5, "admin setAvatar updates online session");
+        var gpPush = await ExpectAsync(s, 1, 0, "admin GP increase");
+        Assert(gpPush.Length == 16 && U32At(gpPush, 4) == 6 && U32At(gpPush, 8) == 1 && U32At(gpPush, 12) == 5,
+            "online avatar receives GP delta only");
         Assert((await Do(new("setAvatar") { AvatarId = me.Avatar.Id, Gp = myGp })).Ok, "admin setAvatar restore");
         Assert(!(await Do(new("setAvatar") { AvatarId = av.Id, Fp = 70000 })).Ok && !(await Do(new("setAvatar") { AvatarId = -1, Gp = 1 })).Ok, "admin setAvatar refusals");
         Assert((await Do(new("setPassword") { Account = "admtest", Password = "n3wPw" })).Ok && repo.GetAccount("admtest")!.Password == "n3wPw", "admin setPassword");
@@ -53,19 +56,60 @@ public static partial class SelfTest
         string json = JsonSerializer.Serialize(list, AdminJson.Options);
         Assert(list.Accounts!.Single(a => a.Id == "newuser").Online && !list.Accounts!.Single(a => a.Id == "admtest").Online, "admin accounts online flag");
         Assert(json.Contains("관리아바타") && !json.Contains("n3wPw") && !json.Contains("힌트답"), "admin accounts: no password or hint");
+
+        // 운영 모니터링: 보너스의 출처 구분, 감시 단어 설정, 최근 접속량.
+        var secondAvatar = repo.CreateAvatar("admtest", 1, "감시시험");
+        Assert(repo.AdjustPoints(av.Id, 800, 0, "Monitoring test").Ok &&
+            repo.AdjustPoints(secondAvatar.Id, -200, 0, "Monitoring test").Ok, "monitor: fixture activity");
+        var monitorSettings = new ServerSettings { ModerationTerms = ["  테스트감시 ", "테스트감시", "가"] };
+        Assert((await Do(new("applySettings") { Settings = monitorSettings })).Ok, "monitor: apply configured chat terms");
+        world.Monitoring.PublicChat(me, "정상 공개 채팅");
+        world.Monitoring.PublicChat(me, "테스트감시 단어 확인");
+        world.Monitoring.GameSignal(me, "검증 거부", "운영 화면 테스트");
+        long second = Environment.TickCount64 / 1000;
+        me.Traffic.Add(second, 1024 * 20);
+        var monitor = (await Do(new("monitor") { MinimumGpIncrease = 600, GpActivityOnly = true, TrafficRateThreshold = 1 })).Monitoring!;
+        var increase = monitor.Gp!.Single(row => row.Account == "admtest");
+        Assert(increase.GameplayGp == 600 && increase.NetGp == increase.InitialGp + increase.AdminGp + 600 &&
+            increase.InitialGp > 0 && increase.AdminGp > 0, "monitor: daily GP aggregates avatars and separates grants");
+        Assert(!(await Do(new("monitor") { MinimumGpIncrease = 601, GpActivityOnly = true })).Monitoring!.Gp!
+            .Any(row => row.Account == "admtest"), "monitor: activity threshold excludes grants");
+        Assert(monitor.Chat is [{ Reason: "테스트감시", Account: "newuser" }] &&
+            monitor.Game.First().Reason == "검증 거부" &&
+            monitor.Traffic.Any(x => x.Sid == me.SessionId && x.Elevated && x.KiBPerSecond >= 2), "monitor: findings and traffic");
+        var trafficWindow = new IncomingTraffic();
+        trafficWindow.Add(10, 1024);
+        Assert(trafficWindow.Rates(19).Packets == 0.1 && trafficWindow.Rates(20) == (0, 0), "monitor: expire traffic after ten seconds");
+        var largeTerms = Enumerable.Range(1, ServerConfig.ModerationTermLimit - 1).Select(i => $"감시단어{i:D5}")
+            .Append("마지막FLAG").Append("마지막flag").ToList();
+        var largeConfig = ServerConfig.From(new() { ModerationTerms = largeTerms });
+        var matcher = new ModerationMatcher(largeConfig.ModerationTerms);
+        Assert(matcher.Terms.Length == ServerConfig.ModerationTermLimit &&
+            matcher.Find("이 문장의 마지막flag를 찾습니다.") is ("마지막FLAG", 6) &&
+            matcher.Find("등록하지 않은 정상 채팅") is null, "monitor: last keyword of a large list matches case-insensitively");
+        var overlapping = new ModerationMatcher(["길고긴단어", "긴단어"]);
+        Assert(overlapping.Find("긴단어와 길고긴단어") is ("길고긴단어", 5), "monitor: matching preserves configured order and excerpt offset");
+        Program.ApplyLiveSettings(world, ServerConfig.From(new()));
         Assert((await Do(new("deleteAccount") { Account = "admtest" })).Ok && !repo.AccountExists("admtest") && repo.GetAvatars("admtest").Count == 0, "admin deleteAccount");
 
         // 설정
         string oldNews = world.News;
-        Assert((await Do(new("applySettings") { Settings = new() { News = "첫 줄\n둘째 줄", Operators = ["Boss"], StartGp = 9, MapNotice = "제목\n본문" } })).Ok, "admin applySettings");
+        var tuning = new ServerTuning { SessionGpIntervalSeconds = 30, SessionGpPerInterval = 7, SessionGpMinimum = 0, SpeechCapacity = 999 };
+        Assert((await Do(new("applySettings") { Settings = new() { News = "첫 줄\n둘째 줄", Operators = ["Boss"], StartGp = 9, MapNotice = "제목\n본문", Tuning = tuning } })).Ok, "admin applySettings");
         Assert(world.News == "첫 줄\r\n둘째 줄" && world.Operators.Contains("boss") && world.StartGp == 9 && world.MapNotice == "제목\n\r본문", "admin applySettings stored");
+        Assert(world.Tuning.SpeechCapacity == 30 && Program.SessionTimeGp(29, world.Tuning) == 0 &&
+            Program.SessionTimeGp(60, world.Tuning) == 14, "live settings normalize and change session rewards");
         Program.ApplyLiveSettings(world, ServerConfig.From(new()));
         Assert(world.News == oldNews && world.Operators.Count == 0, "settings defaults");
+        Assert(world.Tuning == ServerTuning.Defaults && Program.SessionTimeGp(5, world.Tuning) == 1, "default minimum session reward");
         string file = Path.Combine(Path.GetTempPath(), $"4leaf_settings_{Guid.NewGuid():N}.json");
         try
         {
             new ServerSettings { Port = 34000, News = "한글 공지" }.Save(file);
-            Assert(ServerSettings.Load(file) is { Port: 34000, News: "한글 공지", Bind: null }, "settings file round trip");
+            Assert(ServerSettings.Load(file) is { Port: 34000, News: "한글 공지", Bind: null, Tuning: null }, "old settings file loads without tuning");
+            new ServerSettings { Tuning = tuning, ShopPrices = new() { [0x1006F] = 500 } }.Save(file);
+            var loaded = ServerConfig.From(ServerSettings.Load(file));
+            Assert(loaded.Tuning == tuning with { SpeechCapacity = 30 } && loaded.ShopPrices[0x1006F] == 500, "tuning and item overrides survive restart");
         }
         finally { File.Delete(file); }
 
@@ -84,6 +128,8 @@ public static partial class SelfTest
                 return JsonSerializer.Deserialize<AdminResponse>((await r.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3)))!, AdminJson.Options)!;
             }
             Assert((await Ask("{\"cmd\":\"ping\"}")).Ok && !(await Ask("{broken")).Ok && !(await Ask("{\"cmd\":\"nope\"}")).Ok, "admin pipe requests");
+            Assert((await Ask("{\"cmd\":\"monitor\"}")).Monitoring is { Gp: null, Chat: [{ Account: "newuser" }] },
+                "admin pipe monitoring without a GP query");
             Assert((await Ask("{\"cmd\":\"stop\"}")).Ok, "admin pipe stop reply");
             await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3));
         }

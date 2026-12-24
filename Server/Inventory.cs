@@ -100,9 +100,23 @@ public static partial class Program
         return mask;
     }
 
-    private static AvatarRecord SyncBagAndEquipBlobs(AvatarRecord av, GameRepository repo)
+    private static AvatarRecord SyncBagAndEquipBlobs(AvatarRecord av, GameRepository repo, bool sort = false)
     {
         var bag = LoadBag(av.Id, repo);
+        // 전체 가방을 보내는 캐릭터 선택 시점에만 이동한다. 세션 중 기존 슬롯은 고정한다.
+        if (sort)
+        {
+            var sorted = new AvatarItemRecord?[BagSlots];
+            int front = 0;
+            int back = BagSlots - bag.Count(it => it?.SubType is 3 or 4);
+            foreach (var item in bag.OfType<AvatarItemRecord>())
+            {
+                int pos = item.SubType is 3 or 4 ? back++ : front++;
+                sorted[pos] = item with { Pos = pos };
+            }
+            repo.MoveBagItems(sorted.OfType<AvatarItemRecord>().Where(it => bag[it.Pos]?.Id != it.Id).ToArray());
+            bag = sorted;
+        }
         var extra = BuildBagBlob(bag);
         var equip = BuildEquipBlob(bag);
         repo.UpdateAvatarEquipBlob(av.Id, equip);
@@ -183,13 +197,22 @@ public static partial class Program
 
     private static readonly uint[] TypeBasePrice = [0, 2000, 500, 700, 800, 1200, 1000, 600, 1500, 500];
 
-    internal static uint PriceOf(CatalogItem i)
-        => (i.SubType < TypeBasePrice.Length ? TypeBasePrice[i.SubType] : 800) + (uint)(i.ItemId % 5) * 100;
+    internal static uint PriceOf(CatalogItem i, ServerTuning tuning)
+    {
+        uint basePrice = i.SubType < TypeBasePrice.Length ? TypeBasePrice[i.SubType] : 800;
+        return (uint)(basePrice * (long)tuning.ShopClothingBasePercent / 100
+            + (i.ItemId % 5) * (long)tuning.ShopClothingVariantGp);
+    }
 
-    internal static uint PriceOf(CatalogCard c)
-        => (c.SubType == 0 ? 300u : 1500u) + (uint)Math.Max(0, (int)c.Summon) * 10 + (c.CardId % 5) * 50;
+    internal static uint PriceOf(CatalogCard c, ServerTuning tuning)
+    {
+        int basePrice = c.SubType == 0 ? tuning.ShopBasicCardGp : tuning.ShopOtherCardGp;
+        return (uint)Math.Min(2_000_000_000L, basePrice + Math.Max(0, (int)c.Summon) * (long)tuning.ShopCardSummonGp
+            + (c.CardId % 5) * (long)tuning.ShopCardVariantGp);
+    }
 
-    internal static uint UsedPrice(uint price) => price / 2; // 상점 대사: 중고가 = 구입가의 50%
+    internal static uint UsedPrice(uint price, ServerTuning tuning)
+        => (uint)(price * (long)tuning.ShopBuybackPercent / 100);
 
     internal const uint ShopStock = 99;
 
@@ -198,7 +221,31 @@ public static partial class Program
     internal static readonly int[] DressModernSeries = [7, 8, 9, 11];
     internal static readonly int[] AllDressSeries = [.. DressClassicSeries, .. DressModernSeries];
     internal static readonly int[] HairSeries = [1, 7, 8, 9, 12, 11];
-    internal static readonly int[] AccessoryDecoCategories = [13, 15, 11, 16, 14]; // 17(무기) = type 8 전부
+    // 원본 진열표가 없는 항목은 기존 순서를 유지하고, 이름으로 구분할 수 있는 묶음은 같은 탭에 둔다.
+    internal static int ShopSeries(CatalogItem item, int index)
+    {
+        string name = item.Name;
+        if (name.StartsWith("교복")) return 8;
+        if (name.StartsWith("산타") || name.StartsWith("루돌프") || name.Contains("성탄") || name.StartsWith("축구유니폼")) return 11;
+        string prefix = name.Split(' ', 2)[0];
+        if (prefix is "칼린츠" or "페르난" or "로프마" or "아도라" or "쥬클레시아" or "첼시" or "카를로스" or "리엔") return 12;
+        if (item.SubType == 3) return HairSeries[index % HairSeries.Length];
+        if (prefix is "드라우프닐" or "카자" or "로빈" or "기쉬네" or "흑태자") return 1;
+        if (prefix is "경찰" or "의사" or "간호사" or "요리사" or "군인") return 9;
+        return AllDressSeries[index % AllDressSeries.Length];
+    }
+
+    internal static int AccessoryTab(CatalogItem item)
+    {
+        if (item.SubType == 8) return 17;
+        string name = item.Name;
+        if (name.Contains("축구") || name.Contains("야구") || name.Contains("테니스") || name.Contains("농구")) return 15;
+        if (name.Contains("산타") || name.Contains("루돌프") || name.Contains("성탄") || name.Contains("연등") ||
+            name.Contains("성년축하") || name.Contains("태극기") || name.Contains("윷가락") || name.StartsWith("제기")) return 11;
+        if (name.Contains("학생") || name.Contains("가방") || name.Contains("교복") || name.Contains("책") || name.Contains("연필")) return 14;
+        if (name.Contains("인형") || name.Contains("우산") || name.Contains("마스크") || name.Contains("담뱃대")) return 13;
+        return 16;
+    }
 
     internal sealed class ShopData
     {
@@ -207,7 +254,7 @@ public static partial class Program
 
         public ShopData(ItemCatalog catalog)
         {
-            foreach (var g in catalog.AllItems.GroupBy(i => i.SubType))
+            foreach (var g in catalog.AllItems.Where(i => i.ItemId != 0 && i.Name != "무효 아이템").GroupBy(i => i.SubType))
             {
                 var list = g.OrderBy(i => i.ItemId).ToList();
                 ByType[g.Key] = list;
