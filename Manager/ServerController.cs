@@ -31,7 +31,8 @@ internal sealed class ServerController
     public string RootDir { get; }
     public string ServerDir => Path.Combine(RootDir, "Server");
     public string SettingsPath => Path.Combine(ServerDir, ServerSettings.FileName);
-    public string GameExe => Path.Combine(RootDir, "4Leaf.exe");
+    /// <summary>게임을 켤 때 실행할 파일. 업데이트와 소리 수정을 맡는 런처가 있으면 런처다.</summary>
+    public string GameExe => Path.Combine(RootDir, "4Leaf.Launcher.exe") is var launcher && File.Exists(launcher) ? launcher : Path.Combine(RootDir, "4Leaf.exe");
     private string Project => Path.Combine(ServerDir, "FourLeafServer.csproj");
     private string ServerExe => Path.Combine(ServerDir, "bin", "Release", "net10.0", ExeName + ".exe");
 

@@ -285,8 +285,8 @@
 
 - 한글 모드에서 MAKE → 닉네임 칸에 첫 자모를 입력했으나 커서만 움직임 → CANCEL에서 메모리 읽기 오류. 이후 영문 모드로 바꿔도 발생한다. 이 취소는 생성 요청(Ch1 op6)이나 접속 종료(Ch0 cmd4)를 보내지 않는다.
 - 정적 분석상 Lime.dll의 LEdit가 조합 여부를 입력칸 간에 공유한다. 빈 칸에서 이전 조합을 갱신하려 하면 커서 앞 두 바이트가 문자열 영역을 벗어나고, 창을 닫을 때 정리하는 필드와 겹친다. 실제 오류 시점의 호출 스택은 미확인이다.
-- [Patch-LimeIme.ps1](../../tools/client-patch/Patch-LimeIme.ps1)은 커서가 2바이트 미만이면 공유 상태를 초기화한 뒤 입력을 처리한다. 커서가 문자열 범위 밖이면 해당 조합을 중단한다. 모든 LEdit 입력칸에 적용되며 실클라이언트 재현 확인은 남아 있다.
-- 게임을 닫고 저장소 루트에서 `powershell -NoProfile -ExecutionPolicy Bypass -File .\Server\tools\client-patch\Patch-LimeIme.ps1` 실행. 복원은 같은 명령 끝에 `-Restore`를 붙인다. 원본은 `Lime.dll.orig`에 보관한다.
+- 런처의 `lime-0001` 수정([PATCHES.md](../../../Launcher/PATCHES.md))은 커서가 2바이트 미만이면 공유 상태를 초기화한 뒤 입력을 처리한다. 커서가 문자열 범위 밖이면 해당 조합을 중단한다. 모든 LEdit 입력칸에 적용되며 실클라이언트 재현 확인은 남아 있다.
+- 런처가 자동으로 적용한다. 원본은 `Lime.dll.orig`에 보관하며 `4Leaf.Launcher.exe --restore`로 되돌린다.
 
 ### 그 밖의 동작
 - 아바타 삭제는 '준비중 입니다.'(4000A0E0)로 막혀 있어 프로토콜 없음.

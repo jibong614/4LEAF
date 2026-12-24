@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 4Leaf.Launcher.exe. Windows 10/11 에 기본으로 있는 .NET Framework 4.8 로 돈다.
+       웹 설치기는 SDK 없이 build.ps1(csc.exe, C# 5)로 빌드하므로 문법도 C# 5 에 맞춘다. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>5</LangVersion>
+    <!-- 게임(32비트)의 모듈과 메모리를 다루므로 32비트로 맞춘다 -->
+    <PlatformTarget>x86</PlatformTarget>
+    <RootNamespace>FourLeafLauncher</RootNamespace>
+    <AssemblyName>4Leaf.Launcher</AssemblyName>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <ApplicationIcon>..\Manager\clover.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Web.Extensions" />
+    <EmbeddedResource Include="updates.json" LogicalName="updates.json" />
+    <EmbeddedResource Include="..\servers.ini" LogicalName="servers.ini" />
+  </ItemGroup>
+
+</Project>

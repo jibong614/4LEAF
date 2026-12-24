@@ -28,7 +28,7 @@ if (-not (Get-Process -Name 4Leaf -ErrorAction SilentlyContinue)) {
     $psi.FileName = Join-Path $GameDir '4Leaf.exe'; $psi.WorkingDirectory = $GameDir; $psi.UseShellExecute = $true
     [void][System.Diagnostics.Process]::Start($psi)
 }
-# 처음 쓰는 효과음마다 몇 초~수십 초 멈추는 클라 소리 잠금 문제를 메모리에서 고친다(fix_sound_lock.ps1, 이미 고쳤으면 건너뛴다)
+# 처음 쓰는 효과음마다 멈추고 배경음악이 바뀔 때 가끔 튕기는 클라 소리 잠금 문제를 메모리에서 고친다(fix_sound_lock.ps1, 이미 고쳤으면 건너뛴다)
 if (-not $NoSoundFix) { & (Join-Path $here 'fix_sound_lock.ps1') }
 
 # 로그인 창

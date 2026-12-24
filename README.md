@@ -84,24 +84,21 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 ```
 
 설치기([docs/install.ps1](docs/install.ps1))가 하는 일:
-1. 클라이언트 폴더를 찾고(현재 폴더 → `C:\4LEAF` → 폴더 선택 창), 이 저장소를 내려받아 `Server/`, `Manager/`, `servers.ini`, `Start_4LEAF.bat` 을 넣습니다. 원래 `servers.ini` 는 `servers.ini.orig` 로 보관합니다.
-2. [패치 도구](Server/tools/client-patch/)로 `WinCore.dll`(접속), `4Leaf.dll`(닉네임·입력 지연·News 팝업), `Lime.dll`(한글 입력 취소 오류)을 보정합니다. 세 파일을 먼저 확인하고 원본은 `.orig`로 보관합니다. 기존 Windows 설치기의 `_old.dll` 백업도 인식합니다.
+1. 클라이언트 폴더를 찾고(현재 폴더 → `C:\4LEAF` → 폴더 선택 창), 이 저장소를 내려받아 `Server/`, `Manager/`, `Start_4LEAF.bat` 을 넣습니다.
+2. **런처**([4Leaf.Launcher.exe](Launcher/README.md))를 빌드해 넣고 실행합니다. 런처는 접속 서버(`servers.ini`)를 맞추고 `WinCore.dll`(접속), `4Leaf.dll`(닉네임·입력 지연·News 팝업), `Lime.dll`(한글 입력 취소 오류)을 보정합니다. 원본은 `.orig` 로 보관합니다. 주사위 게임 화면 보정으로 공개 프로그램 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) v7.1.0.0 도 내려받아(SHA256 확인) 넣습니다. 화면 보정을 빼려면 환경 변수 `FOURLEAF_NOGRAPHICSFIX=1`.
 3. Docker 가 켜져 있으면 서버 컨테이너를 띄우고, 없으면 .NET 10 SDK 로 빌드합니다.
-4. 주사위 게임 화면 보정으로 공개 프로그램 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) v7.1.0.0 을 내려받아(SHA256 확인) `ddraw.dll`, `ddraw.ini` 를 넣습니다([Install-CncDdraw.ps1](Server/tools/client-patch/Install-CncDdraw.ps1)). 건너뛰려면 환경 변수 `FOURLEAF_NOGRAPHICSFIX=1`.
-5. .NET 10 SDK 가 있으면 [서버 관리 프로그램](Manager/README.md)을 빌드합니다. 건너뛰려면 환경 변수 `FOURLEAF_NOMANAGER=1`.
-6. 바탕화면에 **4LEAF (로컬 서버)** 와 **4LEAF 서버 관리**(빌드했을 때) 바로가기를 만듭니다.
+4. .NET 10 SDK 가 있으면 [서버 관리 프로그램](Manager/README.md)을 빌드합니다. 건너뛰려면 환경 변수 `FOURLEAF_NOMANAGER=1`.
+5. 바탕화면에 **4LEAF (로컬 서버)** 와 **4LEAF 서버 관리**(빌드했을 때) 바로가기를 만듭니다. `4Leaf.exe` 를 가리키던 바로가기는 런처를 실행하도록 바꿉니다.
 
 게임 파일은 내려받지 않으며, 수정된 `WinCore.dll` 도 배포하지 않습니다.
 
 <details>
 <summary><b>직접 설치하기 (설치기 없이)</b></summary>
 
-1. 이 저장소의 `Server/`, `servers.ini`, `Start_4LEAF.bat` 을 클라이언트 폴더에 복사합니다(원래 `servers.ini` 는 따로 보관).
-2. 게임을 종료한 뒤 아래 세 패치를 순서대로 실행합니다.
+1. 이 저장소의 `Server/`, `Manager/`, `Launcher/`, `servers.ini`, `Start_4LEAF.bat` 을 클라이언트 폴더에 복사합니다(원래 `servers.ini` 는 따로 보관).
+2. 게임을 종료한 뒤 클라이언트 폴더에서 런처를 만듭니다. 패치는 런처를 처음 켤 때 적용됩니다.
    ```powershell
-   powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-WinCore.ps1
-   powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-4Leaf.ps1
-   powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-LimeIme.ps1
+   powershell -ExecutionPolicy Bypass -File Launcher\build.ps1 -Out 4Leaf.Launcher.exe
    ```
 3. 서버 켜기:
    ```powershell
@@ -114,7 +111,8 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 서버는 `127.0.0.1:33000` 에서 기다리고, Docker 로 띄우면 계정·아바타는 볼륨 `fourleaf-data` 에 저장됩니다.
 
 ### 2. 게임 실행
-바탕화면의 **4LEAF (로컬 서버)**(또는 `Start_4LEAF.bat`, `4Leaf.exe`)를 실행하고 **가입** 버튼으로 계정을 만들면 됩니다.
+바탕화면의 **4LEAF (로컬 서버)**(또는 `Start_4LEAF.bat`, `4Leaf.Launcher.exe`)를 실행하고 **가입** 버튼으로 계정을 만들면 됩니다.
+[런처](Launcher/README.md)는 켤 때마다 GitHub 에서 업데이트와 접속 서버 주소를 확인하고, 새로 할 일이 있을 때만 적용한 뒤 게임을 켭니다. 인터넷에 연결되지 않아도 게임은 켜집니다.
 시험용 계정 `test` 도 처음부터 들어 있습니다(비밀번호는 [Program.cs](Server/Program.cs) 의 `CreateAccount("test", …)` 줄). 다른 PC 에서도 접속하게 열었다면 이 비밀번호부터 바꾸거나 계정을 지우세요.
 
 ### 3. 서버를 창에서 관리하기 (선택)
@@ -126,15 +124,16 @@ dotnet build Manager -c Release
 .\Manager\bin\Release\net10.0-windows\4LEAF-Manager.exe
 ```
 
-Visual Studio 2026 에서는 [4LEAF.slnx](4LEAF.slnx) 를 열고, 시작 단추 옆 목록에서 **서버 + 관리 프로그램**, **관리 프로그램만**, **서버만** 가운데 하나를 골라 F5 를 누릅니다.
+Visual Studio 2026 에서는 [4LEAF.slnx](4LEAF.slnx) 를 열고, 시작 단추 옆 목록에서 **서버 + 관리 프로그램**, **관리 프로그램만**, **서버만** 가운데 하나를 골라 F5 를 누릅니다. 게임 런처(`Launcher`)와 설치 프로그램(`FourLeafInstaller`)도 이 솔루션에 들어 있습니다.
 
 Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서 `docker compose stop server` 로 끕니다. Docker 서버와 계정 DB 가 서로 다릅니다.
 
 ### 4. 되돌리기
-- `WinCore.dll`: `powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-WinCore.ps1 -Restore`
-- `4Leaf.dll`: `powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-4Leaf.ps1 -Restore`
-- `Lime.dll`: `powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Patch-LimeIme.ps1 -Restore`
-- `servers.ini`: `servers.ini.orig` 를 `servers.ini` 로 복사
+게임 폴더에서 실행합니다. DLL, `servers.ini`, 바탕화면 바로가기를 원래대로 되돌립니다. 다시 런처를 켜면 다시 적용됩니다.
+
+```powershell
+.\4Leaf.Launcher.exe --restore
+```
 
 ### 자주 쓰는 명령
 | 할 일 | 명령 (`Server` 폴더에서) |
@@ -156,13 +155,14 @@ Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서
 │  ├─ docs/protocol/         영역별 프로토콜 명세
 │  ├─ tools/re/              클라이언트 정적 분석 도구 (Docker, pefile + capstone)
 │  ├─ tools/offscreen/       실제 클라이언트를 창 메시지로 조작·캡처하는 도구
-│  ├─ tools/client-patch/    원본 WinCore.dll 에 로컬 접속 수정을 적용하는 패치 도구
+│  ├─ tools/client-patch/    주사위 화면 보정(cnc-ddraw)을 따로 넣고 빼는 도구
 │  ├─ CLIENT_ANALYSIS.md     클라이언트 분석 요약과 실클라 확인 기록
 │  └─ HANDOFF.md             작업 기록과 다음 할 일
 ├─ docs/                     소개 페이지(GitHub Pages), 설치기(install.ps1, 4LEAF-Setup.bat), 스크린샷
-├─ Installer/                WPF 설치 프로그램 (클라이언트 내려받기·설치 → 접속 패치 → 확인)
+├─ Launcher/                 게임 런처 (업데이트·DLL 패치·servers.ini·소리 수정 → 4Leaf.exe 실행)
+├─ Installer/                WPF 설치 프로그램 (클라이언트 내려받기·설치 → 런처 넣기 → 확인)
 ├─ Manager/                  WPF 서버 관리 프로그램 (시작·중지, 설정, 접속자·방·계정 관리)
-├─ 4LEAF.slnx                서버·관리 프로그램 솔루션 (시작 프로필은 4LEAF.slnLaunch)
+├─ 4LEAF.slnx                서버·관리 프로그램·런처·설치 프로그램 솔루션 (시작 프로필은 4LEAF.slnLaunch)
 ├─ servers.ini               접속 주소 (127.0.0.1)
 └─ Start_4LEAF.bat           서버 확인 후 클라이언트 실행
 ```
@@ -183,16 +183,17 @@ Docker 로 켠 서버는 관리할 수 없으므로 먼저 `Server` 폴더에서
 <summary><b>WinCore.dll 패치는 무엇을 바꾸나요?</b></summary>
 
 클라이언트가 접속할 서버를 정하는 부분 두 곳에 짧은 코드를 덧붙여 `servers.ini` 의 로컬 주소로 접속하게 합니다.
-바뀌는 바이트는 [Patch-WinCore.ps1](Server/tools/client-patch/Patch-WinCore.ps1) 머리말과 표에 모두 적혀 있고,
+바뀌는 바이트는 런처의 [updates.json](Launcher/updates.json)에 모두 적혀 있고, 설명은 [PATCHES.md](Launcher/PATCHES.md)에 있습니다.
 알려진 원본(2003-01-21 판, 73,778 바이트)과 해시가 같을 때만 적용합니다. 다른 판이면 아무것도 바꾸지 않습니다.
 </details>
 
 <details>
-<summary><b>버튼을 눌러도 몇 초씩 늦게 반응해요 (로그인, OUT, 마을 나가기)</b></summary>
+<summary><b>버튼을 눌러도 몇 초씩 늦게 반응하거나, 화면을 옮길 때 가끔 게임이 꺼져요</b></summary>
 
-원본 클라이언트의 소리 처리 스레드가 잠금을 오래 쥐고 있어 생기는 문제입니다(처음 듣는 효과음마다 멈춤).
-게임을 켠 뒤 `pwsh Server/tools/offscreen/fix_sound_lock.ps1` 을 실행하면 실행 중인 클라이언트의 메모리만 고쳐서 바로 반응합니다.
-게임 파일은 바뀌지 않으므로 게임을 다시 켜면 다시 실행해야 합니다. 자세한 원인은 [도구 설명](Server/tools/offscreen/README.md#소리-잠금-처음-쓰는-효과음마다-몇-초수십-초-멈춤)에 있습니다.
+로그인, OUT, 마을 나가기 등이 늦는 것은 원본 클라이언트의 소리 처리 스레드가 잠금을 오래 쥐고 있기 때문입니다(처음 듣는 효과음마다 멈춤).
+배경음악이 바뀔 때 가끔 꺼지는 것은 재생 중인 음악을 잠그지 않고 지우기 때문입니다.
+[런처](Launcher/README.md)로 게임을 켜면 두 문제를 자동으로 막습니다. `4Leaf.exe` 를 직접 켰다면 `pwsh Server/tools/offscreen/fix_sound_lock.ps1` 을 실행하세요.
+두 방법 모두 실행 중인 클라이언트의 메모리만 고치고 게임 파일은 바꾸지 않습니다. 자세한 원인은 [도구 설명](Server/tools/offscreen/README.md#소리-잠금-처음-쓰는-효과음마다-몇-초수십-초-멈춤)에 있습니다.
 </details>
 
 <details>
@@ -208,7 +209,7 @@ maintas=true
 hook=2
 ```
 
-설치기와 설치 프로그램(`Installer/`)은 이 작업을 자동으로 합니다. 따로 넣거나 빼려면:
+런처가 처음 한 번 자동으로 넣습니다. 따로 넣거나 빼려면:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File Server\tools\client-patch\Install-CncDdraw.ps1

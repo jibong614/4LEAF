@@ -28,8 +28,6 @@ namespace FourLeafInstaller
         private void Init()
         {
             _gameDir = App.GameDirOverride ?? InstallerConfig.DefaultGameDir;
-            HostBox.Text = InstallerConfig.DefaultServerHost;
-            HostBox.TextChanged += (s, e) => ResetVerification();
             GraphicsFixBox.Checked += (s, e) => ResetVerification();
             GraphicsFixBox.Unchecked += (s, e) => ResetVerification();
             GameDirText.Text = _gameDir;
@@ -168,7 +166,7 @@ namespace FourLeafInstaller
         private void SetPatchControls(bool enabled)
         {
             PatchButton.IsEnabled = InstallButton.IsEnabled = BrowseButton.IsEnabled = enabled;
-            GraphicsFixBox.IsEnabled = HostBox.IsEnabled = VerifyButton.IsEnabled = enabled;
+            GraphicsFixBox.IsEnabled = VerifyButton.IsEnabled = enabled;
         }
 
         private async void PatchButton_Click(object sender, RoutedEventArgs e)
@@ -176,24 +174,16 @@ namespace FourLeafInstaller
             HideError();
             ResetVerification();
             SetStep(2, StepState.Active);
-            var host = HostBox.Text.Trim();
             bool graphicsFix = GraphicsFixBox.IsChecked == true;
             SetPatchControls(false);
             Status2.Text = "패치하는 중...";
             try
             {
                 var dir = _gameDir;
-                await Task.Run(() => InstallerCore.Patch(dir, host, LogFromWorker));
-                if (graphicsFix)
-                {
-                    Status2.Text = "주사위 게임 화면 보정(cnc-ddraw)을 내려받는 중...";
-                    _cts = new CancellationTokenSource();
-                    var zip = await InstallerCore.DownloadCncDdrawAsync(Log, _cts.Token);
-                    await Task.Run(() => InstallerCore.InstallCncDdraw(dir, zip, LogFromWorker));
-                }
+                var items = await Task.Run(() => InstallerCore.Install(dir, graphicsFix, !App.NoShortcut, LogFromWorker));
                 SetStep(2, StepState.Done);
                 Status2.Text = "패치를 마쳤습니다.";
-                await VerifyAsync();
+                ShowChecks(items);
             }
             catch (UnauthorizedAccessException ex)
             {
@@ -218,24 +208,9 @@ namespace FourLeafInstaller
             SetStep(3, StepState.Active);
             SetPatchControls(false);
             var dir = _gameDir;
-            var host = HostBox.Text.Trim();
-            bool graphicsFix = GraphicsFixBox.IsChecked == true;
             try
             {
-                var items = await Task.Run(() => InstallerCore.Verify(dir, host, fixShortcut: !App.NoShortcut, LogFromWorker, graphicsFix));
-                CheckList.ItemsSource = items;
-                foreach (var i in items) Log((i.Ok ? "[확인] " : "[문제] ") + i.Text);
-                if (items.All(i => i.Ok))
-                {
-                    SetStep(3, StepState.Done);
-                    DoneBanner.Visibility = Visibility.Visible;
-                    DoneBanner.BringIntoView();
-                }
-                else
-                {
-                    SetStep(3, StepState.Error);
-                    ShowError("확인하지 못한 항목이 있습니다(✗ 표시). [패치하기] 를 다시 누르거나 진행 기록을 확인해 주세요.");
-                }
+                ShowChecks(await Task.Run(() => InstallerCore.Verify(dir, !App.NoShortcut, LogFromWorker)));
             }
             catch (Exception ex)
             {
@@ -244,6 +219,22 @@ namespace FourLeafInstaller
             finally
             {
                 SetPatchControls(true);
+            }
+        }
+
+        private void ShowChecks(System.Collections.Generic.List<CheckItem> items)
+        {
+            CheckList.ItemsSource = items;
+            if (items.All(i => i.Ok))
+            {
+                SetStep(3, StepState.Done);
+                DoneBanner.Visibility = Visibility.Visible;
+                DoneBanner.BringIntoView();
+            }
+            else
+            {
+                SetStep(3, StepState.Error);
+                ShowError("확인하지 못한 항목이 있습니다(✗ 표시). [패치하기] 를 다시 누르거나 진행 기록을 확인해 주세요.");
             }
         }
 

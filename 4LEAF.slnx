@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="Installer/FourLeafInstaller.csproj" />
+  <Project Path="Launcher/Launcher.csproj" />
   <Project Path="Manager/FourLeafManager.csproj" DefaultStartup="true" />
   <Project Path="Server/FourLeafServer.csproj" />
 </Solution>

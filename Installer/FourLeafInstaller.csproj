@@ -29,6 +29,14 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="Microsoft.CSharp" />
     <Resource Include="clover.ico" />
+    <!-- 런처를 함께 빌드해 실행 파일 안에 넣는다 -->
+    <ProjectReference Include="..\Launcher\Launcher.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
+
+  <Target Name="EmbedLauncher" AfterTargets="ResolveProjectReferences" BeforeTargets="CoreResGen;AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="..\Launcher\bin\$(Configuration)\net48\4Leaf.Launcher.exe" LogicalName="4Leaf.Launcher.exe" />
+    </ItemGroup>
+  </Target>
 
 </Project>

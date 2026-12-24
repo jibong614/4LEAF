@@ -173,10 +173,10 @@
         <h3>설치기로 (권장)</h3>
         <ol class="steps">
           <li><a href="4LEAF-Setup.bat" download><b>4LEAF-Setup.bat</b></a> 을 받아 <b>4Leaf.exe 가 있는 클라이언트 폴더</b>에 넣고 더블클릭합니다.</li>
-          <li>설치기가 서버 파일을 넣고, 원본 <code>WinCore.dll</code> 을 확인한 뒤 로컬 접속 패치를 적용합니다(원본은 <code>WinCore.dll.orig</code> 로 보관).</li>
+          <li>설치기가 서버 파일과 런처(<code>4Leaf.Launcher.exe</code>)를 넣습니다. 런처가 원본 DLL 을 확인한 뒤 패치합니다(원본은 <code>.orig</code> 로 보관).</li>
           <li>Docker Desktop 이 켜져 있으면 서버를 컨테이너로 띄우고, 없으면 .NET 10 SDK 로 빌드합니다.</li>
           <li>.NET 10 SDK 가 있으면 서버를 창에서 켜고 관리하는 <b>4LEAF 서버 관리</b> 프로그램도 함께 설치합니다.</li>
-          <li>바탕화면의 <b>4LEAF (로컬 서버)</b> 를 실행하고 <b>[가입]</b> 으로 계정을 만듭니다.</li>
+          <li>바탕화면의 <b>4LEAF (로컬 서버)</b> 를 실행하고 <b>[가입]</b> 으로 계정을 만듭니다. 이후 업데이트는 런처가 켤 때마다 확인합니다.</li>
         </ol>
         <p class="hint">준비물: 4LEAF 클라이언트(직접 보유), Docker Desktop 또는 .NET 10 SDK</p>
       </div>
@@ -184,7 +184,7 @@
         <h3>PowerShell 한 줄로</h3>
         <p class="sub">클라이언트 폴더에서 PowerShell 을 열고 붙여 넣습니다.</p>
         <div class="codebox" id="oneliner">$w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadString('https://jibong614.github.io/4LEAF/install.ps1')<button class="copy" data-copy="oneliner">복사</button></div>
-        <p class="hint">되돌리기: <code>Server\tools\client-patch\Patch-WinCore.ps1 -Restore</code> 후 <code>servers.ini.orig</code> 를 <code>servers.ini</code> 로 복사.
+        <p class="hint">되돌리기: 게임 폴더에서 <code>.\4Leaf.Launcher.exe --restore</code>
           설치 스크립트 내용은 <a href="install.ps1">install.ps1</a> 에서 볼 수 있습니다.</p>
       </div>
     </div>
@@ -197,9 +197,9 @@
     <details><summary>게임 파일은 어디서 받나요?</summary>
       <p>이 프로젝트는 게임 클라이언트를 배포하지 않습니다. 직접 가지고 있는 클라이언트를 사용해 주세요.</p></details>
     <details><summary>WinCore.dll 패치는 무엇을 바꾸나요?</summary>
-      <p>클라이언트가 로컬 서버로 접속할 수 있도록 원본 파일의 몇 군데(약 150바이트)를 고칩니다. 알려진 원본과 해시가 같을 때만 적용하고, 원본은 WinCore.dll.orig 로 보관하며 -Restore 로 되돌릴 수 있습니다.</p></details>
-    <details><summary>버튼을 눌러도 몇 초씩 늦게 반응해요</summary>
-      <p>원본 클라이언트의 소리 스레드가 잠금을 오래 쥐어 생기는 문제입니다. 게임을 켠 뒤 <code>Server\tools\offscreen\fix_sound_lock.ps1</code> 을 실행하면 실행 중인 게임의 메모리만 고쳐 바로 반응합니다.</p></details>
+      <p>클라이언트가 로컬 서버로 접속할 수 있도록 원본 파일의 몇 군데(약 150바이트)를 고칩니다. 알려진 원본과 해시가 같을 때만 적용하고, 원본은 WinCore.dll.orig 로 보관하며 런처의 --restore 로 되돌릴 수 있습니다.</p></details>
+    <details><summary>버튼을 눌러도 몇 초씩 늦게 반응하거나 가끔 게임이 꺼져요</summary>
+      <p>원본 클라이언트가 소리를 다루는 방식의 결함입니다. 처음 듣는 효과음마다 멈추고, 배경음악이 바뀔 때 가끔 꺼집니다. 런처로 게임을 켜면 두 문제를 자동으로 막습니다. 이 수정은 실행 중인 메모리만 고치고 파일은 바꾸지 않습니다.</p></details>
     <details><summary>여러 명이 함께 할 수 있나요?</summary>
       <p>서버는 여러 접속을 받도록 만들어졌고 2인 동시 접속을 자동 시험합니다. 다만 실제 클라이언트 여러 대로 함께 해 본 확인은 아직 부족합니다.</p></details>
   </div>

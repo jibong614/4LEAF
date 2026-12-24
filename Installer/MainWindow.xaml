@@ -54,23 +54,16 @@
             <StackPanel>
               <TextBlock Style="{StaticResource StepTitle}" Text="패치하기" />
               <TextBlock Style="{StaticResource Desc}">
-                servers.ini 를 넣고 WinCore.dll 에 로컬 접속 패치를 적용합니다. 4Leaf.dll 은 캐릭터 이름 표시와 한글 입력 지연을 보정하고, Lime.dll 은 한글 IME 조합 오류를 보정합니다.
-                <LineBreak />원본 DLL 은 각각 <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">WinCore_old.dll</Run>, <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">4Leaf_old.dll</Run>, <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">Lime.dll.orig</Run> 로 보관합니다.
+                게임 폴더에 런처 <Run FontWeight="SemiBold" Foreground="{StaticResource Ink}">4Leaf.Launcher.exe</Run> 를 넣습니다. 런처가 접속 서버를 맞추고 게임 DLL 의 접속, 캐릭터 이름, 한글 입력을 보정합니다. 원본 DLL 은 이름 뒤에 .orig 를 붙여 보관합니다.
+                <LineBreak />바탕화면의 4LEAF 바로가기는 런처가 실행되도록 바꿉니다. 이후 업데이트도 런처가 자동으로 받습니다.
               </TextBlock>
               <Grid Margin="0,14,0,0">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
                 <TextBlock Text="설치 폴더" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <TextBlock x:Name="GameDirText" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <TextBlock Grid.Row="1" Text="접속 서버" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,10,12,0" />
-                <TextBox x:Name="HostBox" Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" Padding="6,4" Width="200"
-                         HorizontalAlignment="Left" BorderBrush="{StaticResource Line}" />
               </Grid>
               <CheckBox x:Name="GraphicsFixBox" Margin="0,14,0,0" IsChecked="True" VerticalContentAlignment="Center">
                 <TextBlock TextWrapping="Wrap">
@@ -127,7 +120,7 @@
           <StackPanel>
             <TextBlock Text="설치 및 패치가 완료되었습니다." FontSize="16" FontWeight="Bold" Foreground="{StaticResource GreenDark}" />
             <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Ink}">
-              바탕화면의 <Run FontWeight="Bold">'4Leaf Browser 시작'</Run> 을 실행 해주세요.
+              바탕화면의 <Run FontWeight="Bold">'4Leaf Browser 시작'</Run> 을 실행해 주세요. 런처가 업데이트를 확인한 뒤 게임을 켭니다.
             </TextBlock>
             <WrapPanel Margin="0,14,0,0">
               <Button Style="{StaticResource Primary}" Content="닫기" Click="CloseButton_Click" />
