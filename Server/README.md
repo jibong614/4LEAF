@@ -6,7 +6,7 @@
 - 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
 - 창에서 켜고 관리하기: [Manager](../Manager/README.md) (WPF)
 - 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
-- 셀프 테스트 실행: `FourLeafServer.exe --test` (33개 통합 테스트, Docker 실행은 아래 참고)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (42개 통합 테스트, Docker 실행은 아래 참고)
 - 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
@@ -16,19 +16,21 @@
 - [ChatTown.cs](ChatTown.cs): 채팅마을 지도·채팅방(방 만들기, 방 설정, 귓속말, 강퇴, 금지)
 - [Halls.cs](Halls.cs): 강연홀·세미나홀
 - [Office.cs](Office.cs): 사무실 회원 검색·내 정보 수정·비밀번호 변경
-- [Shops.cs](Shops.cs), [Inventory.cs](Inventory.cs): 상점 5종, 가방 35칸·장착 마스크·가격 규칙
+- [Shops.cs](Shops.cs), [ShopRules.cs](ShopRules.cs), [Inventory.cs](Inventory.cs): 상점 5종, 진열·가격 규칙, 가방 35칸·장착 마스크
 - [Dice.cs](Dice.cs): 주사위의 잔영 로비·대기실·인게임 lockstep 중계
 - [Admin.cs](Admin.cs), [AdminModels.cs](AdminModels.cs): 관리 프로그램용 로컬 파이프 명령(상태, 공지, 강퇴, 방·계정 관리, 설정 적용, 중지)과 설정 파일 형식
 - [GameRepository.cs](GameRepository.cs): `winsqlite3.dll` 기반 SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`)
+- [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
+- [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 33개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 42개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
 - **월드맵 & 지역**: `WorldMap`(36B 인원 레코드·공지), `MainStreet`, `EventHall`, `Office`, `ChatRegion`, `ChatRegion2`, `KnightsRegion`, `D1Region` — 화면별 목록·입장·퇴장·채팅 op
 - **채팅타운**: `CT_*`, `KT_*` (Ch10->Ch11, 방 목록, 방 개설(집모양·방 종류·비밀번호)·입장, 자리 이동, 채팅·이모티콘, 귓속말, 방 설정, 강퇴·금지·방장 위임)
 - **사무실 / 접속 관리**: 회원 검색, 내 정보 수정, 비밀번호 변경, 중복 로그인 시 강제 로그인, 운영자 계정(`FOURLEAF_OPERATORS`)
-- **강연홀 / 세미나홀**: 로비·방 전환, 강연 예약·시작·종료, 세미나 방장 권한(제목, 전체 채팅 금지, 보너스 GP)
+- **강연홀 / 세미나홀**: 로비·방 전환, 강연 예약·시작·종료, 강연실 운영자 명령(`/강퇴 이름`, `/설정 10:00-22:00`, `/설정` 조회, `/설정 00:00-24:00` 해제), 세미나 방장 권한(제목, 전체 채팅 금지, 보너스 GP)
 - **상점 5종**: `DressShop`, `DressShop2`, `AccessoryShop`, `HairShop`, `CardShop` — 진열, 가격·중고가, 구매·판매, 장착 중 판매 거부
 - **가방(마법가방)**: 35칸, 아이템 키 `(class<<16)|id`, 5B 장착 마스크(Ch1 op7 / Ch3 op7)
 - **주사위의 잔영**: 로비(방 생성·비밀번호·입장 오류), 대기실(팀·카드·레디·강퇴·밴·옵션), 시작 seed, 인게임 lockstep 중계·배리어·투표, 종료 보상
@@ -46,8 +48,14 @@
 - 채널과 정원 설정은 [매니저 설명](../Manager/README.md#채널과-정원)을 참고하세요. 서버 설정 파일에서는 `channelCount`, `channelLimit`, `regionLimit`, `regionLimits`를 사용합니다.
 - 주사위 대기실에서 방장이 `/랜덤맵`을 입력하면 같은 난이도에서 현재 맵을 제외하고 다시 선택합니다. 보너스는 실제 선택된 맵과 경기 시작 당시의 설정을 따릅니다.
 - 온라인 캐릭터의 GP를 매니저에서 올리거나 주사위 게임 보상을 받으면 증가분을 게임 내 알림으로 보냅니다.
-- 상점은 서버의 가격 계산 규칙을 사용합니다. 매니저의 **설정 → 상점 가격 및 구매 한도**에서 계산 규칙과 중고 매입 비율을 변경할 수 있습니다. 개별 상품 가격은 상품 키로 지정하며 서버 재시작 시 적용합니다. 예를 들어 `"shopPrices": { "66059": 1200 }`은 의상 ID 523의 구입가를 1200 GP로 지정합니다. 상품별 가격을 지정한 경우에도 중고가는 현재 매입 비율로 계산합니다.
+- 상점은 서버의 가격 계산 규칙을 사용합니다. 매니저의 **설정 → 상점**에서 계산 규칙과 중고 매입 비율을 변경할 수 있습니다. 같은 화면의 상품별 가격 표에서 개별 상품 가격을 정하며, 저장하면 다음 가격 조회부터 적용합니다. 설정 파일에는 상품 키로 저장합니다. 예를 들어 `"shopPrices": { "66059": 1200 }`은 의상 ID 523의 구입가를 1200 GP로 지정합니다. 상품별 가격을 지정한 경우에도 중고가는 현재 매입 비율로 계산합니다.
 - 매니저에서 바꾼 접속 시간 GP, 발표·세미나 운영 수치, 상점 계산 규칙은 `server-settings.json`의 `tuning`에 저장됩니다. 적용 시점은 [매니저 운영 수치 안내](../Manager/README.md#운영-수치와-상점)를 참고하세요.
+
+## 저장 보호와 보안
+
+비밀번호는 해시로, 실명·힌트·프로필·쪽지 내용은 암호화해서 저장합니다. 암호화 키는 Windows 에서 `%USERPROFILE%\.4leaf\db.key`, Docker 에서 `/data/4leaf.key` 에 있습니다. **DB 와 키를 함께 백업하세요.** 키가 없으면 서버가 켜지지 않습니다. 예전 DB 는 처음 켤 때 자동으로 바뀌며 되돌릴 수 없습니다.
+
+점검 결과, 키를 옮기거나 잃어버렸을 때의 방법, 인터넷에서 쓸 때의 주의는 [docs/SECURITY.md](docs/SECURITY.md)에 있습니다.
 
 ## 로컬 통합 테스트
 
@@ -63,7 +71,7 @@
 - 중지: `docker compose down` (DB는 `fourleaf-data` 볼륨에 남습니다. 지우려면 `docker compose down -v`)
 - Docker 엔진이 WSL 안에 있는 환경이면 `docker --context desktop-linux compose ...`처럼 context를 지정합니다.
 
-환경 변수(로컬 실행 시에도 사용 가능): `FOURLEAF_BIND`(기본 127.0.0.1), `FOURLEAF_PORT`(기본 33000), `FOURLEAF_DB`(SQLite 파일), `FOURLEAF_CLIENT_DIR`(DBInfo.pak 폴더), `FOURLEAF_LOG_PACKETS`(0 이면 패킷 로그 끔). 전체 목록은 [ServerConfig.cs](ServerConfig.cs).
+환경 변수(로컬 실행 시에도 사용 가능): `FOURLEAF_BIND`(기본 127.0.0.1), `FOURLEAF_PORT`(기본 33000), `FOURLEAF_DB`(SQLite 파일), `FOURLEAF_CLIENT_DIR`(DBInfo.pak 폴더), `FOURLEAF_KEY_FILE`(DB 암호화 키 파일), `FOURLEAF_LOG_PACKETS`(0 이면 패킷 로그 끔). 전체 목록은 [ServerConfig.cs](ServerConfig.cs).
 환경 변수가 없는 항목은 설정 파일 `server-settings.json`(관리 프로그램이 저장, 위치는 `FOURLEAF_SETTINGS` 로 변경)을 따르고, 그것도 없으면 기본값을 씁니다.
 
 ## 클라이언트 분석 자료

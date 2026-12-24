@@ -71,7 +71,7 @@ MainFrame(로그인·Ch1/Ch2/Ch3·공통 다이얼로그)은 [mainframe.md](docs
 
 ### 상점 [확실(형식) / 서버 규칙(가격)]
 - DressShop/DressShop2 와 나머지 상점은 구매·판매 응답의 필드 순서가 다르다.
-- `DSItemInfo`/`CSItemInfo` 에는 가격·재고·시리즈 진열 정보가 없다. 가격·시리즈 배분은 서버가 정한 규칙이다(`Inventory.cs`).
+- `DSItemInfo`/`CSItemInfo` 에는 가격·재고·시리즈 진열 정보가 없다. 가격·시리즈 배분은 서버가 정한 규칙이다(`ShopRules.cs`).
 - 중고가는 상점 대사대로 구입가의 50%.
 
 ### 강연홀·세미나홀 [확실]
@@ -92,8 +92,8 @@ MainFrame(로그인·Ch1/Ch2/Ch3·공통 다이얼로그)은 [mainframe.md](docs
 | Ch3 | 친구찾기 op5(실패 0x15), 쪽지 op6 `[ID16][kind][text]` + 수신자 Ch1 푸시 5, 마법가방 op7 마스크 저장, 날씨 0x0A/0x0B → 0x1E | `MainFrame.cs` |
 | 가방 | 35칸 슬롯 고정, 키 class 규칙, 구버전 행 정규화, EquipBlob 16칸, 장착 마스크 검증(빈 칸·카드 6, 16개 초과 0x12C) | `Inventory.cs`, `GameRepository.cs` |
 | 지역 | 월드맵 36B 인원·공지, 화면별 op 표, 거리 채널 표시, 운영자 전용 명령, 이동·접속 종료 시 인원 갱신 | `Regions.cs` |
-| 강연·세미나홀 | 로비/방 전환, 예약·시작·종료, 방장 권한, 보너스 GP | `Halls.cs` |
-| 상점 5종 | 진열 목록·가격·중고가·구매·판매·상점 채팅, 장착 중 판매 거부 | `Shops.cs`, `Inventory.cs` |
+| 강연·세미나홀 | 로비/방 전환, 예약·시작·종료, 운영자 강퇴·운영 시간, 방장 권한, 보너스 GP | `Halls.cs` |
+| 상점 5종 | 진열 목록·가격·중고가·구매·판매·상점 채팅, 장착 중 판매 거부 | `Shops.cs`, `ShopRules.cs`, `Inventory.cs` |
 | 아이템 카탈로그 | 키 계산, 이름 30B, `/` 더미 카드 제외(실카드 98종) | `ItemCatalog.cs` |
 | 주사위 | 로비·방 생성(비밀번호)·입장 오류 코드·대기실(팀, 카드, 레디, 강퇴, 밴, 옵션)·시작·lockstep 중계·배리어·투표·보상 | `Dice.cs` |
 | 사무실 | 회원 검색(Ch1 op2 레코드·52B 아바타 칸), 접속 위치(op5), 내 정보 수정(본인 확인·484B 저장), 비밀번호 변경 | `Office.cs` |

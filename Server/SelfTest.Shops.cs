@@ -162,8 +162,8 @@ public static partial class SelfTest
         await ExpectAsync(s, 10, 13, "hair channel counts");
         Assert((await ExpectAsync(s, 10, 12, "hair selection"))[4] == 1, "hair moved");
         await ExpectAsync(s, 10, 3, "hair member refresh");
-        Assert(Program.AccessoryTab(new CatalogItem(1, 1, 9, "축구공")) == 15 &&
-            Program.AccessoryTab(new CatalogItem(2, 1, 9, "귀걸이")) == 16, "accessory categories");
+        Assert(ShopRules.AccessoryTab(new CatalogItem(1, 1, 9, "축구공")) == 15 &&
+            ShopRules.AccessoryTab(new CatalogItem(2, 1, 9, "귀걸이")) == 16, "accessory categories");
         await SendFrameAsync(s, 10, [1, 0, 0, 0, 1]);
         p = await ExpectAsync(s, 10, 7, "HairShop list op1 [series] -> op7");
         Assert(p[4] > 0 && U32At(p, 5) >> 16 == 1, "hair list has class-1 keys");
@@ -202,6 +202,7 @@ public static partial class SelfTest
         await SendFrameAsync(s, 3, Ch3(5, cp949.GetBytes("보리스")));
         (ch, p) = await RecvFrameAsync(s);
         Assert(U32At(p, 4) == 0 && ReadCString(p, 8, 16, cp949) == "보리스" && ReadCString(p, 36, 200, cp949).Contains("보리스"), "Find friend online -> [ID16][name12][where]");
+        Assert(ReadCString(p, 24, 12, cp949) == Program.HiddenRealName, "find friend by avatar name hides the real name");
 
         await SendFrameAsync(s, 3, Ch3(0x0A, cp949.GetBytes("CT_Plain01")));
         (ch, p) = await RecvFrameAsync(s);
@@ -210,6 +211,25 @@ public static partial class SelfTest
             && Program.SeasonalUniformIds(0x81, 12).SequenceEqual(Program.FemaleWinterUniform)
             && Program.SeasonalUniformIds(0x02, 7).SequenceEqual(Program.MaleSummerUniform)
             && Program.SeasonalUniformIds(0x81, 7).SequenceEqual(Program.FemaleSummerUniform), "SeasonalUniformIds gender+season");
+
+        // 교복은 아바타당 한 번만: 다 팔고 다시 골라도 새로 받지 않는다
+        repo.CreateAccount("uniform", "pw", "교복시험", Gender.Unknown, "", "");
+        var pupil = Program.EnsureSeasonalUniform(repo.CreateAvatar("uniform", 0x02, "교복시험"), repo, 12);
+        Assert(repo.GetAvatarItems(pupil.Id).Count(i => i.IsEquipped) == Program.MaleWinterUniform.Length, "starter uniform granted and worn");
+        foreach (var item in repo.GetAvatarItems(pupil.Id)) repo.RemoveAvatarItemById(item.Id);
+        Program.EnsureSeasonalUniform(pupil, repo, 7);
+        Assert(repo.GetAvatarItems(pupil.Id).Count == 0, "sold uniform is not granted again");
+        // 이 기록이 생기기 전부터 교복을 가진 아바타도 다시 받지 못한다
+        var owner = repo.CreateAvatar("uniform", 0x02, "교복시험2");
+        repo.AddAvatarItem(owner.Id, 0x10000u | 498, 0, 1);
+        Program.EnsureSeasonalUniform(owner, repo, 12);
+        foreach (var item in repo.GetAvatarItems(owner.Id)) repo.RemoveAvatarItemById(item.Id);
+        Program.EnsureSeasonalUniform(owner, repo, 12);
+        Assert(repo.GetAvatarItems(owner.Id).Count == 0, "existing owner is marked as granted");
+        repo.CreateAvatar("uniform", 0x02, "가나다라마바사아");
+        Assert(repo.AvatarIdTaken("가나다라마바사자") && !repo.AvatarNameExists("가나다라마바사자") && repo.AvatarIdTaken("가나다라마바사")
+            && !repo.AvatarIdTaken("가나다라마바"), "names sharing the first 15 bytes are refused");
+        repo.DeleteAccount("uniform");
         Console.WriteLine("[PASS] 21. Satchel apply (Ch3 op7), legacy bag normalize, find friend (Ch3 op5), weather denied");
     }
 }

@@ -166,7 +166,9 @@ internal sealed class ServerController
                 StandardErrorEncoding = Encoding.UTF8,
             };
             // 화면에 보이는 설정대로 켜지도록, 물려받은 FOURLEAF_* 환경 변수(설정 파일보다 먼저 적용됨)는 뺀다
-            foreach (string key in psi.Environment.Keys.Where(k => k.StartsWith("FOURLEAF_", StringComparison.OrdinalIgnoreCase)).ToList())
+            // (DB 암호화 키 위치는 설정 화면에 없으므로 그대로 넘긴다)
+            foreach (string key in psi.Environment.Keys.Where(k => k.StartsWith("FOURLEAF_", StringComparison.OrdinalIgnoreCase)
+                         && !k.Equals("FOURLEAF_KEY_FILE", StringComparison.OrdinalIgnoreCase)).ToList())
                 psi.Environment.Remove(key);
             psi.Environment["FOURLEAF_SETTINGS"] = SettingsPath;
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("서버 프로세스를 만들지 못했습니다.");
@@ -174,7 +176,7 @@ internal sealed class ServerController
             proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (errors) errors.AppendLine(e.Data); };
             proc.BeginErrorReadLine();
 
-            var until = DateTime.UtcNow.AddSeconds(20);
+            var until = DateTime.UtcNow.AddSeconds(60); // 예전 DB 를 처음 열 때는 비밀번호 해시 변환에 시간이 걸린다
             while (true)
             {
                 if (proc.HasExited)
@@ -195,7 +197,7 @@ internal sealed class ServerController
                 if (DateTime.UtcNow > until)
                 {
                     proc.Kill();
-                    throw new TimeoutException("서버가 20초 안에 응답하지 않아 시작을 취소했습니다.");
+                    throw new TimeoutException("서버가 60초 안에 응답하지 않아 시작을 취소했습니다.");
                 }
                 await Task.Delay(150);
             }

@@ -69,7 +69,8 @@ public static partial class Program
     }
 
     /// <summary>회원정보 레코드: [u32 mask] + mask 비트 순서대로 가변 필드. 클라는 레코드가 짧으면 그 지점에서 멈춘다.</summary>
-    internal static byte[] BuildMemberRecord(AccountProfile acc, List<AvatarRecord> avatars, bool forEdit)
+    /// <param name="searchedAvatar">아바타 이름으로 찾았을 때 그 이름. 로그인 ID 와 실명 대신 이 이름만 알린다.</param>
+    internal static byte[] BuildMemberRecord(AccountProfile acc, List<AvatarRecord> avatars, bool forEdit, string? searchedAvatar = null)
     {
         var w = new PacketWriter(Cp949);
         uint mask = 0;
@@ -77,8 +78,8 @@ public static partial class Program
         var prof = ProfileOf(acc);
         var reg = acc.RegInfo is { Length: >= 508 } ? acc.RegInfo : null;
 
-        mask |= 0x00020000; body.Fixed(acc.Id.ToLowerInvariant(), 16);
-        mask |= 0x00040000; body.Fixed(acc.RealName, 12);
+        mask |= 0x00020000; body.Fixed(searchedAvatar is null ? acc.Id.ToLowerInvariant() : TruncateCp949(searchedAvatar, 15), 16);
+        mask |= 0x00040000; body.Fixed(searchedAvatar is null ? acc.RealName : HiddenRealName, 12);
 
         if (!forEdit)
         {
@@ -164,11 +165,12 @@ public static partial class Program
             case 2 when dataLen >= 17 && payload[24] == 1: // 회원 검색 (계정 ID 또는 아바타 이름)
             {
                 string id = ReadCString(payload, 8, 16);
-                var acc = repo.GetAccountProfile(id)
-                    ?? (repo.FindAccountIdByAvatarName(id) is { } accId ? repo.GetAccountProfile(accId) : null);
+                var acc = repo.GetAccountProfile(id);
+                bool byAvatar = acc is null;
+                if (byAvatar && repo.FindAccountIdByAvatarName(id) is { } accId) acc = repo.GetAccountProfile(accId);
                 if (acc is null) { await SendCh1Async(session, reqPtr, ErrBadId); break; }
-                session.OfficeSearchId = acc.Id; // 창이 이어서 같은 ID 로 접속 위치(op5)를 묻는다
-                await SendCh1Async(session, reqPtr, 0, BuildMemberRecord(acc, repo.GetAvatars(acc.Id), forEdit: false));
+                session.OfficeSearchId = byAvatar ? id : acc.Id; // 창이 이어서 같은 ID 로 접속 위치(op5)를 묻는다
+                await SendCh1Async(session, reqPtr, 0, BuildMemberRecord(acc, repo.GetAvatars(acc.Id), forEdit: false, byAvatar ? id : null));
                 break;
             }
             case 2 when dataLen >= 33: // 내 정보 수정 전 본인 확인 (클라는 MainFrame+0x19C = 아바타 이름 또는 계정 ID를 보낸다)
@@ -185,7 +187,8 @@ public static partial class Program
                     await SendCh1Async(session, reqPtr, ErrBadId);
                     break;
                 }
-                if (login.Password != pw) { await SendCh1Async(session, reqPtr, ErrBadPassword); break; }
+                var (ok, _) = await world.Logins.CheckAsync(repo, RemoteIp(session.Remote), login.Id, pw, DateTimeOffset.UtcNow);
+                if (!ok) { await SendCh1Async(session, reqPtr, ErrBadPassword); break; }
                 var acc = repo.GetAccountProfile(login.Id)!;
                 await SendCh1Async(session, reqPtr, 0, BuildMemberRecord(acc, [], forEdit: true));
                 break;
@@ -201,7 +204,8 @@ public static partial class Program
             {
                 string cur = ReadCString(payload, 8, 16), next = ReadCString(payload, 24, 16);
                 var login = repo.GetAccount(session.AccountId);
-                if (login is null || login.Password != cur || next.Length == 0)
+                if (login is null || next.Length == 0
+                    || !(await world.Logins.CheckAsync(repo, RemoteIp(session.Remote), login.Id, cur, DateTimeOffset.UtcNow)).Ok)
                 {
                     await SendCh1Async(session, reqPtr, ErrBadPassword);
                     break;
@@ -216,8 +220,8 @@ public static partial class Program
                 string id = ReadCString(payload, 8, dataLen);
                 var t = FindOnline(world, id);
                 var data = new PacketWriter(Cp949)
-                    .Fixed(t?.AccountId ?? id, 16)
-                    .Fixed(t is null ? "" : RealNameOf(t, repo), 12)
+                    .Fixed(id, 16) // 물어본 ID 그대로. 아바타 이름으로 물었으면 로그인 ID 를 알리지 않는다
+                    .Fixed(t is null ? "" : RealNameFor(t, id, repo), 12)
                     .CStr(t is null ? "" : AgentDisplayName(t.CurrentAgent))
                     .ToArray();
                 await SendCh1Async(session, reqPtr, 0, data);

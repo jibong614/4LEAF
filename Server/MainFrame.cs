@@ -90,11 +90,6 @@ public static partial class Program
     private static Task NotifyGpAsync(ClientSession session, uint gp)
         => gp == 0 ? Task.CompletedTask : PushCh1Async(session, 6, new PacketWriter(Cp949).U32(1).U32(gp).ToArray());
 
-    /// <summary>같은 계정으로 접속 중인 다른 세션.</summary>
-    internal static ClientSession? FindSessionByAccount(WorldState world, string accountId, ClientSession except)
-        => world.Sessions.Values.FirstOrDefault(s => !ReferenceEquals(s, except)
-               && string.Equals(s.AccountId, accountId, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>
     /// 접속 종료시키기. Ch1 푸시 2 [u32 사유] 뒤 서버가 끊어야 클라가 사유를 표시한다.
     /// 사유: 0 같은 아이디의 접속, 1 운영자, 2 30분 무행동, 3 프로토콜 오류, 그 외 추방.
@@ -111,14 +106,25 @@ public static partial class Program
     /// <summary>공지 메시지박스: Ch1 푸시 3 [u8 L][제목 L바이트][NUL][본문 NUL].</summary>
     internal static Task PushNoticeAsync(ClientSession target, string title, string body)
     {
-        byte[] t = Cp949.GetBytes(title);
-        if (t.Length > 255) t = t[..255];
+        // 게임 창이 떠 있으면 제목과 본문이 작은 버퍼로 들어간다
+        if (target.D1Room is { Playing: true })
+        {
+            title = TruncateCp949(title, 60);
+            body = TruncateCp949(body, DiceGameNoticeBytes);
+        }
+        byte[] t = Cp949.GetBytes(TruncateCp949(title, 255));
         return PushCh1Async(target, 3, new PacketWriter(Cp949).U8(t.Length).Bytes(t).U8(0).CStr(body).ToArray());
     }
 
     /// <summary>친구 찾기·회원 검색의 "본명" 칸(12B). 계정의 실명, 없으면 아바타 이름.</summary>
     internal static string RealNameOf(ClientSession s, GameRepository repo)
         => (s.AccountId is null ? null : repo.GetAccountProfile(s.AccountId)?.RealName) is { Length: > 0 } n ? n : s.Avatar?.Name ?? "";
+
+    internal const string HiddenRealName = "비공개";
+
+    /// <summary>다른 사람에게 보일 "본명". 로그인 ID 로 찾았을 때만 실명을 주고, 아바타 이름으로 찾았으면 감춘다.</summary>
+    internal static string RealNameFor(ClientSession target, string searched, GameRepository repo)
+        => string.Equals(target.AccountId, searched, StringComparison.OrdinalIgnoreCase) ? RealNameOf(target, repo) : HiddenRealName;
 
     private static async Task HandleChannel3PacketAsync(ClientSession session, byte[] payload, GameRepository repo, WorldState world)
     {
@@ -146,8 +152,8 @@ public static partial class Program
                 string target = ReadCString(payload, 8, payload.Length - 8);
                 var t = FindOnline(world, target);
                 if (t is null) { await SendCh3Async(session, reqPtr, ErrNotFound); break; }
-                string where = $"{t.Avatar!.Name} 님은 지금 [{AgentDisplayName(t.CurrentAgent)}]에 있습니다.";
-                var data = new PacketWriter(Cp949).Fixed(IdOf(t), 16).Fixed(RealNameOf(t, repo), 12).CStr(where).ToArray();
+                string where = TruncateCp949($"{t.Avatar!.Name} 님은 지금 [{AgentDisplayName(t.CurrentAgent)}]에 있습니다.", 74); // 받는 버퍼 107B(400A2120)
+                var data = new PacketWriter(Cp949).Fixed(IdOf(t), 16).Fixed(RealNameFor(t, target, repo), 12).CStr(where).ToArray();
                 await SendCh3Async(session, reqPtr, 0, data);
                 break;
             }
@@ -155,7 +161,7 @@ public static partial class Program
             {
                 string to = ReadCString(payload, 8, 16);
                 byte kind = payload[24];
-                string text = ReadCString(payload, 25, payload.Length - 25);
+                string text = ReadText(payload, 25, MemoBytes);
                 var t = FindOnline(world, to);
                 repo.SendMemo(session.Avatar.Name, t?.Avatar?.Name ?? to, text);
                 if (t is null)

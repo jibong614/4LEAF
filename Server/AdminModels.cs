@@ -30,6 +30,7 @@ public sealed record ServerSettings
     public int? D1BotTargetCost { get; init; }
     public int? D1BotDifficulty { get; init; }
     public bool? D1BotChat { get; init; }
+    public bool? D1BotItems { get; init; }
     public Dictionary<uint, int>? D1MapBonuses { get; init; }
     public Dictionary<uint, int>? ShopPrices { get; init; }
     public ServerTuning? Tuning { get; init; }
@@ -101,7 +102,7 @@ public sealed record ServerTuning
         new("Speech", "합계 1점당 GP", 0, 1000000, t => t.SpeechGpPerPoint, (t, v) => t with { SpeechGpPerPoint = v }),
         new("Seminar", "세미나 정원 상한 (명)", 2, 20, t => t.SeminarCapacity, (t, v) => t with { SeminarCapacity = v }),
         new("Seminar", "1인당 종료 보너스 GP", 0, 1000000, t => t.SeminarBonusGp, (t, v) => t with { SeminarBonusGp = v }),
-        new("Seminar", "보너스 최소 참가 인원", 1, 20, t => t.SeminarBonusMinMembers, (t, v) => t with { SeminarBonusMinMembers = v }),
+        new("Seminar", "보너스 최소 참가 인원", 2, 20, t => t.SeminarBonusMinMembers, (t, v) => t with { SeminarBonusMinMembers = v }),
         new("Seminar", "개인별 보너스 재지급 간격 (분)", 0, 1440, t => t.SeminarBonusCooldownMinutes, (t, v) => t with { SeminarBonusCooldownMinutes = v }),
         new("Shop", "중고 매입 비율 (%)", 0, 100, t => t.ShopBuybackPercent, (t, v) => t with { ShopBuybackPercent = v }),
         new("Shop", "같은 카드 구매 보유 한도", 1, 35, t => t.ShopSameCardLimit, (t, v) => t with { ShopSameCardLimit = v }),
@@ -122,6 +123,9 @@ public sealed record ServerTuning
             int clamped = Math.Clamp(value, field.Min, field.Max);
             if (value != clamped) result = field.Write(result, clamped);
         }
+        // 최소 인원이 정원보다 크면 보너스를 아무도 받을 수 없다
+        if (result.SeminarBonusMinMembers > result.SeminarCapacity)
+            result = result with { SeminarBonusMinMembers = result.SeminarCapacity };
         return result;
     }
 }

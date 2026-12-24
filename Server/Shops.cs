@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using static FourLeafServer.ShopRules;
 
 namespace FourLeafServer;
 
@@ -10,8 +11,6 @@ namespace FourLeafServer;
 ///                 S→C: 0 오류코드, 6 채팅, 7 목록[n][key..], 8 가격[key][price][qty], 9 판매결과[gp][key][price][slot], 10 구매결과[gp][key][price][slot], 11 중고가
 ///   공통 사용자 목록: op3 [flag][42B..], op1 입장 42B, op2 퇴장 [id]
 /// </summary>
-public enum ShopKind { None, Dress, Dress2, Accessory, Hair, Card }
-
 public static partial class Program
 {
     internal static ShopKind GetShopKind(string agent) => agent.ToLowerInvariant() switch
@@ -57,24 +56,6 @@ public static partial class Program
     };
 
     private static bool IsDressLayout(ShopKind k) => k is ShopKind.Dress or ShopKind.Dress2;
-
-    /// <summary>상점이 그 아이템을 취급하는가.</summary>
-    private static bool ShopSells(ShopKind k, ItemCatalog catalog, CatalogItem? item, CatalogCard? card)
-    {
-        if (k == ShopKind.Card) return card is not null;
-        if (item is null) return false;
-        var sd = ShopDataOf(catalog);
-        if (!sd.IndexInType.TryGetValue(item.ItemId, out int idx)) return false;
-        int series = ShopSeries(item, idx);
-        return k switch
-        {
-            ShopKind.Dress => item.SubType is >= 4 and <= 9 && DressClassicSeries.Contains(series),
-            ShopKind.Dress2 => item.SubType is >= 4 and <= 9 && DressModernSeries.Contains(series),
-            ShopKind.Accessory => item.SubType is 8 or 9,
-            ShopKind.Hair => item.SubType == 3,
-            _ => false,
-        };
-    }
 
     private static List<uint> ShopListKeys(ShopKind k, ItemCatalog catalog, byte a, byte b)
     {
@@ -154,7 +135,7 @@ public static partial class Program
         {
             case "chat" when p.Length > 4:
             {
-                string text = ReadCString(p, 4, p.Length - 4);
+                string text = ReadText(p, 4);
                 if (text.Length == 0) break;
                 world.Monitoring.PublicChat(session, text);
                 await SendAllAsync(ChannelMembers(world, session), 10, Pw(dress ? 5u : 6u).U32(session.SessionId).CStr(text).ToArray());
@@ -271,7 +252,7 @@ public static partial class Program
         var rules = world.Tuning;
         uint price = ShopPrice(world, rules, key, item, card);
         uint used = UsedPrice(price, rules);
-        repo.RemoveAvatarItemById(row.Id);
+        if (!repo.RemoveAvatarItemById(row.Id)) { await err(ShopErr.NotOwned); return; } // 그 사이 이미 팔렸다
         var (ok, newGp, newFp) = repo.AdjustPoints(av.Id, (int)used, 0, $"Sell 0x{key:X} ({k})");
         session.Avatar = SyncBagAndEquipBlobs(av with { Gp = ok ? newGp : av.Gp, Fp = ok ? newFp : av.Fp }, repo);
         Console.WriteLine($"    -> {k} Sell OK: key=0x{key:X} slot={slot} +{used}GP newGP={session.Avatar.Gp}");

@@ -309,6 +309,8 @@ op0 건물 이름(정확히 이 문자열, CP949) → 건물 인덱스 → 클�
 
 ## 7. 현재 Program.cs 와의 불일치 / 누락 (구체적)
 
+> 초기 분석 때 옛 서버 코드와 비교한 목록이며 대부분 이후에 반영했다. 줄 번호와 "미처리·미구현" 표시는 현재 코드와 다르다. 현재 상태는 [CLIENT_ANALYSIS.md](../../CLIENT_ANALYSIS.md) §5 를 본다.
+
 ### 7.1 WorldMap (Program.cs 204~220행)
 1. **op0 형식 오류**: 서버는 `op0 + 6×4B([u16 i][u16 count])` 를 보낸다. 클라 op0은 **36B 레코드**(len/36) → 24바이트는 0개로 해석되어 지역 인원이 전혀 표시되지 않고 총원만 `(0명)`. → op0은 6×36B(`[name[34]][u16 count]`)로, 4B 형식은 **op1**로 보내야 함.
 2. **인덱스 순서 오류**: 서버 `GetWorldMapRegionCounts` 는 2=Knights, 3=광장. 클라는 **2=MainStreet(광장), 3=KnightsRegion**. 5=m4Leaf(0) 포함 6개.

@@ -74,6 +74,18 @@ public static partial class SelfTest
         await SendFrameAsync(s, 3, Ch1Req(5, cp949.GetBytes("newuser")));
         (ch, p) = await RecvFrameAsync(s);
         Assert(U32At(p, 4) == 0 && ReadCString(p, 8, 16, cp949) == "newuser" && p[8 + 0x1C] != 0, "Office op5 online -> location at +0x1C");
+
+        // 아바타 이름으로 찾으면 로그인 ID 와 실명을 알리지 않는다
+        q = Id16("보리스", 1); q[16] = 1;
+        await SendFrameAsync(s, 3, Ch1Req(2, q));
+        (ch, p) = await RecvFrameAsync(s);
+        f = ParseMemberRecord(p, 8, edit: false);
+        Assert(U32At(p, 4) == 0 && f[0] == p.Length && ReadCString(p, f[0x20000], 16, cp949) == "보리스"
+               && ReadCString(p, f[0x40000], 12, cp949) == Program.HiddenRealName, "search by avatar name hides login ID and real name");
+        await SendFrameAsync(s, 3, Ch1Req(5, cp949.GetBytes("보리스")));
+        (ch, p) = await RecvFrameAsync(s);
+        Assert(U32At(p, 4) == 0 && ReadCString(p, 8, 16, cp949) == "보리스" && ReadCString(p, 24, 12, cp949) == Program.HiddenRealName
+               && p[8 + 0x1C] != 0, "location by avatar name hides login ID and real name");
         Console.WriteLine("[PASS] 21a. Office member search (Ch3 op2 record, unknown ID 0x0C) & location (op5)");
 
         // ── 내 정보 수정: 본인 확인 op2 [id16][0][pw16] ──
@@ -113,12 +125,12 @@ public static partial class SelfTest
         cp949.GetBytes("nope").CopyTo(pw, 0); cp949.GetBytes("newpass").CopyTo(pw, 16);
         await SendFrameAsync(s, 3, Ch1Req(1, pw));
         (ch, p) = await RecvFrameAsync(s);
-        Assert(U32At(p, 4) == 0x0F && repo.GetAccount("newuser")!.Password == "pass123", "password change with wrong current -> 0x0F");
+        Assert(U32At(p, 4) == 0x0F && repo.VerifyPassword("newuser", "pass123"), "password change with wrong current -> 0x0F");
         pw = new byte[32];
         cp949.GetBytes("pass123").CopyTo(pw, 0); cp949.GetBytes("newpass").CopyTo(pw, 16);
         await SendFrameAsync(s, 3, Ch1Req(1, pw));
         (ch, p) = await RecvFrameAsync(s);
-        Assert(U32At(p, 4) == 0 && repo.GetAccount("newuser")!.Password == "newpass", "password changed");
+        Assert(U32At(p, 4) == 0 && repo.VerifyPassword("newuser", "newpass") && !repo.VerifyPassword("newuser", "pass123"), "password changed");
         Console.WriteLine("[PASS] 21b. Office profile edit (auth, 484B save, reload) & password change (Ch3 op1)");
 
         // ── 구 카드 테이블 이전 + 중복 로그인(0x14) → 강제 로그인(op2) → 기존 접속에 푸시 2 ──

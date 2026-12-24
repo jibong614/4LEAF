@@ -23,7 +23,7 @@ public static partial class SelfTest
 
             using (var db = new SqliteDb(path))
             {
-                var repo = new GameRepository(db);
+                var repo = new GameRepository(db, path + ".key");
                 Assert(repo.GetAccountProfile("olduser")!.Gender == Gender.Female && repo.GetAccountProfile("oldman")!.Gender == Gender.Male,
                        "legacy DB: gender taken from stored SSN digit");
                 Assert(db.Query("SELECT 1 FROM accounts WHERE ssn_blob IS NOT NULL;").Count == 0, "legacy DB: ssn_blob cleared");
@@ -34,7 +34,7 @@ public static partial class SelfTest
         }
         finally
         {
-            foreach (var f in new[] { path, path + "-wal", path + "-shm" })
+            foreach (var f in new[] { path, path + "-wal", path + "-shm", path + ".key" })
                 try { File.Delete(f); } catch { }
         }
         Console.WriteLine("[PASS] 5b. Gender from registration, SSN not stored, legacy SSN erased from DB files");

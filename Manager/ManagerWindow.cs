@@ -127,6 +127,7 @@ public abstract class ManagerWindow : Window
     private TextBox DiceBotTarget => Part<TextBox>();
     private ComboBox DiceBotDifficulty => Part<ComboBox>();
     private CheckBox DiceBotChat => Part<CheckBox>();
+    private CheckBox DiceBotItems => Part<CheckBox>();
     private DataGrid DiceMapBonuses => Part<DataGrid>();
     private IEnumerable<DiceMapReward> DiceMapRows => DiceMapBonuses.Items.Cast<DiceMapReward>();
     private Button BuildButton => Part<Button>();
@@ -147,7 +148,11 @@ public abstract class ManagerWindow : Window
     private TextBox SetGp => Part<TextBox>();
     private TextBox SetFp => Part<TextBox>();
     private TextBox SetAttendanceFp => Part<TextBox>();
-    private TextBox SetShopPrices => Part<TextBox>();
+    private DataGrid ShopPriceGrid => Part<DataGrid>();
+    private TextBox ShopPriceSearch => Part<TextBox>();
+    private CheckBox ShopPriceCustomOnly => Part<CheckBox>();
+    private TextBlock ShopPriceStatus => Part<TextBlock>();
+    private List<ShopProduct> _shopProducts = [];
     private StackPanel SetSessionRules => Part<StackPanel>();
     private StackPanel SetSpeechRules => Part<StackPanel>();
     private StackPanel SetSeminarRules => Part<StackPanel>();
@@ -188,7 +193,7 @@ public abstract class ManagerWindow : Window
         _timer.Tick += async (_, _) =>
         {
             await _server.PollAsync();
-            if (PageMonitor.IsVisible && !_monitorUnsupported && Environment.TickCount64 - _monitorLastTick >= 5000)
+            if (PageMonitor.IsVisible && WindowState != WindowState.Minimized && !_monitorUnsupported && Environment.TickCount64 - _monitorLastTick >= 5000)
                 await RefreshMonitoringAsync(includeGp: false);
         };
         Nav.SelectedIndex = 0;
@@ -234,6 +239,7 @@ public abstract class ManagerWindow : Window
         DiceBotTarget.Text = old.DiceBotTarget.Text;
         DiceBotDifficulty.SelectedIndex = old.DiceBotDifficulty.SelectedIndex;
         DiceBotChat.IsChecked = old.DiceBotChat.IsChecked;
+        DiceBotItems.IsChecked = old.DiceBotItems.IsChecked;
         DiceWinFp.Text = old.DiceWinFp.Text;
         old.CommitDiceMapEdit();
         DiceMapBonuses.ItemsSource = old.DiceMapRows.Select(row => row with { }).ToList();
@@ -663,7 +669,25 @@ public abstract class ManagerWindow : Window
             Fp = fp == av.Fp ? null : fp,
         };
         if (req is { Level: null, Gp: null, Fp: null }) { ShowBanner("바뀐 값이 없습니다."); return; }
-        if (await RunAsync(req)) await LoadAccountsAsync();
+        if (!await RunAsync(req)) return;
+
+        // 저장하지 않은 다른 칸의 입력과 새 비밀번호는 목록을 다시 읽은 뒤에도 남긴다
+        var slots = AvatarSlots();
+        var kept = new List<(int Slot, long AvatarId, TextBox Box, string Text)>();
+        for (int i = 0; i < Math.Min(slots.Length, row.Account.Avatars.Count); i++)
+        {
+            if (i == idx) continue;
+            var other = row.Account.Avatars[i];
+            foreach (var (box, saved) in new[] { (slots[i].Level, other.Level.ToString()), (slots[i].Gp, other.Gp.ToString()), (slots[i].Fp, other.Fp.ToString()) })
+                if (box.Text != saved) kept.Add((i, other.Id, box, box.Text));
+        }
+        string password = EditPassword.Password;
+        bool sameAccount = AccountGrid.SelectedItem is AccountRow before && before.Account.Id == row.Account.Id;
+        await LoadAccountsAsync();
+        if (!sameAccount || AccountGrid.SelectedItem is not AccountRow now || now.Account.Id != row.Account.Id) return;
+        foreach (var (slot, avatarId, box, text) in kept)
+            if (slot < now.Account.Avatars.Count && now.Account.Avatars[slot].Id == avatarId) box.Text = text;
+        EditPassword.Password = password;
     }
 
     protected async void Password_Click(object sender, RoutedEventArgs e)
@@ -773,6 +797,50 @@ public abstract class ManagerWindow : Window
             input.Text = field.Read(tuning).ToString(CultureInfo.InvariantCulture);
     }
 
+    // ── 상품별 가격 ──
+
+    private void LoadShopProducts()
+    {
+        CommitShopPriceEdit();
+        var s = _server.Settings;
+        uint? selected = (ShopPriceGrid.SelectedItem as ShopProduct)?.Key;
+        _shopProducts = ShopProducts.Load(s.ClientDir ?? _server.RootDir, s.ShopPrices, (s.Tuning ?? ServerTuning.Defaults).Normalized());
+        ShopPriceGrid.ItemsSource = _shopProducts;
+        ShopPriceGrid.SelectedItem = _shopProducts.Find(p => p.Key == selected);
+        FilterShopProducts();
+    }
+
+    private void CommitShopPriceEdit()
+    {
+        ShopPriceGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        ShopPriceGrid.CommitEdit(DataGridEditingUnit.Row, true);
+    }
+
+    private void FilterShopProducts()
+    {
+        CommitShopPriceEdit(); // 편집 중에는 목록을 거를 수 없다
+        string text = ShopPriceSearch.Text.Trim();
+        bool customOnly = ShopPriceCustomOnly.IsChecked == true;
+        var view = CollectionViewSource.GetDefaultView(_shopProducts);
+        view.Filter = o => o is ShopProduct p && (!customOnly || p.IsCustom) && (text.Length == 0 || p.Matches(text));
+        ShopPriceStatus.Text = _shopProducts.Any(p => p.DefaultGp is not null)
+            ? $"{view.Cast<object>().Count():N0}개 표시 · 전체 {_shopProducts.Count:N0}개 · 가격을 바꾼 상품 {_shopProducts.Count(p => p.IsCustom):N0}개"
+            : "게임 폴더에서 DBInfo.pak을 읽지 못해 상품 목록을 표시할 수 없습니다. 저장된 가격은 그대로 유지됩니다.";
+    }
+
+    protected void ShopPriceSearch_TextChanged(object sender, TextChangedEventArgs e) => FilterShopProducts();
+    protected void ShopPriceCustomOnly_Changed(object sender, RoutedEventArgs e) => FilterShopProducts();
+
+    protected void ShopPriceClear_Click(object sender, RoutedEventArgs e)
+    {
+        CommitShopPriceEdit();
+        var selected = ShopPriceGrid.SelectedItems.OfType<ShopProduct>().ToList();
+        if (selected.Count == 0) { ShowBanner("기본 GP로 되돌릴 상품을 표에서 고르세요.", error: true); return; }
+        foreach (var product in selected) product.PriceText = "";
+        FilterShopProducts();
+        ShowBanner($"상품 {selected.Count:N0}개의 적용 GP를 비웠습니다. 설정을 저장하면 기본 GP로 팝니다.");
+    }
+
     private void LoadSettingsPage()
     {
         var s = _server.Settings;
@@ -797,7 +865,7 @@ public abstract class ManagerWindow : Window
         SetFp.Text = (s.StartFp ?? ServerSettings.DefaultStartFp).ToString();
         SetAttendanceFp.Text = (s.AttendanceFp ?? ServerSettings.DefaultAttendanceFp).ToString();
         LoadTuningFields((s.Tuning ?? ServerTuning.Defaults).Normalized());
-        SetShopPrices.Text = string.Join(Environment.NewLine, (s.ShopPrices ?? []).OrderBy(p => p.Key).Select(p => $"0x{p.Key:X}={p.Value}"));
+        LoadShopProducts();
         SetLogPackets.IsChecked = s.LogPackets ?? true;
 
         SetTheme.Items.Clear();
@@ -812,10 +880,22 @@ public abstract class ManagerWindow : Window
         var settings = _server.Settings;
         (SetDiceNoticeFirst.Text, SetDiceNoticeSecond.Text) = ServerConfig.DiceNoticeLines(settings.DiceNotice ?? ServerConfig.DefaultDiceNotice);
         DiceBotTarget.Text = (settings.D1BotTargetCost ?? ServerConfig.DefaultD1BotTargetCost).ToString();
-        DiceBotDifficulty.SelectedIndex = Math.Clamp(settings.D1BotDifficulty ?? 2, 0, 2);
+        DiceBotDifficulty.SelectedIndex = Math.Clamp(settings.D1BotDifficulty ?? 2, 0, ServerConfig.D1BotAuto);
         DiceBotChat.IsChecked = settings.D1BotChat ?? true;
+        DiceBotItems.IsChecked = settings.D1BotItems ?? false;
         DiceWinFp.Text = (settings.D1WinFp ?? ServerSettings.DefaultD1WinFp).ToString();
         DiceMapBonuses.ItemsSource = DiceMapRewards.Load(settings.ClientDir ?? _server.RootDir, settings.D1MapBonuses);
+    }
+
+    /// <summary>게임 폴더가 바뀌면 맵 이름과 크기를 다시 읽는다. 입력해 둔 적용 GP 는 그대로 둔다.</summary>
+    private void ReloadDiceMapNames()
+    {
+        CommitDiceMapEdit();
+        var typed = DiceMapRows.ToDictionary(row => row.Id, row => row.BonusText);
+        var rows = DiceMapRewards.Load(_server.Settings.ClientDir ?? _server.RootDir, _server.Settings.D1MapBonuses);
+        foreach (var row in rows)
+            if (typed.TryGetValue(row.Id, out var text)) row.BonusText = text;
+        DiceMapBonuses.ItemsSource = rows;
     }
 
     private void CommitDiceMapEdit()
@@ -867,7 +947,7 @@ public abstract class ManagerWindow : Window
         var bonuses = new Dictionary<uint, int>();
         foreach (var row in DiceMapRows)
         {
-            if (!int.TryParse(row.BonusText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bonus) || bonus is < 0 or > 100_000)
+            if (!int.TryParse(row.BonusText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bonus) || bonus is < 0 or > ServerConfig.MaxD1MapBonus)
             {
                 ShowBanner($"{row.Name}의 적용 GP는 0~100,000 사이로 입력하세요.", error: true);
                 DiceMapBonuses.SelectedItem = row;
@@ -883,6 +963,7 @@ public abstract class ManagerWindow : Window
         {
             D1BotTargetCost = target, D1MapBonuses = usesDefaults ? null : bonuses, D1WinFp = winFp,
             D1BotDifficulty = DiceBotDifficulty.SelectedIndex, D1BotChat = DiceBotChat.IsChecked == true,
+            D1BotItems = DiceBotItems.IsChecked == true,
             DiceNotice = SaveDiceNoticeText(_server.Settings.DiceNotice),
         };
         try { _server.SaveSettings(next); }
@@ -960,16 +1041,24 @@ public abstract class ManagerWindow : Window
             }
             tuning = field.Write(tuning, value);
         }
-        var prices = new Dictionary<uint, int>();
-        foreach (var line in SetShopPrices.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        if (tuning.SeminarBonusMinMembers > tuning.SeminarCapacity)
         {
-            var pair = line.Split('=', StringSplitOptions.TrimEntries);
-            if (pair.Length != 2 || !TryShopItemKey(pair[0], out uint key) || key == 0 ||
-                !int.TryParse(pair[1], NumberStyles.None, CultureInfo.InvariantCulture, out int price) ||
-                price is < 1 or > 2_000_000_000 || !prices.TryAdd(key, price))
+            var input = _tuningInputs.First(x => x.Item1.Write(ServerTuning.Defaults, 7).SeminarBonusMinMembers == 7).Item2;
+            return InvalidSetting(input, "보너스 최소 참가 인원은 세미나 정원 상한보다 클 수 없습니다.");
+        }
+        var prices = new Dictionary<uint, int>();
+        CommitShopPriceEdit();
+        foreach (var product in _shopProducts)
+        {
+            if (!product.TryPrice(out int? custom))
             {
-                return InvalidSetting(SetShopPrices, $"상품 가격을 확인하세요. {line} (예시 0x1006F=500, 상품마다 한 줄, 1~2,000,000,000 GP)");
+                ShopPriceSearch.Text = ""; // 찾기로 가려진 줄이어도 보이게 한다
+                ShopPriceCustomOnly.IsChecked = false;
+                ShopPriceGrid.SelectedItem = product;
+                ShopPriceGrid.ScrollIntoView(product);
+                return InvalidSetting(ShopPriceGrid, $"'{product.Name}'의 적용 GP는 1~{ShopProducts.MaxPrice:N0} 사이로 입력하세요. 비우면 기본 GP로 팝니다.");
             }
+            if (custom is int price) prices[product.Key] = price;
         }
         string client = SetClient.Text.Trim(), db = SetDb.Text.Trim();
         if (client.Length > 0 && !client.Equals(_server.RootDir, StringComparison.OrdinalIgnoreCase) &&
@@ -1014,6 +1103,7 @@ public abstract class ManagerWindow : Window
             return false;
         }
         LoadSettingsPage();
+        if (old.ClientDir != next.ClientDir) ReloadDiceMapNames();
 
         if (_server.State != ServerState.Running) { ShowBanner("설정을 저장했습니다."); return true; }
         if (!await RunAsync(new("applySettings") { Settings = next })) return true;
@@ -1021,19 +1111,17 @@ public abstract class ManagerWindow : Window
             (old.ChannelCount ?? ServerSettings.DefaultChannelCount) != channelCount ||
             (old.ChannelLimit ?? 0) != channelLimit || (old.RegionLimit ?? 0) != regionLimit ||
             (old.RegionLimits?.Count ?? 0) != limits.Count ||
-            (old.RegionLimits?.Any(p => !limits.TryGetValue(p.Key, out int n) || n != p.Value) ?? false) ||
-            (old.ShopPrices?.Count ?? 0) != prices.Count ||
-            (old.ShopPrices?.Any(p => !prices.TryGetValue(p.Key, out int price) || price != p.Value) ?? false);
+            (old.RegionLimits?.Any(p => !limits.TryGetValue(p.Key, out int n) || n != p.Value) ?? false);
         if (!needRestart) { ShowBanner("설정을 저장하고 실행 중인 서버에 적용했습니다."); return true; }
-        if (Ask("접속 설정 또는 상품별 가격을 적용하려면 서버를 다시 시작해야 합니다. 지금 다시 시작할까요?"))
+        if (Ask("접속 설정을 적용하려면 서버를 다시 시작해야 합니다. 지금 다시 시작할까요?"))
         {
             if (await StopServerAsync() && await StartServerAsync()) ShowBanner("설정을 저장하고 서버를 다시 시작했습니다.");
         }
-        else ShowBanner("설정을 저장했습니다. 변경한 접속 설정과 상품별 가격은 서버를 다시 시작하면 적용됩니다.");
+        else ShowBanner("설정을 저장했습니다. 변경한 접속 설정은 서버를 다시 시작하면 적용됩니다.");
         return true;
     }
 
-    private bool InvalidSetting(TextBox input, string message)
+    private bool InvalidSetting(FrameworkElement input, string message)
     {
         for (DependencyObject? node = input; node is not null; node = LogicalTreeHelper.GetParent(node))
         {
@@ -1045,11 +1133,6 @@ public abstract class ManagerWindow : Window
         input.Dispatcher.BeginInvoke(() => { input.Focus(); input.BringIntoView(); }, DispatcherPriority.Loaded);
         return false;
     }
-
-    private static bool TryShopItemKey(string text, out uint key)
-        => text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-            ? uint.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out key)
-            : uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out key);
 
     protected void BrowseDb_Click(object sender, RoutedEventArgs e)
     {

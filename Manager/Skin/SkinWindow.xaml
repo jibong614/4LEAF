@@ -433,10 +433,12 @@
                               <ComboBoxItem Content="쉬움 (60%)" />
                               <ComboBoxItem Content="보통 (80%)" />
                               <ComboBoxItem Content="어려움 (100%)" />
+                              <ComboBoxItem Content="자동 (사람에 맞춤)" />
                             </ComboBox>
-                            <TextBlock Style="{StaticResource Hint}" Text="난이도는 봇을 추가하거나 방 소환 한도를 바꿀 때 적용됩니다." />
+                            <TextBlock Style="{StaticResource Hint}" Text="난이도는 봇을 추가하거나 방 소환 한도를 바꿀 때 적용됩니다. 자동은 목표 대신 방에 있는 사람들의 평균 소환 수치를 따라갑니다." />
                           </StackPanel>
                           <CheckBox x:Name="DiceBotChat" Content="입장·시작·종료 시 봇 자동 대화" />
+                          <CheckBox x:Name="DiceBotItems" Content="봇이 아이템 카드 사용 (시험 기능)" Margin="0,8,0,0" />
                         </StackPanel>
                       </HeaderedContentControl>
                       <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="로비 공지" Margin="0,0,0,12">
@@ -798,7 +800,7 @@
               <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                 <Grid>
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition />
+                    <ColumnDefinition Width="330" />
                     <ColumnDefinition Width="12" />
                     <ColumnDefinition />
                   </Grid.ColumnDefinitions>
@@ -810,14 +812,29 @@
                       </StackPanel>
                     </HeaderedContentControl>
                   </StackPanel>
-                  <StackPanel Grid.Column="2">
-                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="상품별 가격" Margin="0,0,0,12">
-                      <StackPanel>
-                        <TextBox x:Name="SetShopPrices" Style="{StaticResource Area}" Height="240" AutomationProperties.Name="상품별 가격" />
-                        <TextBlock Style="{StaticResource Hint}" Text="한 줄에 상품 키=GP를 입력합니다. 예를 들어 0x1006F=500입니다. 서버를 다시 시작하면 개별 가격을 먼저 적용합니다." />
-                      </StackPanel>
-                    </HeaderedContentControl>
-                  </StackPanel>
+                  <HeaderedContentControl Grid.Column="2" Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="상품별 가격" Margin="0,0,0,12">
+                    <DockPanel>
+                      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="기본 GP로" Click="ShopPriceClear_Click" Margin="8,0,0,0" ToolTip="고른 상품의 적용 GP를 비웁니다." />
+                        <CheckBox x:Name="ShopPriceCustomOnly" DockPanel.Dock="Right" Content="바꾼 상품만" Checked="ShopPriceCustomOnly_Changed" Unchecked="ShopPriceCustomOnly_Changed" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Text="찾기" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox x:Name="ShopPriceSearch" TextChanged="ShopPriceSearch_TextChanged" AutomationProperties.Name="상품 찾기" ToolTip="상품 이름, 종류, 상점, 상품 키로 찾습니다." />
+                      </DockPanel>
+                      <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Text="적용 GP를 비우면 기본 GP로 팝니다. 저장하면 다음 가격 조회와 거래부터 적용됩니다." />
+                      <TextBlock x:Name="ShopPriceStatus" DockPanel.Dock="Bottom" Style="{StaticResource Hint}" />
+                      <DataGrid x:Name="ShopPriceGrid" Height="340" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Extended"
+                                AutomationProperties.Name="상품별 가격" ScrollViewer.CanContentScroll="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                        <DataGrid.Columns>
+                          <DataGridTextColumn Header="상품" Binding="{Binding Name}" Width="*" MinWidth="110" IsReadOnly="True" ElementStyle="{StaticResource Trim}" />
+                          <DataGridTextColumn Header="종류" Binding="{Binding Kind}" Width="74" IsReadOnly="True" />
+                          <DataGridTextColumn Header="파는 곳" Binding="{Binding Shop}" Width="108" IsReadOnly="True" ElementStyle="{StaticResource Trim}" />
+                          <DataGridTextColumn Header="상품 키" Binding="{Binding KeyText}" SortMemberPath="Key" Width="72" IsReadOnly="True" />
+                          <DataGridTextColumn Header="기본 GP" Binding="{Binding DefaultGp, TargetNullValue=—}" Width="68" IsReadOnly="True" />
+                          <DataGridTextColumn Header="적용 GP" Binding="{Binding PriceText, UpdateSourceTrigger=PropertyChanged}" Width="80" />
+                        </DataGrid.Columns>
+                      </DataGrid>
+                    </DockPanel>
+                  </HeaderedContentControl>
                 </Grid>
               </ScrollViewer>
             </TabItem>

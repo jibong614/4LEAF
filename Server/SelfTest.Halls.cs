@@ -47,11 +47,11 @@ public static partial class SelfTest
         foreach (uint op in ops) await ExpectAsync(client, 11, op, "hall state");
     }
 
-    private static async Task JoinHallRoomAsync(NetworkStream client, Encoding cp949, string agent, bool guest)
+    private static async Task JoinHallRoomAsync(NetworkStream client, Encoding cp949, string agent, bool guest, bool inHall = false)
     {
         bool speech = agent == "SpeechHall";
         uint init = speech ? 0u : 1u;
-        if (guest)
+        if (guest && !inHall)
         {
             await EnterAgentAsync(client, cp949, "/WorldMap/MainStreet/EventHall/" + agent, agent);
             await ExpectAsync(client, 10, init, agent);
@@ -67,6 +67,118 @@ public static partial class SelfTest
         Assert(users.Length == 5 + (guest ? 2 : 1) * (speech ? 42 : 83), "room participant count");
         if (speech) await HallFramesAsync(client, 10, 11, 14, 13);
         else await HallFramesAsync(client, 7);
+    }
+
+    /// <summary>강연실 운영자 명령(/설정 운영 시간, /강퇴). 두 접속 모두 제2 강연실에 있는 상태에서 시작해 같은 상태로 끝난다.</summary>
+    private static async Task RunSpeechOperatorTestsAsync(NetworkStream s, NetworkStream guest, Encoding cp949, WorldState world, uint myId, uint guestId)
+    {
+        // 운영 시간 계산 (한국 시간)
+        var h = new SpeechRoomState { Index = 0, Title = "" };
+        DateTimeOffset At(int hour, int minute) => new(2026, 1, 2, hour, minute, 0, TimeSpan.FromHours(9));
+        Assert(h.SecondsLeft(At(3, 0)) is null, "no limit by default");
+        Assert(h.TrySetHours(10 * 3600, 12 * 3600) && h.SecondsLeft(At(11, 30).ToUniversalTime()) == 1800 &&
+            h.SecondsLeft(At(9, 59)) == 0 && h.SecondsLeft(At(12, 0)) == 0, "daytime window");
+        Assert(h.TrySetHours(22 * 3600, 2 * 3600) && h.SecondsLeft(At(23, 0)) == 3 * 3600 && h.SecondsLeft(At(1, 0)) == 3600 &&
+            h.SecondsLeft(At(2, 0)) == 0 && h.SecondsLeft(At(21, 0)) == 0, "window across midnight");
+        Assert(!h.TrySetHours(0, 0) && !h.TrySetHours(86400, 3600) && !h.TrySetHours(0, 86401) && h.Hours == (22 * 3600, 2 * 3600), "bad window keeps the old one");
+        Assert(h.TrySetHours(0, 86400) && h.Hours is null, "00:00-24:00 removes the limit");
+
+        var me = world.Sessions[(int)myId];
+        me.IsOperator = true;
+        var both = new[] { s, guest };
+        var room = world.Halls.SpeechRooms[1];
+        byte[] Hours(int start, int end) => [.. Ch11(9), .. BitConverter.GetBytes((uint)start), .. BitConverter.GetBytes((uint)end)];
+        // 지금을 기준으로 한 하루 안의 초
+        int Clock(int offset) => ((int)DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(9)).TimeOfDay.TotalSeconds + offset + 86400) % 86400;
+
+        // 결과 표시가 끝나 대기 상태가 될 때까지 기다리지 않고 바로 넘긴다
+        room.StateSince = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await Program.TickHallsAsync(world);
+        foreach (var client in both)
+        {
+            Assert((await ExpectAsync(client, 11, 10, "back to idle"))[4] == 0, "idle");
+            await HallFramesAsync(client, 11);
+        }
+
+        // 조회와 잘못된 값
+        await SendFrameAsync(s, 11, Ch11(9));
+        var p = await ExpectAsync(s, 11, 16, "hours query");
+        Assert(p.Length == 13 && p[4] == 2 && U32At(p, 5) == 0 && U32At(p, 9) == 86400, "no limit shown as 00:00-24:00");
+        await SendFrameAsync(s, 11, Hours(0, 0));
+        Assert((await ExpectAsync(s, 11, 16, "bad hours"))[4] == 0 && room.Hours is null, "hours refused");
+
+        // 끝나기 직전이면 시간이 모자라 예약할 수 없다
+        var topic = cp949.GetBytes("늦은 발표");
+        byte[] reserve = [.. Ch11(3, (byte)topic.Length), .. topic];
+        int start = Clock(-3600), end = Clock(world.Tuning.SpeechDurationSeconds - 30);
+        await SendFrameAsync(s, 11, Hours(start, end));
+        Assert((await ExpectAsync(s, 11, 16, "hours set"))[4] == 1, "hours accepted");
+        await SendFrameAsync(s, 11, Ch11(9));
+        p = await ExpectAsync(s, 11, 16, "hours query");
+        Assert(p[4] == 2 && U32At(p, 5) == start && U32At(p, 9) == end, "current hours");
+        p = await ExpectAsync(s, 11, 16, "time left");
+        Assert(p.Length == 17 && p[4] == 3 && U32At(p, 13) is > 200 and <= 270, "seconds until closing");
+        await SendFrameAsync(guest, 11, reserve);
+        p = await ExpectAsync(guest, 11, 8, "not enough time");
+        Assert(p[4] == 2 && ReadCString(p, 6, p[5], cp949) == "늦은 발표" && room.Queue.Count == 0, "op8 code 2");
+
+        // 예약을 받은 뒤 운영 시간이 끝나면 준비 중인 발표와 기다리던 예약을 취소하고 모두에게 중단을 알린다
+        await SendFrameAsync(s, 11, Hours(0, 86400));
+        await HallFramesAsync(s, 16);
+        await SendFrameAsync(guest, 11, reserve);
+        await HallFramesAsync(guest, 8, 11, 10, 11);
+        await HallFramesAsync(s, 11, 10, 11);
+        await SendFrameAsync(s, 11, reserve);
+        await HallFramesAsync(s, 8, 11);
+        await HallFramesAsync(guest, 11);
+        await SendFrameAsync(s, 11, Hours(Clock(3600), Clock(7200)));
+        await HallFramesAsync(s, 16);
+        foreach (var client in both)
+        {
+            p = await ExpectAsync(client, 11, 0, "event stopped");
+            Assert(p[4] == 1 && p[5] == 1 && p[7] == 2, "room info: stopped");
+            Assert((await ExpectAsync(client, 11, 10, "prepared speech cancelled"))[4] == 0, "idle again");
+            Assert(U16At(await ExpectAsync(client, 11, 11, "queue cleared"), 4) == 0, "no reservations");
+            Assert((await ExpectAsync(client, 11, 9, "reservation cancelled"))[4] == 2, "op9 code 2");
+        }
+        await SendFrameAsync(guest, 11, reserve);
+        Assert((await ExpectAsync(guest, 11, 8, "reserve while stopped"))[4] == 0, "op8 code 0");
+
+        // 시작 시각이 되면 주기 처리가 다시 연다
+        await room.Lock.WaitAsync();
+        room.TrySetHours((uint)Clock(-60), (uint)Clock(7200));
+        room.Lock.Release();
+        await Program.TickHallsAsync(world);
+        foreach (var client in both) Assert((await ExpectAsync(client, 11, 0, "event resumed"))[5] == 0, "room info: running");
+        await SendFrameAsync(s, 11, Hours(0, 86400));
+        await HallFramesAsync(s, 16);
+
+        // 강퇴: 없는 사람과 자기 자신은 거절, 대상은 안내를 받고 로비로 돌아간다
+        foreach (string name in new[] { "없는사람", world.Sessions[(int)myId].Avatar!.Name })
+        {
+            var raw = new byte[16];
+            cp949.GetBytes(name).CopyTo(raw, 0);
+            await SendFrameAsync(s, 11, [.. Ch11(7), .. raw]);
+            p = await ExpectAsync(s, 11, 15, "kick target not found");
+            Assert(p.Length == 21 && p[4] == 0 && ReadCString(p, 5, 16, cp949) == name, "op15 [0][name16]");
+        }
+        var target = new byte[16];
+        cp949.GetBytes(world.Sessions[(int)guestId].Avatar!.Name).CopyTo(target, 0);
+        await SendFrameAsync(s, 11, [.. Ch11(7), .. target]);
+        p = await ExpectAsync(s, 11, 15, "kick notice to the room");
+        Assert(p[4] == 1 && U32At(p, 5) == guestId, "op15 [1][target]");
+        Assert(U32At(await ExpectAsync(s, 11, 3, "kicked user leaves"), 4) == guestId, "op3 after the notice");
+        p = await ExpectAsync(guest, 11, 15, "kick notice to the target");
+        Assert(p[4] == 2 && U32At(p, 5) == myId, "op15 [2][operator]");
+        await ExpectCh0Async(guest, 3, 11, "kick -> Close(11)");
+        await ExpectAsync(guest, 10, 0, "kick -> lobby");
+        await OpenCh11Async(guest, "lobby after kick");
+        await HallFramesAsync(guest, 0, 6, 2);
+        me.IsOperator = false;
+
+        await JoinHallRoomAsync(guest, cp949, "SpeechHall", guest: true, inHall: true);
+        await HallFramesAsync(s, 2);
+        Console.WriteLine("[PASS] 19e. SpeechHall operator: opening hours, not enough time, stop/resume, kick");
     }
 
     private static async Task RunHallTestsAsync(NetworkStream s, NetworkStream guest, Encoding cp949, GameRepository repo, WorldState world)
@@ -152,6 +264,13 @@ public static partial class SelfTest
         Assert(U16At(await ExpectAsync(s, 11, 10, "custom speech preparation"), 11) == 90, "custom speech duration in prepare packet");
         await HallFramesAsync(s, 11);
         world.Tuning = originalRules;
+
+        // 운영자 명령: 권한이 없으면 op17 [4]
+        await SendFrameAsync(s, 11, Ch11(9));
+        Assert((await ExpectAsync(s, 11, 17, "hours without permission"))[4] == 4, "op17 code 4");
+        await SendFrameAsync(s, 11, [.. Ch11(7), .. new byte[16]]);
+        await HallFramesAsync(s, 17);
+
         await SendFrameAsync(s, 11, Ch11(5, 0));
         await HallFramesAsync(s, 10, 13);
         await JoinHallRoomAsync(guest, cp949, "SpeechHall", true);
@@ -175,6 +294,7 @@ public static partial class SelfTest
         }
         Assert(CurrentGp(repo, world, myId) == speakerGp + 120 && CurrentGp(repo, world, guestId) == listenerGp, "lecture balances");
         Console.WriteLine("[PASS] 19c. SpeechHall two clients: revised vote, speaker GP and ranking");
+        await RunSpeechOperatorTestsAsync(s, guest, cp949, world, myId, guestId);
 
         // ── 세미나홀 ──
         var semReq = cp949.GetBytes("/WorldMap/MainStreet/EventHall/SeminarHall\0");

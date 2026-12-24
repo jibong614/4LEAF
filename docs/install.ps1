@@ -52,12 +52,24 @@ $managerExe = Join-Path $gameRoot 'Manager\bin\Release\net10.0-windows\4LEAF-Man
 $serverBin = (Join-Path $gameRoot 'Server\bin') + '\'
 if (Get-Process -Name '4LEAF-Manager' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $managerExe }) { throw '이 폴더의 서버 관리 프로그램이 실행 중입니다. [프로그램 종료] 로 서버와 함께 끈 뒤 다시 설치하세요.' }
 if (Get-Process -Name FourLeafServer -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($serverBin, [StringComparison]::OrdinalIgnoreCase) }) { throw '이 폴더의 서버가 실행 중입니다. 서버를 끈 뒤 다시 설치하세요.' }
+# 내려받기 전에 이 폴더에 파일을 쓸 수 있는지 본다(Program Files 에는 관리자 권한이 필요하다)
+$probe = Join-Path $gameRoot ([IO.Path]::GetRandomFileName())
+try {
+    [IO.File]::WriteAllText($probe, '')
+    [IO.File]::Delete($probe)
+} catch [UnauthorizedAccessException] {
+    throw "이 폴더에 파일을 쓸 권한이 없습니다: $gameRoot`n4LEAF-Setup.bat 을 마우스 오른쪽 단추로 눌러 [관리자 권한으로 실행] 을 고르거나, PowerShell 을 관리자 권한으로 열고 다시 실행하세요."
+}
 Write-Ok $GameDir
 
 # 2. 저장소 받기
 Write-Step "에뮬레이터 서버 받기 ($Repo, $Branch)"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('4leaf-setup-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
+# 접속 설정과 DLL 은 모두 바뀌거나 하나도 바뀌지 않아야 한다. 중간에 실패하면 이 사본으로 되돌린다
+$guarded = 'servers.ini', 'WinCore.dll', '4Leaf.dll', 'Lime.dll'
+$snapshot = $null
+$patched = $false
 try {
     $zip = Join-Path $tmp 'repo.zip'
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/archive/refs/heads/$Branch.zip" -OutFile $zip
@@ -75,6 +87,12 @@ try {
     # 3. 파일 복사 (원래 servers.ini 는 servers.ini.orig 로 보관)
     Write-Step '클라이언트 폴더에 서버 파일 넣기'
     $ini = Join-Path $GameDir 'servers.ini'
+    $copies = Join-Path ([IO.Path]::GetTempPath()) ('4leaf-rollback-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $copies | Out-Null
+    foreach ($f in $guarded) {
+        if (Test-Path -LiteralPath (Join-Path $gameRoot $f)) { Copy-Item -LiteralPath (Join-Path $gameRoot $f) -Destination (Join-Path $copies $f) }
+    }
+    $snapshot = $copies
     if ((Test-Path -LiteralPath $ini) -and -not (Test-Path -LiteralPath "$ini.orig")) { Copy-Item -LiteralPath $ini -Destination "$ini.orig" }
     Copy-Item -Path (Join-Path $src.FullName 'Server') -Destination $GameDir -Recurse -Force
     $managerSrc = Join-Path $src.FullName 'Manager'
@@ -83,14 +101,37 @@ try {
         Copy-Item -LiteralPath (Join-Path $src.FullName $f) -Destination (Join-Path $GameDir $f) -Force
     }
     Write-Ok 'Server\, Manager\, servers.ini(원본은 servers.ini.orig), Start_4LEAF.bat'
-} finally {
-    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-}
 
-# 4. 필수 DLL 패치
-Write-Step 'WinCore.dll / 4Leaf.dll / Lime.dll 호환성 패치 적용'
-foreach ($name in $patches) {
-    & (Join-Path $gameRoot "Server\tools\client-patch\$name") -GameDir $gameRoot | ForEach-Object { Write-Ok $_ }
+    # 4. 필수 DLL 패치
+    Write-Step 'WinCore.dll / 4Leaf.dll / Lime.dll 호환성 패치 적용'
+    foreach ($name in $patches) {
+        & (Join-Path $gameRoot "Server\tools\client-patch\$name") -GameDir $gameRoot | ForEach-Object { Write-Ok $_ }
+    }
+    $patched = $true
+} finally {
+    if ($snapshot -and -not $patched) {
+        Write-Warn2 '설치를 끝내지 못해 접속 설정과 DLL 을 설치 전으로 되돌립니다.'
+        $failed = @()
+        foreach ($f in $guarded) {
+            $saved = Join-Path $snapshot $f
+            $dest = Join-Path $gameRoot $f
+            try {
+                if (-not (Test-Path -LiteralPath $saved)) {
+                    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force -ErrorAction Stop }
+                } elseif (-not (Test-Path -LiteralPath $dest) -or (Get-FileHash -LiteralPath $saved).Hash -ne (Get-FileHash -LiteralPath $dest).Hash) {
+                    Copy-Item -LiteralPath $saved -Destination $dest -Force -ErrorAction Stop
+                }
+            } catch { $failed += $f }
+        }
+        if ($failed.Count -eq 0) { Write-Ok '되돌렸습니다. 아래 오류를 해결한 뒤 설치를 다시 실행하세요.' }
+        else {
+            Write-Warn2 "되돌리지 못한 파일: $($failed -join ', ')"
+            Write-Warn2 "설치 전 파일은 여기에 있습니다. 게임 폴더로 직접 복사하세요: $snapshot"
+            $snapshot = $null # 남겨 둔다
+        }
+    }
+    if ($snapshot) { Remove-Item -LiteralPath $snapshot -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # 4b. 주사위 게임 화면 보정 (cnc-ddraw: 16비트 전체 화면 → 창 모드). 실패해도 설치는 계속한다

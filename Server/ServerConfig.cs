@@ -45,6 +45,7 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
     public int D1BotTargetCost { get; init; } = DefaultD1BotTargetCost;
     public int D1BotDifficulty { get; init; } = 2;
     public bool D1BotChat { get; init; } = true;
+    public bool D1BotItems { get; init; }
     public Dictionary<uint, int> D1MapBonuses { get; init; } = DefaultD1MapBonuses;
     public bool LogPackets { get; init; } = true;
     public uint StartGp { get; init; } = ServerSettings.DefaultStartGp;
@@ -64,8 +65,9 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
         "포립(4LEAF) 로컬 서버에 오신 것을 환영합니다!\r\n\r\n" +
         "[OK] 버튼을 누르시면 이용자약관 동의 후\r\n" +
         "입학신청서(회원가입) 작성 화면으로 이동합니다.\r\n\r\n" +
-        "보조키, 주소, 연락처, 생년월일, 주민등록번호는 받지 않습니다.\r\n" +
-        "직업, 취미, 좋아하는 게임, 자기소개도 입력하지 않습니다.\r\n\r\n" +
+        "가입할 때는 보조키, 주소, 연락처, 생년월일, 주민등록번호,\r\n" +
+        "직업, 취미, 좋아하는 게임, 자기소개를 받지 않습니다.\r\n" +
+        "사무실의 내 정보 수정에 직접 적은 내용은 저장됩니다.\r\n\r\n" +
         "모든 계정·포인트·의상·아이템 정보는 SQLite DB에 저장됩니다.";
     public const string DefaultDiceNotice =
         "주사위의 잔영\n카드를 준비하고 입장하세요.";
@@ -76,6 +78,8 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
         return (lines[0].Trim(), string.Join(" ", lines.Skip(1).Select(line => line.Trim()).Where(line => line.Length > 0)));
     }
     public const int DefaultD1BotTargetCost = 400;
+    public const int D1BotAuto = 3; // D1BotDifficulty: 0 쉬움, 1 보통, 2 어려움, 3 자동(사람 덱에 맞춤)
+    public const int MaxD1MapBonus = 100_000;
     public static readonly Dictionary<uint, int> DefaultD1MapBonuses = new()
     {
         [197] = 20, [200] = 20, [159] = 25, [191] = 25, [193] = 25,
@@ -164,10 +168,11 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
             DiceNotice = string.IsNullOrWhiteSpace(file.DiceNotice)
                 ? DefaultDiceNotice : file.DiceNotice.ReplaceLineEndings("\n"),
             D1BotTargetCost = Math.Clamp(file.D1BotTargetCost ?? DefaultD1BotTargetCost, 1, 2000),
-            D1BotDifficulty = Math.Clamp(file.D1BotDifficulty ?? 2, 0, 2),
+            D1BotDifficulty = Math.Clamp(file.D1BotDifficulty ?? 2, 0, D1BotAuto),
             D1BotChat = file.D1BotChat ?? true,
+            D1BotItems = file.D1BotItems ?? false,
             D1MapBonuses = file.D1MapBonuses is { Count: > 0 } bonuses
-                ? bonuses.Where(x => x.Key > 0 && x.Value >= 0).ToDictionary()
+                ? bonuses.Where(x => x.Key > 0).ToDictionary(x => x.Key, x => Math.Clamp(x.Value, 0, MaxD1MapBonus))
                 : new Dictionary<uint, int>(DefaultD1MapBonuses),
             LogPackets = Env("FOURLEAF_LOG_PACKETS") is { } lp ? lp != "0" : file.LogPackets ?? true,
             StartGp = (uint)Math.Clamp(file.StartGp ?? ServerSettings.DefaultStartGp, 0, 2_000_000_000),

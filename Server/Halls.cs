@@ -23,7 +23,9 @@ public sealed class SpeechRoomState
     public required byte Index { get; init; }
     public required string Title { get; init; }
     public bool IsOpen { get; set; } = true;
-    public bool EventStopped { get; set; }
+    public bool EventStopped { get; set; }     // 운영 시간이 아니면 true. 예약을 받지 않는다
+    /// <summary>운영자가 /설정 으로 정한 매일 운영 시간(한국 시간 자정부터의 초). null 이면 하루 종일.</summary>
+    public (int Start, int End)? Hours { get; set; }
     public int NextNo { get; set; } = 1;
     public List<SpeechReservation> Queue { get; } = new();
     public SpeechReservation? Current { get; set; }
@@ -34,6 +36,29 @@ public sealed class SpeechRoomState
     public Dictionary<int, int> Votes { get; } = new();
     public List<(int Score, string Name)> Top3 { get; } = new();
     public readonly SemaphoreSlim Lock = new(1, 1);
+
+    /// <summary>운영 종료까지 남은 초. 운영 시간이 아니면 0, 제한이 없으면 null. 시작이 끝보다 늦으면 자정을 넘긴다.</summary>
+    public int? SecondsLeft(DateTimeOffset now)
+    {
+        if (Hours is not var (start, end)) return null;
+        int t = (int)now.ToOffset(TimeSpan.FromHours(9)).TimeOfDay.TotalSeconds;
+        if (start < end) return t >= start && t < end ? end - t : 0;
+        return t >= start ? DaySeconds - t + end : Math.Max(0, end - t);
+    }
+
+    /// <summary>운영 시간을 정한다. 00:00-24:00 은 제한 없음. 잘못된 값이면 false.</summary>
+    public bool TrySetHours(uint start, uint end)
+    {
+        if (start >= DaySeconds || end > DaySeconds || start == end) return false;
+        Hours = start == 0 && end == DaySeconds ? null : ((int)start, (int)end);
+        return true;
+    }
+
+    /// <summary>지금 예약하면 앞사람들과 본인의 발표를 마치는 데 필요한 시간.</summary>
+    public int SecondsToFinish(int speechSeconds) => (Queue.Count + 1) * speechSeconds +
+        State switch { 1 => PresentationRules.SpeechDurationSeconds, 2 => RemainingSeconds, _ => 0 };
+
+    public const int DaySeconds = 24 * 60 * 60;
 
     public int VoteSum => Votes.Values.Sum();
     public int RemainingSeconds => Math.Max(0, PresentationRules.SpeechDurationSeconds - (int)(DateTimeOffset.UtcNow - StateSince).TotalSeconds);
@@ -291,7 +316,7 @@ public static partial class Program
         string agent = session.CurrentAgent;
         if (op == 1 && p.Length > 4) // 로비 채팅 -> op5 [u32 id][text]
         {
-            string text = ReadCString(p, 4, p.Length - 4);
+            string text = ReadText(p, 4);
             world.Monitoring.PublicChat(session, text);
             await SendAllAsync(HallLobby(world, agent), 11, Pw(5).U32(session.SessionId).CStr(text).ToArray());
         }
@@ -357,6 +382,34 @@ public static partial class Program
         return Pw(10).U8(0).ToArray();
     }
 
+    /// <summary>op0 방 정보: [u8 idx][u8 eventStopped][u8 max][u8 cur][u8 tlen][title]. 클라는 제목과 '이벤트 진행중/중단중' 안내를 다시 쓴다.</summary>
+    private static byte[] SpeechRoomInfo(SpeechRoomState r, int members, WorldState world)
+        => Pw(0).U8(r.Index).Bool(r.EventStopped).U8(world.Tuning.SpeechCapacity).U8(members).LenStr(r.Title, 60).ToArray();
+
+    /// <summary>
+    /// 운영 시간의 시작과 끝을 방에 반영한다. (r.Lock 보유 상태)
+    /// 끝나면 기다리던 예약과 아직 시작하지 않은 발표를 취소하고, 진행 중인 발표는 마치게 둔다.
+    /// </summary>
+    private static async Task SpeechApplyHoursLockedAsync(SpeechRoomState r, string agent, WorldState world, DateTimeOffset now)
+    {
+        bool stopped = r.SecondsLeft(now) == 0;
+        if (stopped == r.EventStopped) return;
+        r.EventStopped = stopped;
+        var members = HallRoom(world, agent, r.Index);
+        await SendAllAsync(members, 11, SpeechRoomInfo(r, members.Count, world));
+        if (!stopped) return;
+
+        var cancelled = r.Queue.Select(q => q.SessionId).ToHashSet();
+        r.Queue.Clear();
+        if (r.State == 1 && r.Current is { } waiting)
+        {
+            cancelled.Add(waiting.SessionId);
+            await SpeechAdvanceLockedAsync(r, agent, world); // 대기 상태와 빈 예약 목록을 알린다
+        }
+        else if (cancelled.Count > 0) await SendAllAsync(members, 11, SpeechReservationList(r));
+        await SendAllAsync(members.Where(m => cancelled.Contains(m.SessionId)), 11, Pw(9).U8(2).ToArray());
+    }
+
     private static async Task SpeechRoomInitAsync(ClientSession session, WorldState world)
     {
         var r = SpeechRoomOf(session, world);
@@ -364,8 +417,7 @@ public static partial class Program
         string agent = session.CurrentAgent;
         var members = HallRoom(world, agent, r.Index);
 
-        // op0 방 정보: [u8 idx][u8 eventStopped][u8 max][u8 cur][u8 tlen][title]
-        await SendPacketAsync(session, 11, Pw(0).U8(r.Index).Bool(r.EventStopped).U8(world.Tuning.SpeechCapacity).U8(members.Count).LenStr(r.Title, 60).ToArray());
+        await SendPacketAsync(session, 11, SpeechRoomInfo(r, members.Count, world));
         // op1 사용자 목록: [u8 flags][N x 42B]
         var list = Pw(1).U8(0);
         foreach (var m in members) User42(list, m);
@@ -424,7 +476,7 @@ public static partial class Program
                 var w = Pw(4).U32(session.SessionId).U8(type);
                 if (type == 1)
                 {
-                    string text = ReadCString(p, 5, p.Length - 5);
+                    string text = ReadText(p, 5);
                     world.Monitoring.PublicChat(session, text);
                     w.CStr(text);
                 }
@@ -436,7 +488,7 @@ public static partial class Program
             case 1 when p.Length >= 20: // 귓속말 [name16][text]
             {
                 string target = ReadCString(p, 4, 16);
-                string text = ReadCString(p, 20, p.Length - 20);
+                string text = ReadText(p, 20);
                 var t = FindByIdIn(members, target);
                 if (t is null)
                 {
@@ -456,7 +508,7 @@ public static partial class Program
             case 3 when p.Length >= 5: // 발표 예약 [u8 len][topic]
             {
                 int tlen = Math.Min(p[4], p.Length - 5);
-                string topic = tlen > 0 ? ReadCString(p, 5, tlen) : "";
+                string topic = tlen > 0 ? TruncateCp949(ReadCString(p, 5, tlen), 62) : "";
                 if (string.IsNullOrWhiteSpace(topic)) topic = "자유 주제";
                 await r.Lock.WaitAsync();
                 try
@@ -469,6 +521,11 @@ public static partial class Program
                     if (r.EventStopped)
                     {
                         await SendPacketAsync(session, 11, Pw(8).U8(0).LenStr(topic, 63).ToArray());
+                        break;
+                    }
+                    if (r.SecondsLeft(DateTimeOffset.UtcNow) is { } left && r.SecondsToFinish(world.Tuning.SpeechDurationSeconds) > left)
+                    {
+                        await SendPacketAsync(session, 11, Pw(8).U8(2).LenStr(topic, 63).ToArray()); // 시간이 모자라 예약할 수 없다
                         break;
                     }
                     var resv = new SpeechReservation { No = r.NextNo++, SessionId = session.SessionId, Name = IdOf(session), Topic = topic };
@@ -537,10 +594,47 @@ public static partial class Program
                 finally { r.Lock.Release(); }
                 break;
             }
-            case 7: // 강퇴 — 운영자 권한 체계가 없으므로 거부
-            case 9: // 운영 시간 설정/조회
+            case 7 or 9 when !IsOperator(session): // 강퇴와 운영 시간은 운영자만
                 await SendPacketAsync(session, 11, Pw(17).U8(4).ToArray());
                 break;
+            case 7 when p.Length > 4: // /강퇴 [name16] -> op15
+            {
+                string name = ReadCString(p, 4, Math.Min(16, p.Length - 4));
+                var t = FindByIdIn(members, name);
+                if (t is null || t.SessionId == session.SessionId)
+                {
+                    await SendPacketAsync(session, 11, Pw(15).U8(0).Fixed(name, 16).ToArray());
+                    break;
+                }
+                // 클라는 방 사용자 목록에서 이름을 찾으므로 퇴장(op3)보다 먼저 보낸다
+                await SendAllAsync(members, 11, Pw(15).U8(1).U32(t.SessionId).ToArray(), t.SessionId);
+                await SendAllAsync([t], 11, Pw(15).U8(2).U32(session.SessionId).ToArray());
+                await SpeechRoomLeaveAsync(t, agent, world);
+                try { await HallSwitchAsync(t, toRoom: false, 0); } catch { } // 막 끊긴 접속
+                break;
+            }
+            case 9: // /설정 [u32 시작초][u32 끝초] 또는 조회(데이터 없음) -> op16
+            {
+                await r.Lock.WaitAsync();
+                try
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    if (p.Length > 4)
+                    {
+                        bool ok = p.Length >= 12 && r.TrySetHours(BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)),
+                            BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(8)));
+                        await SendPacketAsync(session, 11, Pw(16).U8(ok ? 1 : 0).ToArray());
+                        if (ok) await SpeechApplyHoursLockedAsync(r, agent, world, now);
+                        break;
+                    }
+                    var (start, end) = r.Hours ?? (0, SpeechRoomState.DaySeconds);
+                    await SendPacketAsync(session, 11, Pw(16).U8(2).U32(start).U32(end).ToArray());
+                    if (r.SecondsLeft(now) is > 0 and var left) // 종료까지 남은 시간
+                        await SendPacketAsync(session, 11, Pw(16).U8(3).U32(start).U32(end).U32(left).ToArray());
+                }
+                finally { r.Lock.Release(); }
+                break;
+            }
             case 8:
                 // 나가기: 나가기 버튼(+0x180, 4005F0E0) 또는 /ㅂ. 발표자가 자리를 비우면 30초마다 자동으로도 온다.
                 // 방에서 빼고 서버 주도 전환(Close(11) -> Ch10 op0)으로 로비에 돌려보낸다(실클라 확인).
@@ -629,6 +723,7 @@ public static partial class Program
             try
             {
                 var now = DateTimeOffset.UtcNow;
+                await SpeechApplyHoursLockedAsync(r, agent, world, now);
                 double elapsed = (now - r.StateSince).TotalSeconds;
                 if (r.State == 1 && elapsed >= r.PresentationRules.SpeechPrepareSeconds)
                 {
@@ -695,7 +790,7 @@ public static partial class Program
         var sm = world.Halls.Seminar;
         if (op == 1 && p.Length > 4) // 대기실 채팅 -> op6 [id][text]
         {
-            string text = ReadCString(p, 4, p.Length - 4);
+            string text = ReadText(p, 4);
             world.Monitoring.PublicChat(session, text);
             await SendAllAsync(HallLobby(world, agent), 11, Pw(6).U32(session.SessionId).CStr(text).ToArray());
             return;
@@ -825,7 +920,7 @@ public static partial class Program
                 var w = Pw(4).U32(session.SessionId).U8(type);
                 if (type == 1)
                 {
-                    string text = ReadCString(p, 5, p.Length - 5);
+                    string text = ReadText(p, 5);
                     world.Monitoring.PublicChat(session, text);
                     w.CStr(text);
                 }
@@ -842,7 +937,11 @@ public static partial class Program
                     await SendPacketAsync(session, 11, Pw(5).U8(0).CStr(ReadCString(p, 4, 16)).ToArray());
                     break;
                 }
-                byte[] rest = p.AsSpan(21).ToArray();
+                // 1 = 귓속말, 3 = 정보 요청, 4 = 정보 응답 [GP][FP][이름 19B]
+                byte[] rest = p[20] == 1 ? new PacketWriter(Cp949).CStr(ReadText(p, 21)).ToArray()
+                    : p[20] == 4 && p.Length >= 21 + 27 ? [.. p.AsSpan(21, 26), 0]
+                    : [];
+                if (p[20] is not (1 or 3 or 4) || p[20] == 4 && rest.Length == 0) break;
                 await SendPacketAsync(t, 11, Pw(5).U8(2).U32(session.SessionId).U8(p[20]).Bytes(rest).ToArray());
                 if (p[20] == 1)
                     await SendPacketAsync(session, 11, Pw(5).U8(1).U32(t.SessionId).U8(1).Bytes(rest).ToArray());
@@ -873,7 +972,7 @@ public static partial class Program
                             bc = Pw(7).U8(2).U16(sm.MaxUsers).ToArray();
                             break;
                         case 3:
-                            string title = ReadCString(p, 5, p.Length - 5);
+                            string title = ReadText(p, 5, SeminarTitleBytes);
                             if (!string.IsNullOrWhiteSpace(title)) sm.Title = title;
                             bc = Pw(7).U8(3).CStr(sm.Title).ToArray();
                             break;

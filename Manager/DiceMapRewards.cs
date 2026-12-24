@@ -8,6 +8,9 @@ namespace FourLeafManager;
 internal sealed record DiceMapReward(uint Id, string Name, int Width, int Height, int DefaultGp, string BonusText)
 {
     public string BonusText { get; set; } = BonusText;
+    // 입력할 때마다 해시가 바뀌면 DataGrid 가 고른 줄을 잃을 수 있어 값이 아니라 개체로 비교한다
+    public bool Equals(DiceMapReward? other) => ReferenceEquals(this, other);
+    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
     public string BoardSize => Width > 0 && Height > 0 ? $"{Width} × {Height}" : "—";
     public int? EstimatedMinutes => Width > 0 && Height > 0 ? (int)Math.Ceiling(Math.Sqrt(Width * Height) / 3) : null;
     public string EstimatedTime => EstimatedMinutes is int minutes ? $"{minutes}분" : "—";

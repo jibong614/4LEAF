@@ -178,17 +178,23 @@ public static partial class Program
                 if (req.Level is < 1 or > 255) return Fail("레벨은 1 ~ 255 이어야 합니다.");
                 if (repo.AdminUpdateAvatar(id, req.Gp, req.Fp, req.Level) is not { } now) return Fail("아바타를 찾지 못했습니다.");
                 var online = world.Sessions.Values.FirstOrDefault(s => s.Avatar?.Id == id);
+                string note = online is null ? "" : " 접속 중인 화면에는 다시 접속하면 반영됩니다.";
                 if (online?.Avatar is { } av)
                 {
                     online.Avatar = av with { Gp = (uint)now.Gp, Fp = (ushort)now.Fp, Level = now.Level };
                     if (req.Gp.HasValue && now.Gp > av.Gp)
                     {
-                        try { await NotifyGpAsync(online, (uint)now.Gp - av.Gp); }
-                        catch (IOException) { return Done("저장했지만 접속이 끊겨 GP 알림을 보내지 못했습니다."); }
+                        // 이미 저장했으므로 알림이 실패하거나 밀려도 실패로 답하지 않는다
+                        try { await NotifyGpAsync(online, (uint)now.Gp - av.Gp).WaitAsync(TimeSpan.FromSeconds(3)); }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"[Admin] GP 알림 실패: {ex.Message}");
+                            note = " 접속 중인 화면에 GP 알림은 보내지 못했습니다.";
+                        }
                     }
                 }
                 Console.WriteLine($"[Admin] 아바타 '{now.Name}' → Lv.{now.Level} GP={now.Gp} FP={now.Fp}");
-                return Done($"'{now.Name}' 을(를) 저장했습니다." + (online is null ? "" : " 접속 중인 화면에는 다시 접속하면 반영됩니다."));
+                return Done($"'{now.Name}' 을(를) 저장했습니다." + note);
             }
 
             case "setPassword":
@@ -230,6 +236,7 @@ public static partial class Program
     internal static void ApplyLiveSettings(WorldState world, ServerConfig c)
     {
         world.Tuning = c.Tuning;
+        world.ShopPrices = c.ShopPrices;
         world.Operators = c.Operators;
         world.News = c.News;
         world.MapNotice = c.MapNotice;
@@ -238,6 +245,7 @@ public static partial class Program
         world.D1BotTargetCost = c.D1BotTargetCost;
         world.D1BotDifficulty = c.D1BotDifficulty;
         world.D1BotChat = c.D1BotChat;
+        world.D1BotItems = c.D1BotItems;
         world.D1MapBonuses = c.D1MapBonuses;
         world.StartGp = c.StartGp;
         world.StartFp = c.StartFp;
@@ -318,7 +326,8 @@ public static partial class Program
         foreach (var r in world.Halls.SpeechRooms)
             halls.Add(new AdminHall("강연홀", r.Title, r.State switch { 1 => "준비", 2 => "발표 중", 3 => "종료", _ => "대기" },
                 HallRoom(world, "SpeechHall", r.Index).Count, world.Tuning.SpeechCapacity,
-                r.Current is { } cur ? $"발표: {cur.Name} - {cur.Topic} · 예약 {r.Queue.Count}명" : $"예약 {r.Queue.Count}명"));
+                (r.Current is { } cur ? $"발표: {cur.Name} - {cur.Topic} · 예약 {r.Queue.Count}명" : $"예약 {r.Queue.Count}명") +
+                (r.Hours is var (from, to) ? $" · 운영 {from / 3600:00}:{from / 60 % 60:00}~{to / 3600:00}:{to / 60 % 60:00}{(r.EventStopped ? " (중단중)" : "")}" : "")));
         var sm = world.Halls.Seminar;
         halls.Add(new AdminHall("세미나홀", sm.Title, sm.IsOpen ? "열림" : "닫힘", sm.Seats.Count, sm.Capacity(world.Tuning),
             (sm.Password.Length > 0 ? "비밀번호 있음 · " : "") + $"홀 전체 {InHall(HallKind.Seminar)}명"));

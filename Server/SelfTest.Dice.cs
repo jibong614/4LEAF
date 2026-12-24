@@ -15,7 +15,7 @@ public static partial class SelfTest
         w.AddRange(BitConverter.GetBytes(201u));
         w.Add((byte)t.Length);
         w.AddRange(t);
-        w.AddRange(BitConverter.GetBytes(1u)); // mapId
+        w.AddRange(BitConverter.GetBytes(205u)); // mapId
         w.Add(0); w.Add(max); w.Add(teamMode); w.Add(limit);
         if (pass is not null) { var pb = new byte[16]; cp949.GetBytes(pass).CopyTo(pb, 0); w.AddRange(pb); }
         return w.ToArray();
@@ -198,6 +198,8 @@ public static partial class SelfTest
         // lockstep 중계: 보낸 사람 포함 전원
         await SendFrameAsync(s2, 10, Req(2000));
         foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 2000, "relay 2000"); Assert(p.Length == 4, "2000 relayed as-is"); }
+        await SendFrameAsync(s, 10, Req(4011, 0x138E, 0x41414141, 0x10000)); // 받는 클라의 임의 주소에 쓰는 값: 아무에게도 가지 않아야 한다
+        await SendFrameAsync(s2, 10, Req(4011, 0x7D2, 0, 5));                 // 남의 번호로 보낸 것
         await SendFrameAsync(s, 10, Req(4011, 0x7D2, 0, 5));
         foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 4011, "relay 4011"); Assert(U32At(p, 12) == 5, "4011 payload intact"); }
 
@@ -217,8 +219,9 @@ public static partial class SelfTest
         world.D1WinFp = ServerSettings.DefaultD1WinFp;
         var shortGameWinner = repo.GetAvatars("newuser")[0];
         byte[] result = [0xC1, 0x0B, 0, 0, (byte)'A', 100, 0, 3, 2, (byte)'A', 40, 0, 3, 1];
+        byte[] forged = [0xC1, 0x0B, 0, 0, (byte)'A', 100, 0, 3, 2, (byte)'A', 100, 0, 3, 1]; // 두 번째 참가자가 자기 진행률을 올려 먼저 보낸다
+        await SendFrameAsync(s2, 10, forged);
         await SendFrameAsync(s, 10, result);
-        await SendFrameAsync(s2, 10, result);
         foreach (var rs in new[] { s, s2 })
         {
             await ExpectAsync(rs, 10, 3003, "result barrier 3003");
@@ -236,7 +239,15 @@ public static partial class SelfTest
                 Assert(avNow.Gp == shortGameWinner.Gp && avNow.Fp == shortGameWinner.Fp, "short game pays neither GP nor FP");
             Assert(U32At(p, 4) == avNow.Gp && p.Length == 10 && BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(8)) == avNow.Fp, "314 [totalGP][totalFP] (client overwrites both)");
         }
-        Assert(world.D1.Town("D1_Ispin_1")[roomNo].Results is { Length: 10 }, "3009 result payload kept (5B x players)");
+        Assert(world.D1.Town("D1_Ispin_1")[roomNo].Results is { Length: 10 } settled && settled[1] == 100 && settled[6] == 40,
+            "3009 compared: a player cannot raise their own progress");
+        Assert(world.Monitoring.Recent().Game.Any(x => x.Reason == "주잔 결과 불일치"), "result mismatch reported to the operator");
+        byte[] honest = [(byte)'A', 100, 0, 3, 2, (byte)'A', 40, 0, 3, 1], cheat = [(byte)'A', 40, 0, 3, 2, (byte)'A', 100, 0, 9, 9];
+        byte[] otherBattles = [(byte)'B', 100, 0, 1, 1, (byte)'A', 40, 0, 1, 0];
+        Assert(Program.D1AgreeResults([cheat, honest, otherBattles]) is { } major && major[1] == 100 && major[6] == 40, "majority result wins");
+        Assert(Program.D1AgreeResults([cheat, honest]) is { } low && low[1] == 40 && low[6] == 40, "no majority -> lowest progress");
+        Assert(Program.D1AgreeResults([cheat, null]) is null && Program.D1AgreeResults([null]) is null, "missing report without majority -> no reward");
+        Assert(ReferenceEquals(Program.D1AgreeResults([honest]), honest), "single human result is used as sent");
 
         // GP 식(클라 결과창과 동일): 맵 197 보너스 20, 2인
         Assert(Program.D1MinSeconds(2) == 180 && Program.D1MinSeconds(3) == 240 && Program.D1MinSeconds(5) == 420 && Program.D1MinSeconds(1) == 180, "GP time threshold = floor(n x 1.5) min");
@@ -350,6 +361,28 @@ public static partial class SelfTest
         p = await ExpectAsync(s, 10, 308, "no bot -> notice 308");
         Assert(ReadCString(p, 8, 64, cp949) == "뺄 봇이 없습니다.", "notice text");
 
+        // 자동 난이도: 봇 덱을 사람의 소환 수치에 맞추고, 사람 덱이 바뀔 때만 다시 고른다
+        var human = room.Slots[0]!;
+        var (oldDifficulty, oldCost) = (world.D1BotDifficulty, human.Cost);
+        world.D1BotDifficulty = ServerConfig.D1BotAuto;
+        human.Cost = 200;
+        await SendFrameAsync(s, 10, Chat("/봇 추가"));
+        await ExpectAsync(s, 10, 301, "auto bot joins");
+        await ExpectAsync(s, 10, 306, "auto bot ready");
+        await ExpectAsync(s, 10, 306, "auto bot cost");
+        var auto = room.Slots[1]!;
+        Assert(auto.Cost is >= 180 and <= 200 && auto.MatchedCost == 200, "auto bot matches the human deck cost");
+        human.Cost = 460; // 설정한 목표(400)보다 높아도 사람을 따라간다
+        await Program.D1MatchBotsAsync(room, world);
+        p = await ExpectAsync(s, 10, 306, "auto bot deck follows the human");
+        Assert(p[4] == 1 && U32At(p, 5) == 2 && U16At(p, 9) == auto.Cost && auto.Cost is > 400 and <= 460, "306 [bot][2][new cost]");
+        await Program.D1MatchBotsAsync(room, world); // 그대로면 아무것도 보내지 않는다(다음 프레임이 302)
+        human.Cost = 0;
+        await Program.D1MatchBotsAsync(room, world);
+        await SendFrameAsync(s, 10, Chat("/봇 빼기"));
+        await ExpectAsync(s, 10, 302, "auto bot leaves without another deck change");
+        (world.D1BotDifficulty, human.Cost) = (oldDifficulty, oldCost);
+
         await SendFrameAsync(s, 10, Chat("/봇 추가"));
         p = await ExpectAsync(s, 10, 301, "bot re-added");
         botId = U32At(p, 4);
@@ -405,6 +438,48 @@ public static partial class SelfTest
         await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
         await SendFrameAsync(s, 10, Req(2000));
         await ExpectAsync(s, 10, 2000, "human roll relayed, no bot 3006");
+
+        // 시작 손패: MSVC rand 의 알려진 값(seed 1 → 41, 18467, 6334)과 CRD.pak 의 비중으로 손으로 구한 카드
+        var items = DiceItems.Load(ServerConfig.Load().ClientDir, cp949);
+        Assert(items.Count == 21 && items.Sum(c => c.Weight) == 64 && items[7] is { Name: "어빌리티 25", Type: 8 }, "item cards from CRD.pak");
+        Assert(DiceItems.DealStartingHands(1, 2, items) is [[13, 1, 9], { Count: 3 }], "starting hand matches the client's deal");
+        Assert(DiceItems.DealStartingHands(1, 1, []) is [{ Count: 0 }] && DiceItems.Load("Z:/none", cp949).Count == 0, "no item file -> no hands");
+        Assert(room.BotHands is [{ Count: 0 }, _], "only bots have tracked hands");
+
+        // 봇 아이템: 차례 시작에서 4006 → 모두 3005 → 3006
+        var (oldItems, oldCards, oldChance) = (world.D1BotItems, world.DiceItemCards, Program.D1BotItemChance);
+        (world.D1BotItems, world.DiceItemCards, Program.D1BotItemChance) = (true, items, 1.0);
+        async Task TurnAsync(uint kind, uint idx)
+        {
+            await SendFrameAsync(s, 10, Req(3004, kind, idx));
+            await ExpectAsync(s, 10, 3003, $"barrier kind {kind} turn {idx}");
+            if (room.NextSyncMs is not null) room.NextSyncMs = long.MaxValue; // 3015 가 끼어들지 않게
+            await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        }
+        room.BotHands = [[], [0, 7, 13, 18]]; // 전투용, 어빌리티 +25, 저주, 상대 -25
+        await TurnAsync(0x11, 1);
+        await ExpectAsync(s, 10, 3006, "no item before the first turn has passed");
+        await TurnAsync(0x11, 0);
+        await TurnAsync(0x11, 1);
+        p = await ExpectAsync(s, 10, 4006, "bot uses an item");
+        Assert(p.Length == 12 && U32At(p, 4) == 1 && U32At(p, 8) == 1 && room.BotHands[1] is [0, 13, 18], "4006 [bot][hand 1], later cards shift");
+        await SendFrameAsync(s, 10, Req(3005, 1));
+        await ExpectAsync(s, 10, 3003, "item effect barrier");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        await ExpectAsync(s, 10, 3006, "bot rolls after the item, one item per turn");
+        await TurnAsync(7, 1);
+        await ExpectAsync(s, 10, 3006, "no item at a choice");
+        await TurnAsync(0x11, 1);
+        p = await ExpectAsync(s, 10, 4006, "second item");
+        Assert(U32At(p, 8) == 2 && room.BotHands[1] is [0, 13], "4006 [bot][hand 2]");
+        await SendFrameAsync(s, 10, Req(3005, 1));
+        await ExpectAsync(s, 10, 3003, "second item barrier");
+        await TurnAsync(0x11, 1);
+        await ExpectAsync(s, 10, 3006, "no usable card left");
+        await SendFrameAsync(s, 10, Req(3005, 0));
+        await ExpectAsync(s, 10, 3003, "human item barrier");
+        await Program.TickD1Async(world, DateTimeOffset.UtcNow + Program.D1BotDelay + TimeSpan.FromSeconds(1));
+        (world.D1BotItems, world.DiceItemCards, Program.D1BotItemChance) = (oldItems, oldCards, oldChance);
 
         await SendFrameAsync(s, 10, Chat("/봇 빼기"));
         p = await ExpectAsync(s, 10, 308, "bot change during game refused");

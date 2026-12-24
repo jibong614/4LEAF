@@ -16,11 +16,12 @@ function Get-LimeHash([string]$Path) {
 
 $before = Get-LimeHash $dll
 $expected = if ($Restore) { $original } else { $fixed }
-if (($before -eq $fixed -or (Test-Path -LiteralPath $backup)) -and (!(Test-Path -LiteralPath $backup -PathType Leaf) -or (Get-LimeHash $backup) -ne $original)) {
+if (($before -eq $fixed -or ($Restore -and $before -ne $original) -or (Test-Path -LiteralPath $backup)) -and (!(Test-Path -LiteralPath $backup -PathType Leaf) -or (Get-LimeHash $backup) -ne $original)) {
     throw "Invalid or missing original backup: $backup"
 }
 if ($before -eq $expected) { 'Lime.dll is already in the requested state.'; return }
-if ($before -notin @($original, $fixed)) { throw "Unknown Lime.dll version: $before" }
+$known = $before -in @($original, $fixed)
+if (!$known -and !$Restore) { throw "Unknown Lime.dll version: $before" }
 $exe = Join-Path $root '4Leaf.exe'
 $running = Get-Process -Name 4Leaf -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
 if ($running -and !$WaitForExit) {
@@ -69,6 +70,8 @@ try {
         }
     }
     if ((Get-LimeHash $dll) -ne $before) { throw 'Lime.dll changed during patching.' }
+    # -Restore also replaces an unrecognized file, but keeps a copy of it.
+    if (!$known) { [IO.File]::Copy($dll, "$dll.unknown", $true) }
     [IO.File]::Replace($tempFile, $dll, [System.Management.Automation.Language.NullString]::Value)
     "Lime.dll updated. SHA256: $expected. Original: $backup"
 } finally {

@@ -234,6 +234,8 @@ id 64~100은 이름 `/`인 빈 레코드. 가격 필드 없음.
 
 ## 5. 현재 Program.cs / ItemCatalog.cs 와의 불일치
 
+> 초기 분석 때 옛 서버 코드와 비교한 목록이며 대부분 이후에 반영했다. 줄 번호와 "미처리·미구현" 표시는 현재 코드와 다르다. 현재 상태는 [CLIENT_ANALYSIS.md](../../CLIENT_ANALYSIS.md) §5 를 본다.
+
 1. **상점별 op 번호 차이 무시** (`HandleShopPacketAsync`가 4개 상점을 같은 표로 처리).
    - 서버: op3=판매(itemId), op4=구매. 실제: Dress op3=중고가 문의, op4=구매, op5=판매(u8 slot) / Acc·Hair op3=구매, op4=판매(u8 slot), op5=중고가 문의.
    - 결과: Acc/Hair에서 구매 버튼이 서버에선 "판매"로, 판매(op4, 5B)는 길이 8 미만이라 무시됨. Dress에서 중고가 문의(op3)만 눌러도 **아이템이 실제로 팔리고 250GP 지급**.

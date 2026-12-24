@@ -48,8 +48,17 @@ public static partial class SelfTest
         Assert(gpPush.Length == 16 && U32At(gpPush, 4) == 6 && U32At(gpPush, 8) == 1 && U32At(gpPush, 12) == 5,
             "online avatar receives GP delta only");
         Assert((await Do(new("setAvatar") { AvatarId = me.Avatar.Id, Gp = myGp })).Ok, "admin setAvatar restore");
+        // 알림을 보낼 소켓이 이미 닫혔어도 저장은 성공으로 답한다
+        var closed = new MemoryStream();
+        closed.Dispose();
+        var gone = new ClientSession { SessionId = 900001, Stream = closed, AccountId = "admtest", Avatar = now };
+        world.Sessions[gone.SessionId] = gone;
+        var saved = await Do(new("setAvatar") { AvatarId = av.Id, Gp = 123460 });
+        world.Sessions.TryRemove(gone.SessionId, out _);
+        Assert(saved.Ok && repo.GetAvatars("admtest")[0].Gp == 123460, "admin setAvatar succeeds even if the GP push fails");
+        Assert((await Do(new("setAvatar") { AvatarId = av.Id, Gp = 123456 })).Ok, "admin setAvatar restore fixture");
         Assert(!(await Do(new("setAvatar") { AvatarId = av.Id, Fp = 70000 })).Ok && !(await Do(new("setAvatar") { AvatarId = -1, Gp = 1 })).Ok, "admin setAvatar refusals");
-        Assert((await Do(new("setPassword") { Account = "admtest", Password = "n3wPw" })).Ok && repo.GetAccount("admtest")!.Password == "n3wPw", "admin setPassword");
+        Assert((await Do(new("setPassword") { Account = "admtest", Password = "n3wPw" })).Ok && repo.VerifyPassword("admtest", "n3wPw") && !repo.VerifyPassword("admtest", "s3cretPw!"), "admin setPassword");
         Assert(!(await Do(new("setPassword") { Account = "admtest", Password = "한글" })).Ok && !(await Do(new("setPassword") { Account = "admtest", Password = new string('a', 16) })).Ok, "admin setPassword refusals");
 
         var list = await Do(new("accounts"));
@@ -91,6 +100,23 @@ public static partial class SelfTest
         Assert(overlapping.Find("긴단어와 길고긴단어") is ("길고긴단어", 5), "monitor: matching preserves configured order and excerpt offset");
         Program.ApplyLiveSettings(world, ServerConfig.From(new()));
         Assert((await Do(new("deleteAccount") { Account = "admtest" })).Ok && !repo.AccountExists("admtest") && repo.GetAvatars("admtest").Count == 0, "admin deleteAccount");
+
+        // 범위를 벗어난 설정 값
+        var limits = ServerConfig.From(new()
+        {
+            D1MapBonuses = new() { [197] = int.MaxValue, [200] = -5 }, D1BotDifficulty = 9,
+            Tuning = new() { SeminarCapacity = 4, SeminarBonusMinMembers = 9 },
+        });
+        Assert(limits.D1MapBonuses[197] == ServerConfig.MaxD1MapBonus && limits.D1MapBonuses[200] == 0 && limits.D1BotDifficulty == ServerConfig.D1BotAuto,
+            "dice settings clamped");
+        Assert(limits.Tuning.SeminarBonusMinMembers == 4 && new ServerTuning { SeminarBonusMinMembers = 1 }.Normalized().SeminarBonusMinMembers == 2,
+            "seminar bonus needs at least two members and fits the capacity");
+
+        // 상품별 가격은 저장하면 바로 적용된다
+        var oldPrices = world.ShopPrices;
+        Program.ApplyLiveSettings(world, ServerConfig.From(new() { ShopPrices = new() { [0x1006F] = 321, [0x10070] = 0 } }));
+        Assert(world.ShopPrices.Count == 1 && world.ShopPrices[0x1006F] == 321, "item prices apply without restart");
+        world.ShopPrices = oldPrices;
 
         // 설정
         string oldNews = world.News;

@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Runtime.CompilerServices;
 
 namespace FourLeafServer;
 
@@ -145,6 +144,7 @@ public static partial class Program
 
     /// <summary>
     /// 가방에 기본 교복이 전혀 없는 아바타(신규 생성 또는 기존 빈 가방)에게 성별·계절에 맞는 교복을 지급·장착한다.
+    /// 교복은 팔 수 있으므로 아바타당 한 번만 준다. 다시 주면 팔고 받기를 되풀이해 GP 를 끝없이 만들 수 있다.
     /// </summary>
     internal static AvatarRecord EnsureSeasonalUniform(AvatarRecord av, GameRepository repo, int? month = null)
     {
@@ -155,18 +155,16 @@ public static partial class Program
             .Concat(MaleSummerUniform).Concat(FemaleSummerUniform)
             .Select(id => 0x10000u | id).ToHashSet();
         if (bag.Any(b => b is not null && allUniformKeys.Contains(b.ItemId)))
+        {
+            repo.GrantUniformOnce(av.Id, [], false); // 이미 받은 것으로 기록
             return av;
+        }
 
         bool equip = !bag.Any(b => b is { IsEquipped: true } && b.ItemId >> 16 == 1);
-        foreach (uint itemId in uniform)
-        {
-            int slot = Array.FindIndex(bag, b => b is null);
-            if (slot < 0) break;
-            uint key = 0x10000u | itemId;
-            long rowId = repo.AddAvatarItem(av.Id, key, slot, 1, equip);
-            bag[slot] = new AvatarItemRecord(rowId, av.Id, key, slot, 1, equip);
-        }
-        return SyncBagAndEquipBlobs(av, repo);
+        var free = Enumerable.Range(0, bag.Length).Where(i => bag[i] is null);
+        var items = uniform.Zip(free, (id, slot) => (Key: 0x10000u | id, Slot: slot)).ToList();
+        if (items.Count == 0) return av; // 가방이 가득 차 있으면 자리가 난 뒤에 준다
+        return repo.GrantUniformOnce(av.Id, items, equip) ? SyncBagAndEquipBlobs(av, repo) : av;
     }
 
     /// <summary>장착 마스크 적용. 반환: 0 성공, 그 외 클라 오류 코드(0x12C 더 이상 장착 불가, 6 거부).</summary>
@@ -191,80 +189,4 @@ public static partial class Program
         session.Avatar = SyncBagAndEquipBlobs(session.Avatar, repo);
         return 0;
     }
-
-    // ───────────────────────── 가격 / 상점 진열 ─────────────────────────
-    // DSItemInfo/CSItemInfo 에는 가격·재고·시리즈 필드가 없다 → 서버 규칙으로 정한다.
-
-    private static readonly uint[] TypeBasePrice = [0, 2000, 500, 700, 800, 1200, 1000, 600, 1500, 500];
-
-    internal static uint PriceOf(CatalogItem i, ServerTuning tuning)
-    {
-        uint basePrice = i.SubType < TypeBasePrice.Length ? TypeBasePrice[i.SubType] : 800;
-        return (uint)(basePrice * (long)tuning.ShopClothingBasePercent / 100
-            + (i.ItemId % 5) * (long)tuning.ShopClothingVariantGp);
-    }
-
-    internal static uint PriceOf(CatalogCard c, ServerTuning tuning)
-    {
-        int basePrice = c.SubType == 0 ? tuning.ShopBasicCardGp : tuning.ShopOtherCardGp;
-        return (uint)Math.Min(2_000_000_000L, basePrice + Math.Max(0, (int)c.Summon) * (long)tuning.ShopCardSummonGp
-            + (c.CardId % 5) * (long)tuning.ShopCardVariantGp);
-    }
-
-    internal static uint UsedPrice(uint price, ServerTuning tuning)
-        => (uint)(price * (long)tuning.ShopBuybackPercent / 100);
-
-    internal const uint ShopStock = 99;
-
-    /// <summary>시리즈 코드 진열 순서 (클라 버튼 순). 의상은 클래식 8 + 모던 4 시리즈에 같은 부위 아이템을 돌려 나눈다.</summary>
-    internal static readonly int[] DressClassicSeries = [1, 2, 3, 4, 5, 6, 10, 12];
-    internal static readonly int[] DressModernSeries = [7, 8, 9, 11];
-    internal static readonly int[] AllDressSeries = [.. DressClassicSeries, .. DressModernSeries];
-    internal static readonly int[] HairSeries = [1, 7, 8, 9, 12, 11];
-    // 원본 진열표가 없는 항목은 기존 순서를 유지하고, 이름으로 구분할 수 있는 묶음은 같은 탭에 둔다.
-    internal static int ShopSeries(CatalogItem item, int index)
-    {
-        string name = item.Name;
-        if (name.StartsWith("교복")) return 8;
-        if (name.StartsWith("산타") || name.StartsWith("루돌프") || name.Contains("성탄") || name.StartsWith("축구유니폼")) return 11;
-        string prefix = name.Split(' ', 2)[0];
-        if (prefix is "칼린츠" or "페르난" or "로프마" or "아도라" or "쥬클레시아" or "첼시" or "카를로스" or "리엔") return 12;
-        if (item.SubType == 3) return HairSeries[index % HairSeries.Length];
-        if (prefix is "드라우프닐" or "카자" or "로빈" or "기쉬네" or "흑태자") return 1;
-        if (prefix is "경찰" or "의사" or "간호사" or "요리사" or "군인") return 9;
-        return AllDressSeries[index % AllDressSeries.Length];
-    }
-
-    internal static int AccessoryTab(CatalogItem item)
-    {
-        if (item.SubType == 8) return 17;
-        string name = item.Name;
-        if (name.Contains("축구") || name.Contains("야구") || name.Contains("테니스") || name.Contains("농구")) return 15;
-        if (name.Contains("산타") || name.Contains("루돌프") || name.Contains("성탄") || name.Contains("연등") ||
-            name.Contains("성년축하") || name.Contains("태극기") || name.Contains("윷가락") || name.StartsWith("제기")) return 11;
-        if (name.Contains("학생") || name.Contains("가방") || name.Contains("교복") || name.Contains("책") || name.Contains("연필")) return 14;
-        if (name.Contains("인형") || name.Contains("우산") || name.Contains("마스크") || name.Contains("담뱃대")) return 13;
-        return 16;
-    }
-
-    internal sealed class ShopData
-    {
-        public readonly Dictionary<uint, int> IndexInType = new();
-        public readonly Dictionary<byte, List<CatalogItem>> ByType = new();
-
-        public ShopData(ItemCatalog catalog)
-        {
-            foreach (var g in catalog.AllItems.Where(i => i.ItemId != 0 && i.Name != "무효 아이템").GroupBy(i => i.SubType))
-            {
-                var list = g.OrderBy(i => i.ItemId).ToList();
-                ByType[g.Key] = list;
-                for (int k = 0; k < list.Count; k++) IndexInType[list[k].ItemId] = k;
-            }
-        }
-
-        public List<CatalogItem> Type(byte t) => ByType.TryGetValue(t, out var l) ? l : [];
-    }
-
-    private static readonly ConditionalWeakTable<ItemCatalog, ShopData> ShopDataCache = new();
-    internal static ShopData ShopDataOf(ItemCatalog c) => ShopDataCache.GetValue(c, cat => new ShopData(cat));
 }

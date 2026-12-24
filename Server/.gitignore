@@ -3,6 +3,7 @@ obj/
 4leaf.db
 4leaf.db-shm
 4leaf.db-wal
+*.key
 *.user
 *.suo
 

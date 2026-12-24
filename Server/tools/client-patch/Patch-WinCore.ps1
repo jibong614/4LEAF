@@ -55,11 +55,14 @@ if (-not (Test-Path -LiteralPath $bak -PathType Leaf) -or (Get-Sha $bak) -ne $Or
         throw "유효한 WinCore.dll 원본 백업을 확인하세요: $bak 또는 $legacy"
     }
 }
-if ($sha -ne $OrigSha -and $sha -ne $PatchSha -and $PrevPatchShas -notcontains $sha) {
+$known = $sha -eq $OrigSha -or $sha -eq $PatchSha -or $PrevPatchShas -contains $sha
+if (-not $known -and -not $Restore) {
     throw "지원하지 않는 WinCore.dll 버전입니다: $sha"
 }
 if ($Restore) {
     if ($sha -eq $OrigSha -or $CheckOnly) { return }
+    # 모르는 파일도 원본 백업으로 되돌린다. 지금 파일은 따로 남긴다
+    if (-not $known) { Copy-Item -LiteralPath $dll -Destination "$dll.unknown" -Force }
     Copy-Item -LiteralPath $bak -Destination $dll -Force
     "WinCore.dll 을 원본으로 되돌렸다 ($bak)"
     return

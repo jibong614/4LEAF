@@ -85,8 +85,9 @@ public static partial class SelfTest
         string tempDb = Path.Combine(Path.GetTempPath(), $"4leaf_test_{Guid.NewGuid():N}.db");
         Console.WriteLine($"[SelfTest] Starting SQLite test DB: {tempDb}");
 
+        PasswordHash.Iterations = 1000; // 시험만 빠르게
         var sqlite = new SqliteDb(tempDb);
-        var repo = new GameRepository(sqlite);
+        var repo = new GameRepository(sqlite, tempDb + ".key");
         repo.CreateAccount("test", "1234", "테스터", Gender.Unknown, "Q", "A");
         repo.CreateAvatar("test", 1, "test", 10, 10000, 500);
 
@@ -591,13 +592,19 @@ public static partial class SelfTest
 
             cli.Close();
             await acceptTask;
+
+            // 23~26. 저장 보호와 악의적인 클라이언트 — SelfTest.Security.cs
+            TestDataProtection();
+            await TestLoginGuardAsync(repo);
+            TestDiceRelayRules();
+            await RunHostileClientTestAsync(cp949);
             Console.WriteLine("\n[ALL SELF-TESTS PASSED!]");
         }
         finally
         {
             listener.Stop();
             sqlite.Dispose();
-            foreach (var f in new[] { tempDb, tempDb + "-wal", tempDb + "-shm" })
+            foreach (var f in new[] { tempDb, tempDb + "-wal", tempDb + "-shm", tempDb + ".key" })
                 try { if (File.Exists(f)) File.Delete(f); } catch { }
         }
     }

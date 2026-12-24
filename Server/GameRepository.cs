@@ -1,8 +1,9 @@
-﻿namespace FourLeafServer;
+﻿using System.Text;
+
+namespace FourLeafServer;
 
 public sealed record AccountRecord(
     string Id,
-    string Password,
     string RealName,
     string HintQuestion,
     string HintAnswer,
@@ -79,11 +80,141 @@ public sealed record MemoRecord(
 public sealed class GameRepository
 {
     private readonly SqliteDb _db;
+    private readonly FieldCipher _cipher;
 
-    public GameRepository(SqliteDb db)
+    /// <param name="newKey">키를 잃어버린 DB 를 다시 쓰기 위해, 풀 수 없는 개인정보를 비우고 새 키로 시작한다.</param>
+    public GameRepository(SqliteDb db, string keyPath, bool newKey = false)
     {
         _db = db;
         InitSchema();
+        _cipher = OpenCipher(keyPath, newKey);
+        ProtectStoredData(keyPath);
+    }
+
+    // ───────────────────────── 저장 보호 ─────────────────────────
+
+    private static string AccountContext(string column, string id) => $"accounts.{column}|{id.ToLowerInvariant()}";
+    private static string MemoContext(string sender, string receiver) => $"memos.content|{sender}|{receiver}";
+
+    private object SealText(string? text, string context) => string.IsNullOrEmpty(text) ? "" : _cipher.Seal(Encoding.UTF8.GetBytes(text), context);
+    private byte[]? SealBytes(byte[]? data, string context) => data is not { Length: > 0 } ? data : _cipher.Seal(data, context);
+    private string OpenText(object? stored, string context) => stored is byte[] b && OpenBytes(b, context) is { } plain ? Encoding.UTF8.GetString(plain) : "";
+
+    private byte[]? OpenBytes(object? stored, string context)
+    {
+        if (stored is not byte[] { Length: > 0 } data) return null;
+        var plain = _cipher.Open(data, context);
+        if (plain is null) Console.WriteLine($"[DB] 손상된 값이라 비워 둔 것으로 처리합니다: {Program.LogText(context)}");
+        return plain;
+    }
+
+    /// <summary>키 파일을 연다. 이미 암호화된 DB 인데 키가 없거나 다르면 새 키를 몰래 만들지 않고 멈춘다.</summary>
+    private FieldCipher OpenCipher(string keyPath, bool newKey)
+    {
+        const string context = "meta.key_check";
+        var check = _db.Query("SELECT value FROM meta WHERE name = 'key_check';").SingleOrDefault()?["value"] as byte[];
+        var cipher = FieldCipher.Load(keyPath);
+        bool usable = check is null || cipher?.Open(check, context) is not null;
+        if (usable && newKey && check is not null) throw new DataKeyException("지금 키로 DB 를 열 수 있어 새 키가 필요하지 않습니다. --new-key 없이 시작하세요.");
+        if (!usable)
+        {
+            if (!newKey)
+                throw new DataKeyException((cipher is null ? $"DB 가 암호화돼 있는데 키 파일이 없습니다: {keyPath}" : $"이 키 파일로는 DB 를 풀 수 없습니다: {keyPath}")
+                    + "\nDB 를 옮겼다면 원래 PC 의 키 파일도 같은 자리에 복사해야 합니다."
+                    + "\n키를 영영 잃어버렸다면 서버를 --new-key 로 한 번 실행하세요. 계정·비밀번호·아바타는 남고, 실명·힌트·프로필·쪽지 내용은 지워집니다.");
+            cipher ??= FieldCipher.Create(keyPath);
+            _db.Transaction(() =>
+            {
+                _db.Exec("""
+                    UPDATE accounts SET real_name = '', hint_question = '', hint_answer = '', reg_info = NULL, profile_blob = NULL;
+                    DELETE FROM memos;
+                    DELETE FROM meta WHERE name = 'key_check';
+                    """);
+                return true;
+            });
+            Console.WriteLine("[DB] 풀 수 없는 실명·힌트·프로필·쪽지를 비우고 새 키로 시작합니다.");
+            check = null;
+        }
+        if (check is null)
+        {
+            cipher ??= FieldCipher.Create(keyPath);
+            _db.Execute("INSERT INTO meta (name, value) VALUES ('key_check', ?);", cipher.Seal("4leaf"u8, context));
+        }
+        return cipher!;
+    }
+
+    private int DataVersion
+    {
+        get => Convert.ToInt32(_db.Query("PRAGMA user_version;")[0]["user_version"]);
+        set => _db.Exec($"PRAGMA user_version = {value};");
+    }
+
+    /// <summary>
+    /// 평문으로 남은 값을 보호된 형식으로 바꾼다(예전 DB, 또는 예전 서버가 나중에 더 쓴 행).
+    /// user_version: 0 = 바꾸기 전, 1 = 바꿨지만 파일에 평문 흔적이 남았을 수 있음, 2 = 파일까지 정리함.
+    /// </summary>
+    private void ProtectStoredData(string keyPath)
+    {
+        bool legacy = DataVersion == 0;
+        // 새 형식의 표식은 옛 값(사용자가 쓴 프로필)에도 우연히 있을 수 있으므로, 처음 바꿀 때는 표식을 보지 않는다
+        bool PlainBlob(object? v) => v is byte[] { Length: > 0 } b && (legacy || !FieldCipher.IsSealed(b));
+        static bool PlainText(object? v) => v is string { Length: > 0 };
+
+        int changed = _db.Transaction(() =>
+        {
+            int n = 0;
+            foreach (var r in _db.Query("SELECT id, real_name, hint_question, hint_answer, reg_info, profile_blob FROM accounts;"))
+            {
+                string id = (string)r["id"]!;
+                foreach (string column in new[] { "real_name", "hint_question", "hint_answer", "reg_info", "profile_blob" })
+                {
+                    object? old = r[column];
+                    bool text = PlainText(old);
+                    if (!text && !(column is "reg_info" or "profile_blob" && PlainBlob(old))) continue;
+                    byte[] plain = text ? Encoding.UTF8.GetBytes((string)old!) : (byte[])old!;
+                    string context = AccountContext(column, id);
+                    _db.Execute($"UPDATE accounts SET {column} = ? WHERE id = ?;", _cipher.Seal(plain, context), id);
+                    var back = _db.Query($"SELECT {column} AS v FROM accounts WHERE id = ?;", id)[0]["v"] as byte[];
+                    if (back is null || _cipher.Open(back, context) is not { } opened || !opened.AsSpan().SequenceEqual(plain))
+                        throw new InvalidOperationException("개인정보 암호화 확인에 실패해 DB 를 바꾸지 않았습니다.");
+                    n++;
+                }
+            }
+            foreach (var r in _db.Query("SELECT id, sender_name, receiver_name, content FROM memos WHERE typeof(content) = 'text' AND content <> '';"))
+            {
+                _db.Execute("UPDATE memos SET content = ? WHERE id = ?;",
+                    SealText((string)r["content"]!, MemoContext((string)r["sender_name"]!, (string)r["receiver_name"]!)), r["id"]);
+                n++;
+            }
+            if (legacy || n > 0) DataVersion = 1;
+            return n;
+        });
+
+        // 해시는 일부러 느리다. 계정이 많아도 중간에 끊긴 데서 이어 가도록 나눠 저장한다
+        var plainPasswords = _db.Query("SELECT id, password FROM accounts;")
+            .Select(r => (Id: (string)r["id"]!, Password: r["password"] as string ?? "")).Where(a => !PasswordHash.IsHash(a.Password)).ToArray();
+        if (plainPasswords.Length > 0)
+        {
+            Console.WriteLine($"[DB] 계정 {plainPasswords.Length}개의 비밀번호를 해시로 바꾸는 중입니다...");
+            DataVersion = 1;
+        }
+        foreach (var batch in plainPasswords.Chunk(64))
+        {
+            var hashed = batch.AsParallel().Select(a => (a.Id, Hash: PasswordHash.Create(a.Password))).ToArray();
+            _db.Transaction(() =>
+            {
+                foreach (var (id, hash) in hashed) _db.Execute("UPDATE accounts SET password = ? WHERE id = ?;", hash, id);
+                return hashed.Length;
+            });
+        }
+
+        if (DataVersion != 1) return;
+        _db.Exec("VACUUM;");
+        _db.Exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        DataVersion = 2;
+        if (changed > 0 || plainPasswords.Length > 0)
+            Console.WriteLine($"[DB] 비밀번호 {plainPasswords.Length}개를 해시로, 개인정보 {changed}건을 암호문으로 바꾸고 평문 흔적을 지웠습니다.");
+        Console.WriteLine($"[DB] 암호화 키 파일: {keyPath} (DB 와 함께 백업하세요)");
     }
 
     private void InitSchema()
@@ -145,6 +276,11 @@ CREATE TABLE IF NOT EXISTS point_logs (
 );
 CREATE INDEX IF NOT EXISTS ix_point_logs_created_at ON point_logs(created_at);
 
+CREATE TABLE IF NOT EXISTS meta (
+    name  TEXT PRIMARY KEY,
+    value BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS memos (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     sender_name   TEXT NOT NULL,
@@ -160,6 +296,7 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "total_seconds", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "gender", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "last_attendance_kst", "TEXT");
+        EnsureColumn("avatars", "uniform_granted", "INTEGER NOT NULL DEFAULT 0");
         EraseStoredSsn();
     }
 
@@ -216,7 +353,7 @@ CREATE TABLE IF NOT EXISTS memos (
             .Select(r =>
             {
                 string id = (string)r["id"]!;
-                return new AdminAccount(id, (string)(r["real_name"] ?? ""),
+                return new AdminAccount(id, OpenText(r["real_name"], AccountContext("real_name", id)),
                     L(r["gender"]) switch { Gender.Male => "남", Gender.Female => "여", _ => "" },
                     L(r["login_count"]), L(r["total_seconds"]), T(r["created_unix"]), T(r["last_login_unix"]),
                     online.Contains(id), avatars[id].ToList());
@@ -284,6 +421,17 @@ CREATE TABLE IF NOT EXISTS memos (
         return rows.Count > 0;
     }
 
+    /// <summary>
+    /// 클라가 ID 로 쓰는 앞 15바이트가 같은 이름이 이미 있는지. 겹치면 방장 확인·쪽지·귓속말에서 두 사람을 구분할 수 없다.
+    /// </summary>
+    public bool AvatarIdTaken(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string id = Program.TruncateCp949(name, 15);
+        return _db.Query("SELECT name FROM avatars WHERE substr(name, 1, length(?)) = ? COLLATE NOCASE;", id, id)
+            .Any(r => string.Equals(Program.TruncateCp949((string)r["name"]!, 15), id, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>아바타 이름으로 소유 계정 ID를 찾는다(회원 검색·프로필 조회 보조).</summary>
     public string? FindAccountIdByAvatarName(string name)
     {
@@ -295,18 +443,23 @@ CREATE TABLE IF NOT EXISTS memos (
     public AccountRecord? GetAccount(string id)
     {
         var rows = _db.Query(
-            "SELECT id, password, real_name, hint_question, hint_answer, max_slots FROM accounts WHERE id = ? LIMIT 1;",
+            "SELECT id, real_name, hint_question, hint_answer, max_slots FROM accounts WHERE id = ? LIMIT 1;",
             id);
         if (rows.Count == 0) return null;
         var r = rows[0];
+        string key = (string)r["id"]!;
         return new AccountRecord(
-            Id: (string)(r["id"] ?? ""),
-            Password: (string)(r["password"] ?? ""),
-            RealName: (string)(r["real_name"] ?? ""),
-            HintQuestion: (string)(r["hint_question"] ?? ""),
-            HintAnswer: (string)(r["hint_answer"] ?? ""),
+            Id: key,
+            RealName: OpenText(r["real_name"], AccountContext("real_name", key)),
+            HintQuestion: OpenText(r["hint_question"], AccountContext("hint_question", key)),
+            HintAnswer: OpenText(r["hint_answer"], AccountContext("hint_answer", key)),
             MaxSlots: Convert.ToInt32(r["max_slots"] ?? 3L));
     }
+
+    /// <summary>비밀번호 확인. 일부러 느리므로(수백 ms) 접속 처리 중에는 <see cref="LoginGuard"/> 를 거쳐 부른다.</summary>
+    public bool VerifyPassword(string id, string password)
+        => _db.Query("SELECT password FROM accounts WHERE id = ? LIMIT 1;", id).SingleOrDefault()?["password"] is string stored
+           && PasswordHash.Verify(password, stored);
 
     public void TouchLogin(string id)
     {
@@ -319,7 +472,9 @@ CREATE TABLE IF NOT EXISTS memos (
         _db.Execute(
             @"INSERT INTO accounts (id, password, real_name, gender, hint_question, hint_answer, max_slots, reg_info)
               VALUES (?, ?, ?, ?, ?, ?, 3, ?);",
-            id, password, realName, gender, hintQ, hintA, regInfo);
+            id, PasswordHash.Create(password), SealText(realName, AccountContext("real_name", id)), gender,
+            SealText(hintQ, AccountContext("hint_question", id)), SealText(hintA, AccountContext("hint_answer", id)),
+            SealBytes(regInfo, AccountContext("reg_info", id)));
     }
 
     /// <summary>사무실(회원 검색·내 정보 수정)용 계정 상세.</summary>
@@ -334,14 +489,15 @@ CREATE TABLE IF NOT EXISTS memos (
         if (rows.Count == 0) return null;
         var r = rows[0];
         static long L(object? v) => v is null || v is DBNull ? 0 : Convert.ToInt64(v);
+        string key = (string)r["id"]!;
         return new AccountProfile(
-            Id: (string)(r["id"] ?? ""),
-            RealName: (string)(r["real_name"] ?? ""),
+            Id: key,
+            RealName: OpenText(r["real_name"], AccountContext("real_name", key)),
             Gender: (int)L(r["gender"]),
-            HintQuestion: (string)(r["hint_question"] ?? ""),
-            HintAnswer: (string)(r["hint_answer"] ?? ""),
-            RegInfo: r["reg_info"] as byte[],
-            ProfileBlob: r["profile_blob"] as byte[],
+            HintQuestion: OpenText(r["hint_question"], AccountContext("hint_question", key)),
+            HintAnswer: OpenText(r["hint_answer"], AccountContext("hint_answer", key)),
+            RegInfo: OpenBytes(r["reg_info"], AccountContext("reg_info", key)),
+            ProfileBlob: OpenBytes(r["profile_blob"], AccountContext("profile_blob", key)),
             LoginCount: (uint)L(r["login_count"]),
             TotalSeconds: (uint)L(r["total_seconds"]),
             CreatedUnix: (uint)L(r["created_unix"]),
@@ -350,12 +506,14 @@ CREATE TABLE IF NOT EXISTS memos (
 
     public void UpdateProfile(string id, byte[] profileBlob, string hintQ, string hintA)
     {
-        _db.Execute("UPDATE accounts SET profile_blob = ?, hint_question = ?, hint_answer = ? WHERE id = ?;", profileBlob, hintQ, hintA, id);
+        _db.Execute("UPDATE accounts SET profile_blob = ?, hint_question = ?, hint_answer = ? WHERE id = ?;",
+            SealBytes(profileBlob, AccountContext("profile_blob", id)), SealText(hintQ, AccountContext("hint_question", id)),
+            SealText(hintA, AccountContext("hint_answer", id)), id);
     }
 
     public void UpdatePassword(string id, string password)
     {
-        _db.Execute("UPDATE accounts SET password = ? WHERE id = ?;", password, id);
+        _db.Execute("UPDATE accounts SET password = ? WHERE id = ?;", PasswordHash.Create(password), id);
     }
 
     public void AddPlaySeconds(string id, uint seconds)
@@ -445,6 +603,20 @@ CREATE TABLE IF NOT EXISTS memos (
             avatarId, (long)itemId, pos, subType, isEquipped ? 1 : 0);
     }
 
+    /// <summary>
+    /// 기본 교복을 아바타당 한 번만 지급한다. 지급 기록과 아이템 추가를 한 트랜잭션에 넣는다.
+    /// items 가 비어 있으면 이미 가진 것으로 보고 기록만 남긴다. 반환: 이번에 지급했는지.
+    /// </summary>
+    public bool GrantUniformOnce(long avatarId, IReadOnlyList<(uint Key, int Slot)> items, bool equip)
+        => _db.Transaction(() =>
+        {
+            var row = _db.Query("SELECT uniform_granted FROM avatars WHERE id = ?;", avatarId).SingleOrDefault();
+            if (row is null || Convert.ToInt32(row["uniform_granted"]) != 0) return false;
+            foreach (var (key, slot) in items) AddAvatarItem(avatarId, key, slot, 1, equip);
+            _db.Execute("UPDATE avatars SET uniform_granted = 1 WHERE id = ?;", avatarId);
+            return items.Count > 0;
+        });
+
     public void SetItemEquipped(long avatarId, uint itemId, bool equipped)
     {
         _db.Execute(
@@ -491,10 +663,13 @@ CREATE TABLE IF NOT EXISTS memos (
 
     public bool RemoveAvatarItemById(long itemRowId)
     {
-        var rows = _db.Query("SELECT id FROM avatar_items WHERE id = ? LIMIT 1;", itemRowId);
-        if (rows.Count == 0) return false;
-        _db.Execute("DELETE FROM avatar_items WHERE id = ?;", itemRowId);
-        return true;
+        // 확인과 삭제 사이에 다른 요청이 끼면 같은 물건을 두 번 팔 수 있다. 실제로 지운 쪽만 true 를 받는다
+        return _db.Transaction(() =>
+        {
+            if (_db.Query("SELECT id FROM avatar_items WHERE id = ? LIMIT 1;", itemRowId).Count == 0) return false;
+            _db.Execute("DELETE FROM avatar_items WHERE id = ?;", itemRowId);
+            return true;
+        });
     }
 
     public void SetItemEquippedById(long itemRowId, bool equipped)
@@ -596,7 +771,7 @@ CREATE TABLE IF NOT EXISTS memos (
     {
         return _db.Execute(
             "INSERT INTO memos (sender_name, receiver_name, content) VALUES (?, ?, ?);",
-            senderName, receiverName, content);
+            senderName, receiverName, SealText(content, MemoContext(senderName, receiverName)));
     }
 
     public List<MemoRecord> GetMemos(string receiverName)
@@ -611,7 +786,7 @@ CREATE TABLE IF NOT EXISTS memos (
                 Id: Convert.ToInt64(r["id"]),
                 SenderName: (string)(r["sender_name"] ?? ""),
                 ReceiverName: (string)(r["receiver_name"] ?? ""),
-                Content: (string)(r["content"] ?? ""),
+                Content: OpenText(r["content"], MemoContext((string)(r["sender_name"] ?? ""), (string)(r["receiver_name"] ?? ""))),
                 IsRead: Convert.ToInt32(r["is_read"]) != 0,
                 CreatedAt: (string)(r["created_at"] ?? "")));
         }

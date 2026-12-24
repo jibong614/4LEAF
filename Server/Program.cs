@@ -32,6 +32,9 @@ public sealed class ClientSession
     public string Remote { get; init; } = "";
     public bool SessionGpAwarded { get; set; }
     public bool CloseRequested { get; set; }
+    public volatile bool SendFailed;              // 보내기가 실패했거나 막혔다: 연결을 닫고 더 보내지 않는다
+    public int LoginAttempts { get; set; }
+    public bool Registered { get; set; }
     public string? OfficeSearchId { get; set; }   // 사무실 회원 검색 직후의 대상 ID (같은 ID 의 Ch3 op5 를 접속 위치 조회로 본다)
     public bool IsOperator { get; set; }          // 로그인 플래그 bit1 (FOURLEAF_OPERATORS 에 있는 계정)
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
@@ -69,13 +72,15 @@ public sealed class WorldState
     internal object ChannelGate { get; } = new();
     public int ChannelCount { get; init; } = ServerSettings.DefaultChannelCount;
     public int ChannelLimit { get; init; }
-    public Dictionary<uint, uint> ShopPrices { get; init; } = new();
+    public Dictionary<uint, uint> ShopPrices { get; set; } = new(); // 바꿀 때는 통째로 갈아 끼운다
     public int RegionLimit { get; init; }
     public Dictionary<string, int> RegionLimits { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public ItemCatalog Catalog { get; set; } = new();
     public HallWorld Halls { get; } = new();
     public GameRepository? Repo { get; set; }
     internal readonly OperatorMonitoring Monitoring = new();
+    internal readonly LoginGuard Logins = new();
+    internal readonly object LoginGate = new();
     // 관리 프로그램에서 실행 중에 바꿀 수 있는 값 (ApplyLiveSettings)
     public volatile ServerTuning Tuning = ServerTuning.Defaults;
     public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -86,6 +91,8 @@ public sealed class WorldState
     public int D1BotTargetCost { get; set; } = ServerConfig.DefaultD1BotTargetCost;
     public int D1BotDifficulty { get; set; } = 2;
     public bool D1BotChat { get; set; }
+    public bool D1BotItems { get; set; }
+    public IReadOnlyList<DiceItemCard> DiceItemCards { get; set; } = [];
     public Dictionary<uint, int> D1MapBonuses { get; set; } = new(ServerConfig.DefaultD1MapBonuses);
     public uint StartGp { get; set; } = ServerSettings.DefaultStartGp;
     public ushort StartFp { get; set; } = ServerSettings.DefaultStartFp;
@@ -128,7 +135,14 @@ public static partial class Program
         string? dbDir = Path.GetDirectoryName(dbPath);
         if (!string.IsNullOrEmpty(dbDir)) Directory.CreateDirectory(dbDir);
         using var sqlite = new SqliteDb(dbPath);
-        var repo = new GameRepository(sqlite);
+        GameRepository repo;
+        try { repo = new GameRepository(sqlite, FieldCipher.KeyPath(dbPath), newKey: args.Contains("--new-key")); }
+        catch (DataKeyException ex)
+        {
+            Console.Error.WriteLine($"[오류] {ex.Message}");
+            Environment.ExitCode = 3;
+            return;
+        }
 
         if (repo.CountAccounts() == 0)
         {
@@ -148,7 +162,7 @@ public static partial class Program
         {
             Catalog = catalog, Repo = repo, ChannelCount = config.ChannelCount, ChannelLimit = config.ChannelLimit,
             RegionLimit = config.RegionLimit, RegionLimits = config.RegionLimits,
-            ShopPrices = config.ShopPrices,
+            DiceItemCards = DiceItems.Load(config.ClientDir, Cp949),
         };
         ApplyLiveSettings(world, config);
         _ = Task.Run(async () =>
@@ -168,6 +182,8 @@ public static partial class Program
             return;
         }
         Console.WriteLine($"[4LEAF SQLite Server] Listening on {config.BindAddress}:{port} ...");
+        if (!IPAddress.IsLoopback(config.BindAddress) && repo.VerifyPassword("test", "1234"))
+            Console.WriteLine("[주의] 다른 PC 에서 접속할 수 있는데 기본 계정 test 의 비밀번호가 처음 값 그대로입니다. 서버 관리 프로그램에서 바꾸거나 지우세요.");
 
         using var stop = new CancellationTokenSource();
         if (OperatingSystem.IsWindows())
@@ -178,6 +194,13 @@ public static partial class Program
             TcpClient client;
             try { client = await listener.AcceptTcpClientAsync(stop.Token); }
             catch (OperationCanceledException) { break; }
+            string from = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
+            if (ConnectionRefusal(world.Sessions.Values, from) is { } refusal)
+            {
+                Console.WriteLine($"[Refused] {from}: {refusal}");
+                client.Dispose();
+                continue;
+            }
             _ = Task.Run(() => HandleClientAsync(client, repo, world));
         }
         listener.Stop();
@@ -232,7 +255,13 @@ public static partial class Program
                 if (len > 0 && !await ReadExactAsync(stream, payload)) break;
 
                 Interlocked.Increment(ref _packetsIn);
-                session.Traffic.Add(Environment.TickCount64 / 1000, hdr.Length + len);
+                long second = Environment.TickCount64 / 1000;
+                session.Traffic.Add(second, hdr.Length + len);
+                if (session.Traffic.Rates(second) is var rate && (rate.Packets > MaxPacketsPerSecond || rate.KiB > MaxKiBPerSecond))
+                {
+                    Console.WriteLine($"[Flood] #{sid} {remote}: {rate.Packets:0}개/초 {rate.KiB:0}KiB/초 → 연결을 끊습니다.");
+                    break;
+                }
                 session.LastActiveAt = DateTimeOffset.UtcNow;
                 LogPacket("C->S", ch, payload, IsSensitivePacket(ch, payload) ? 8 : 36);
 
@@ -316,25 +345,44 @@ public static partial class Program
                             await HandleOfficeRequestAsync(session, 1, op, payload, repo, world);
                             break;
 
-                        case 0x01 or 0x02 when len >= 9: // Login (op2 = 강제 로그인: 0x14 응답 뒤 사용자가 '예'를 누르면 온다)
+                        case 0x01 or 0x02 when len >= 9 && session.Avatar is null: // Login (op2 = 강제 로그인: 0x14 응답 뒤 사용자가 '예'를 누르면 온다)
                         {
                             int idLen = payload[8];
                             string loginId = (idLen > 0 && 9 + idLen <= len)
-                                ? Cp949.GetString(payload, 9, idLen)
+                                ? ReadCString(payload, 9, idLen)
                                 : "";
                             string pw = ReadCString(payload, 9 + idLen, 16);
                             Console.WriteLine($"    -> Login ID='{loginId}'");
 
+                            if (++session.LoginAttempts > MaxLoginAttemptsPerConnection)
+                            {
+                                Console.WriteLine($"    -> Login attempts exceeded: #{sid} {remote}");
+                                session.CloseRequested = true;
+                                break;
+                            }
                             var acc = repo.GetAccount(loginId);
                             if (acc is null)
                             {
                                 await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x0E);
+                                break;
                             }
-                            else if (acc.Password != pw)
+                            var (passwordOk, blocked) = await world.Logins.CheckAsync(repo, RemoteIp(remote), acc.Id, pw, DateTimeOffset.UtcNow);
+                            if (!passwordOk)
                             {
-                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x0F);
+                                if (blocked) Console.WriteLine($"    -> Login '{acc.Id}' blocked for a while: too many wrong passwords from {RemoteIp(remote)}");
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), blocked ? 6u : 0x0F); // 6 = 작업이 거부되었습니다
+                                break;
                             }
-                            else if (FindSessionByAccount(world, acc.Id, session) is { } other && op == 0x01)
+
+                            // 두 연결이 동시에 로그인해도 한쪽만 통과하도록, 확인과 등록을 한 번에 한다
+                            List<ClientSession> others;
+                            lock (world.LoginGate)
+                            {
+                                others = world.Sessions.Values.Where(s => !ReferenceEquals(s, session)
+                                    && string.Equals(s.AccountId, acc.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+                                if (others.Count == 0 || op == 0x02) session.AccountId = acc.Id;
+                            }
+                            if (others.FirstOrDefault() is { } other && op == 0x01)
                             {
                                 // "멀티 로긴 금지 / 이미 사용자가 접속해 있습니다. 종료시킬까요?"
                                 Console.WriteLine($"    -> Login '{acc.Id}' refused: already online as #{other.SessionId}");
@@ -342,10 +390,8 @@ public static partial class Program
                             }
                             else
                             {
-                                if (FindSessionByAccount(world, acc.Id, session) is { } old)
-                                    await KickAsync(old, world, reason: 0); // 같은 아이디의 접속에 의해 종료
+                                foreach (var old in others) await KickAsync(old, world, reason: 0); // 같은 아이디의 접속에 의해 종료
                                 repo.TouchLogin(acc.Id);
-                                session.AccountId = acc.Id;
                                 var avatars = repo.GetAvatars(acc.Id);
                                 Console.WriteLine($"    -> Login OK '{acc.Id}' (avatars={avatars.Count})");
 
@@ -381,22 +427,29 @@ public static partial class Program
                         case 0x04: // ID Check
                         {
                             string checkId = ReadCString(payload, 8, len - 8);
-                            bool exists = repo.AccountExists(checkId);
+                            bool exists = !IsValidNewId(checkId) || repo.AccountExists(checkId);
                             Console.WriteLine($"    -> ID Check '{checkId}' exists={exists}");
                             await SendErrorAsync(session, 1, payload.AsSpan(0, 4), exists ? 0u : 0x0Cu);
                             break;
                         }
 
-                        case 0x05 when len >= 60: // Registration Submit
+                        case 0x05 when len >= 60 && session.Avatar is null: // Registration Submit
                         {
                             string regId = ReadCString(payload, 8, 16);
                             string realName = ReadCString(payload, 24, 12);
                             string regPw = ReadCString(payload, 44, 16);
 
-                            Console.WriteLine($"    -> Register Submit ID='{regId}' Name='{realName}'");
-                            if (string.IsNullOrWhiteSpace(regId) || repo.AccountExists(regId))
+                            Console.WriteLine($"    -> Register Submit ID='{regId}'");
+                            uint refusal = !IsValidNewId(regId) ? 0x32u                      // 적합하지 않은 ID
+                                : regPw.Length == 0 ? 0x0Du                                  // 잘못된 데이터
+                                : repo.AccountExists(regId) ? 0x14u
+                                : world.Operators.Contains(regId) && !IsLoopback(remote) ? 0x1Eu // 남이 운영자 ID 를 먼저 만들지 못하게
+                                : session.Registered || !world.Logins.AllowRegistration(RemoteIp(remote), DateTimeOffset.UtcNow) ? 6u
+                                : 0u;
+                            if (refusal != 0)
                             {
-                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x14);
+                                if (refusal == 0x1E) Console.WriteLine($"    -> 운영자 ID '{regId}' 는 서버 PC 에서만 가입할 수 있습니다.");
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), refusal);
                             }
                             else
                             {
@@ -404,6 +457,7 @@ public static partial class Program
                                 int gender = len >= 568 ? Gender.FromRegistration(default, payload.AsSpan(60, 508)) : Gender.Unknown;
                                 repo.CreateAccount(regId, regPw, realName, gender, "", "");
                                 session.AccountId = regId;
+                                session.Registered = true;
 
                                 var resp = new byte[8 + 1045];
                                 payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
@@ -430,13 +484,18 @@ public static partial class Program
                                 break;
                             }
 
+                            if (!IsValidCharId(charId) || !IsValidNewAvatarName(avName))
+                            {
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), IsValidCharId(charId) ? 0x33u : 0x0Du); // 적합하지 않은 이름 / 잘못된 데이터
+                                break;
+                            }
                             var existing = repo.GetAvatars(session.AccountId);
                             if (existing.Count >= 3)
                             {
                                 await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x36);
                                 break;
                             }
-                            if (repo.AvatarNameExists(avName))
+                            if (repo.AvatarNameExists(avName) || repo.AvatarIdTaken(avName))
                             {
                                 await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x37);
                                 break;
@@ -463,7 +522,7 @@ public static partial class Program
                             break;
                         }
 
-                        case 0x07 when len >= 9: // Select Avatar
+                        case 0x07 when len >= 9 && session.Avatar is null: // Select Avatar
                         {
                             int slot = payload[8];
                             Console.WriteLine($"    -> Select Avatar slot={slot} (acc={session.AccountId})");
@@ -513,6 +572,11 @@ public static partial class Program
                             Console.WriteLine($"    [Unhandled Ch1] op=0x{op:X} len={len} (avatar={session.Avatar?.Name})");
                             break;
                     }
+                }
+                else if (session.Avatar is null)
+                {
+                    // 아바타를 고르기 전에는 지역·상점·친구 찾기 같은 기능을 쓸 수 없다
+                    Console.WriteLine($"    [Ignored Ch{ch}] len={len}: 아바타 선택 전");
                 }
                 else if (ch == 2 && len > 8)
                 {
@@ -813,7 +877,7 @@ public static partial class Program
         // Legacy/fallback chat (op=8) or move (op=5)
         if (op == 8 && payload.Length > 4)
         {
-            string chatText = ReadCString(payload, 4, payload.Length - 4);
+            string chatText = ReadText(payload, 4);
             byte[] textBytes = Cp949.GetBytes(chatText);
             var outPkt = new byte[8 + textBytes.Length + 1];
             BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 8); // opcode 8 = Chat
@@ -911,7 +975,7 @@ public static partial class Program
         int avail = Math.Min(maxLen, buf.Length - offset);
         int end = 0;
         while (end < avail && buf[offset + end] != 0) end++;
-        return end == 0 ? "" : Cp949.GetString(buf, offset, end);
+        return end == 0 ? "" : LogText(Cp949.GetString(buf, offset, end));
     }
 
     private static void WriteCString(Span<byte> dest, string text)
@@ -934,7 +998,7 @@ public static partial class Program
 
     private static async Task SendPacketAsync(ClientSession session, ushort ch, byte[] payload, byte[]? next = null)
     {
-        if (session.IsBot) return;
+        if (session.IsBot || session.SendFailed) return;
         var frame = new byte[4 + payload.Length + (next is null ? 0 : 4 + next.Length)];
         void WriteFrame(int offset, byte[] data)
         {
@@ -947,15 +1011,27 @@ public static partial class Program
         await session.SendLock.WaitAsync();
         try
         {
-            await session.Stream.WriteAsync(frame);
-            await session.Stream.FlushAsync();
+            if (session.SendFailed) return;
+            // 받지 않고 버티는 상대 하나가 방 전체 중계와 1초 작업을 붙잡지 못하게 한다
+            using var limit = new CancellationTokenSource(SendTimeout);
+            await session.Stream.WriteAsync(frame, limit.Token);
+            await session.Stream.FlushAsync(limit.Token);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException or SocketException)
+        {
+            // 끊긴 상대 때문에 보낸 사람의 처리까지 중단되지 않게 여기서 정리한다. 그 세션의 읽기가 끝나며 퇴장 처리된다
+            session.SendFailed = true;
+            session.CloseRequested = true;
+            try { session.Stream.Close(); } catch { }
+            return;
         }
         finally
         {
             session.SendLock.Release();
         }
         Interlocked.Increment(ref _packetsOut);
-        LogPacket("S->C", ch, payload);
+        // Ch1·Ch3 의 긴 답(로그인, 회원 정보)에는 실명이 들어 있다
+        LogPacket("S->C", ch, payload, ch is 1 or 3 && payload.Length > 36 ? 8 : 36);
         if (next is not null)
         {
             Interlocked.Increment(ref _packetsOut);

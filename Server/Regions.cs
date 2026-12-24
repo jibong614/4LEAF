@@ -247,7 +247,7 @@ public static partial class Program
 
         if (op == 0 && p.Length > 4)
         {
-            string text = ReadCString(p, 4, p.Length - 4);
+            string text = ReadText(p, 4);
             if (text.Length == 0) return;
             if (kind == RegionKind.D1Region && await TryD1HelpAsync(session, text, (uint)ops.Chat)) return;
             world.Monitoring.PublicChat(session, text);
@@ -256,7 +256,7 @@ public static partial class Program
         else if (kind == RegionKind.D1Region && op == 1)
         {
             if (!IsOperator(session)) return;
-            string text = ReadCString(p, 4, p.Length - 4);
+            string text = ReadText(p, 4, 255);
             await SendAllAsync(members, 10, Pw(0).U32(0).CStr(text).ToArray());
         }
         else if (kind != RegionKind.EventHall && (op == muteOp || op == unmuteOp))

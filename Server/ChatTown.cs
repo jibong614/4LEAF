@@ -302,7 +302,7 @@ public static partial class Program
                 int seats = ChatRoomSeatTable[kind];
                 int max = Math.Clamp(p[5] == 0 ? seats : p[5], 2, seats);
                 int tLen = p[7];
-                string title = tLen > 0 && 8 + tLen <= p.Length ? ReadCString(p, 8, tLen) : "";
+                string title = tLen > 0 && 8 + tLen <= p.Length ? TruncateCp949(ReadCString(p, 8, tLen), TownTitleBytes) : "";
                 if (string.IsNullOrWhiteSpace(title)) title = $"{session.Avatar!.Name}의 방";
                 string pw = p.Length >= 8 + tLen + 16 ? ReadCString(p, 8 + tLen, 16) : "";
 
@@ -331,7 +331,7 @@ public static partial class Program
             }
             case 4 when p.Length > 4: // 지도 채팅
             {
-                string text = ReadCString(p, 4, p.Length - 4);
+                string text = ReadText(p, 4);
                 world.Monitoring.PublicChat(session, text);
                 var pkt = Pw(8).U32(session.SessionId).CStr(text).ToArray();
                 await SendAllAsync(TownLobbyMembers(world, agent), 11, pkt);
@@ -378,7 +378,7 @@ public static partial class Program
 
             case 1 when p.Length > 5: // 채팅 [type]: 1 = 글, 2 = 이모티콘 [icon]
             {
-                string? text = p[4] == 1 ? ReadCString(p, 5, p.Length - 5) : null;
+                string? text = p[4] == 1 ? ReadText(p, 5) : null;
                 string? command = text?.Trim();
                 if (command is "/도움말" or "/이모티콘")
                 {
@@ -394,7 +394,8 @@ public static partial class Program
                     world.Monitoring.PublicChat(session, text);
                     w.U8(1).CStr(text);
                 }
-                else w.U8(p[4]).Bytes(p.AsSpan(5));
+                else if (p[4] == 2) w.U8(2).U8(p[5]).U8(0);
+                else return;
                 await SendAllAsync(members, 11, w.ToArray());
                 return;
             }
@@ -408,7 +409,7 @@ public static partial class Program
                 {
                     case 1:
                     {
-                        string text = ReadCString(p, 21, p.Length - 21);
+                        string text = ReadText(p, 21);
                         await SendPacketAsync(t, 11, Pw(7).U8(2).U32(sid).U8(1).CStr(text).ToArray());
                         await SendPacketAsync(session, 11, Pw(7).U8(1).U32(t.SessionId).U8(1).CStr(text).ToArray());
                         break;
@@ -418,22 +419,22 @@ public static partial class Program
                             .U32(t.Avatar!.Gp).U32(t.Avatar.Fp).Fixed(t.Avatar.Name, 19).ToArray());
                         break;
                     case 4 when p.Length >= 21 + 27:
-                        await SendPacketAsync(t, 11, Pw(7).U8(2).U32(sid).U8(4).Bytes(p.AsSpan(21, 27)).ToArray());
+                        await SendPacketAsync(t, 11, Pw(7).U8(2).U32(sid).U8(4).Bytes(p.AsSpan(21, 26)).U8(0).ToArray()); // 마지막 칸은 이름의 끝(NUL)
                         break;
                 }
                 return;
             }
 
-            case 3 when p.Length >= 5: // 동작 [sub][v]: 0 표정, 1 방향, 2 자리 → 방 전체에 op8 [sid][sub][v]
+            case 3 when p.Length >= 6 && p[4] <= 2: // 동작 [sub][v]: 0 표정, 1 방향, 2 자리 → 방 전체에 op8 [sid][sub][v]
             {
-                if (p.Length >= 6 && p[4] == 2)
+                if (p[4] == 2)
                 {
                     if (rm is not null && (rm.NoMove.Contains(sid) || p[5] >= SeatsOf(rm))) return;
                     if (members.Any(m => m.SessionId != sid && m.ChatSeat == p[5])) return; // 남이 앉은 자리
                     session.ChatSeat = p[5];
                 }
-                if (p.Length >= 6 && p[4] == 1) session.ChatDir = p[5];
-                await SendAllAsync(members, 11, Pw(8).U32(sid).Bytes(p.AsSpan(4)).ToArray());
+                if (p[4] == 1) session.ChatDir = p[5];
+                await SendAllAsync(members, 11, Pw(8).U32(sid).U8(p[4]).U8(p[5]).ToArray());
                 return;
             }
 
