@@ -110,6 +110,7 @@ public sealed record ServerTuning
     public int GiftDailyGp { get; init; } = 10_000;   // 한 계정이 하루에 보낼 수 있는 GP. 0 = 선물을 쓰지 않는다
     public int GiftReceiveGp { get; init; } = 30_000; // 한 계정이 하루에 받을 수 있는 GP. 0 = 제한 없음
     public int GiftLevel { get; init; } = 3;
+    public int GiftDailyItems { get; init; } = 3;     // 한 계정이 하루에 보낼 수 있는 아이템 수. 0 = 아이템 선물을 쓰지 않는다
     public int GuildCost { get; init; } = 10_000;
     public int GuildMembers { get; init; } = 30;
     public int ShopBuybackPercent { get; init; } = 50;
@@ -166,6 +167,7 @@ public sealed record ServerTuning
         new("DicePrize", "보상받을 최소 판 수", 1, 1000, t => t.DicePrizeGames, (t, v) => t with { DicePrizeGames = v }),
         new("Gift", "하루에 보낼 수 있는 GP", 0, 1000000, t => t.GiftDailyGp, (t, v) => t with { GiftDailyGp = v }),
         new("Gift", "하루에 받을 수 있는 GP", 0, 10000000, t => t.GiftReceiveGp, (t, v) => t with { GiftReceiveGp = v }),
+        new("Gift", "하루에 보낼 수 있는 아이템 (개)", 0, 100, t => t.GiftDailyItems, (t, v) => t with { GiftDailyItems = v }),
         new("Gift", "보낼 수 있는 레벨", 1, 255, t => t.GiftLevel, (t, v) => t with { GiftLevel = v }),
         new("Guild", "기사단 만드는 비용 GP", 0, 1000000, t => t.GuildCost, (t, v) => t with { GuildCost = v }),
         new("Guild", "기사단 정원 (명)", 2, 100, t => t.GuildMembers, (t, v) => t with { GuildMembers = v }),
@@ -408,7 +410,15 @@ public sealed record AdminAccount(
 public sealed record AdminOpenReport(long Id, string Target);
 
 /// <summary>기사단. Members 는 단장, 들어온 순서대로다.</summary>
-public sealed record AdminGuild(long Id, string Name, DateTimeOffset CreatedAt, List<AdminGuildMember> Members);
+public sealed record AdminGuild(long Id, string Name, DateTimeOffset CreatedAt, List<AdminGuildMember> Members)
+{
+    /// <summary>한국 날짜로 이번 달과 지난달의 기사단 순위. 전적이 없으면 null.</summary>
+    public GuildScore? ThisMonth { get; init; }
+    public GuildScore? LastMonth { get; init; }
+}
+
+/// <summary>기사단이 주사위의 잔영에서 쌓은 전적과 순위.</summary>
+public sealed record GuildScore(long GuildId, string Name, int Rank, int Wins, int Losses);
 
 public sealed record AdminGuildMember(long AvatarId, string Name, string Account, bool Leader, DateTimeOffset JoinedAt, bool Online = false);
 

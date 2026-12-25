@@ -92,7 +92,7 @@ public static partial class Program
 
     /// <summary>
     /// 다른 사람에게 전하면 안 되는 글인지. 신고 명령이면 처리하고, 대화 금지 중이거나 금칙어가 들어 있으면 본인에게 알리고 true.
-    /// 채팅과 귓속말을 전하기 바로 전에 부른다. 공개 채팅은 운영 모니터링의 감시 단어도 여기서 본다.
+    /// 채팅과 귓속말을 전하기 바로 전에 부른다. 공개 채팅은 관리 프로그램의 감시 단어도 여기서 본다.
     /// secret: 귓속말처럼 받는 사람이 정해진 글. 내용을 운영 화면에 남기지 않는다.
     /// </summary>
     private static async Task<bool> RefuseTextAsync(ClientSession session, string text, WorldState world, bool secret = false)

@@ -72,6 +72,11 @@ public sealed record GuildRow(AdminGuild Guild)
     public string CountText => $"{Guild.Members.Count:N0}명";
     public int Online => Guild.Members.Count(m => m.Online);
     public string OnlineText => $"{Online:N0}명";
+    public string ThisMonthText => Text(Guild.ThisMonth);
+    public string LastMonthText => Text(Guild.LastMonth);
+    public int ThisMonthOrder => Guild.ThisMonth?.Rank ?? int.MaxValue; // 전적이 없으면 맨 뒤
+    public int LastMonthOrder => Guild.LastMonth?.Rank ?? int.MaxValue;
+    private static string Text(GuildScore? s) => s is null ? "" : $"{s.Rank}위 {s.Wins:N0}승 {s.Losses:N0}패";
     public override string ToString() => $"{Guild.Name} {LeaderName} {CountText}"; // 화면 낭독기가 읽는 이름
 }
 

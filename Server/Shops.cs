@@ -211,8 +211,9 @@ public static partial class Program
 
         var bag = LoadBag(av.Id, repo);
         int slot = (key >> 16) is 3 or 4
-            ? Array.FindLastIndex(bag, b => b is null)
-            : Array.FindIndex(bag, b => b is null);
+            ? Enumerable.Range(0, BagSlots).LastOrDefault(Free, -1)
+            : Enumerable.Range(0, BagSlots).FirstOrDefault(Free, -1);
+        bool Free(int i) => bag[i] is null && !session.EmptiedSlots.Contains(i);
         if (slot < 0) { await err(ShopErr.BagFull); return; }
         var rules = world.Tuning;
         if (card is not null && bag.Count(b => b?.ItemId == key) >= rules.ShopSameCardLimit) { await err(ShopErr.TooMany); return; }

@@ -125,6 +125,11 @@ public static partial class SelfTest
             await Street(bori, "/기사단 수락 솔");
             Assert(await Notice(bori) == "솔 님을 단원으로 받았습니다." && (await Notice(sol)).StartsWith("새벽 기사단에 들어갔습니다."), "guild: accepted, both told");
             Assert((await Line(sol, "님이 들어왔습니다.")).Ch == 10 && world.Sessions.Values.Single(s => s.AccountId == "sol").Avatar!.GuildName == "새벽", "guild: members see it, the session knows");
+            db.Execute("INSERT INTO guild_dice (guild_id, month, wins, losses) SELECT id, ?, 5, 2 FROM guilds WHERE name = '새벽';", Program.MonthOf(DateTimeOffset.UtcNow));
+            await Street(bori, "/기사단순위");
+            Assert((await Notice(bori)).StartsWith("이번 달 기사단 순위\n1위 새벽 5승 2패\n단원이"), "guild: ranks in chat");
+            await Street(bori, "/기사단");
+            Assert((await Notice(bori)).EndsWith("이번 달 주사위 1위 (5승 2패)\n명령은 /기사단도움말"), "guild: our rank");
             await Street(bori, "/기사단원 모집해요");
             await Line(bori, "/기사단원 모집해요");
             await Street(bori, "/기사단 뭐지");
@@ -208,6 +213,7 @@ public static partial class SelfTest
             // 매니저
             var seen = (await Do(new("guilds"))).Guilds!.Single(g => g.Name == "새벽");
             Assert(seen.Members.Select(m => (m.Name, m.Leader, m.Online)).SequenceEqual([("보리", true, true), ("솔", false, true), ("나래 별", false, false)]), "guild: manager list");
+            Assert(seen is { ThisMonth: { Rank: 1, Wins: 5, Losses: 2 }, LastMonth: null }, "guild: manager ranks");
             Assert(!(await Do(new("renameGuild") { GuildId = seen.Id, Text = "성1" })).Ok && !(await Do(new("renameGuild") { GuildId = seen.Id, Text = "빈 칸" })).Ok && (await Do(new("renameGuild") { GuildId = seen.Id, Text = "노을" })).Ok
                 && In("솔") == "노을" && me.Avatar!.GuildName == "노을", "guild: renamed by the manager");
             await Line(bori, "바꿨습니다.");

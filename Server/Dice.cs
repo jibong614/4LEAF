@@ -598,7 +598,7 @@ public static partial class Program
     private static List<string> D1HelpLines(uint chatOp)
     {
         if (chatOp == 5003)
-            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Append(LevelHelp).Append(MissionHelp).Append(GiftHelp).Append(CouponHelp).Append(GuildHelp).Append(FriendHelp).Append(ReportHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
+            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Append(LevelHelp).Append(MissionHelp).Append(GiftHelp).Append(ItemGiftHelp).Append(CouponHelp).Append(GuildHelp).Append(FriendHelp).Append(ReportHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
         List<string> lines =
         [
             "[도움말] 컴퓨터와 대전하는 방법",
@@ -612,6 +612,7 @@ public static partial class Program
         lines.Add(LevelHelp);
         lines.Add(MissionHelp);
         lines.Add(GiftHelp);
+        lines.Add(ItemGiftHelp);
         lines.Add(CouponHelp);
         lines.Add(GuildHelp);
         lines.Add(FriendHelp);

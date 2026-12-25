@@ -78,6 +78,7 @@ public abstract class ManagerWindow : Window
     private TextBox NoticeText => Part<TextBox>();
     private Button NoticeButton => Part<Button>();
     private Button PlanNoticeButton => Part<Button>();
+    private FrameworkElement PageNews => Part<FrameworkElement>();
     private FrameworkElement PageUsers => Part<FrameworkElement>();
     private Button UserNoticeButton => Part<Button>();
     private Button UserKickButton => Part<Button>();
@@ -151,7 +152,22 @@ public abstract class ManagerWindow : Window
     private CheckBox MonitorGpActivityOnly => Part<CheckBox>();
     private TextBox MonitorTerms => Part<TextBox>();
     private TextBox BlockedWords => Part<TextBox>();
+    private ListBoxItem NavHome => Part<ListBoxItem>();
+    private ListBoxItem NavUsers => Part<ListBoxItem>();
+    private ListBoxItem NavRooms => Part<ListBoxItem>();
+    private ListBoxItem NavDice => Part<ListBoxItem>();
+    private ListBoxItem NavAccounts => Part<ListBoxItem>();
+    private ListBoxItem NavNews => Part<ListBoxItem>();
     private ListBoxItem NavMonitor => Part<ListBoxItem>();
+    private ListBoxItem NavRecords => Part<ListBoxItem>();
+    private ListBoxItem NavLog => Part<ListBoxItem>();
+    private ListBoxItem NavGame => Part<ListBoxItem>();
+    private ListBoxItem NavServer => Part<ListBoxItem>();
+    private TabItem WatchTab => Part<TabItem>();
+    private TabItem WordsTab => Part<TabItem>();
+    private TabItem BindTab => Part<TabItem>();
+    private TabItem BackupTab => Part<TabItem>();
+    private TabItem AppTab => Part<TabItem>();
     private TabItem ReportTab => Part<TabItem>();
     private DataGrid ReportGrid => Part<DataGrid>();
     private CheckBox ReportHandledBox => Part<CheckBox>();
@@ -282,7 +298,7 @@ public abstract class ManagerWindow : Window
                 await RefreshMonitoringAsync(includeGp: false);
             await AutoWeatherAsync();
         };
-        Nav.SelectedIndex = 0;
+        NavHome.IsSelected = true;
         LoadSettingsPage();
         LoadDiceSettingsPage();
         ShowState();
@@ -587,12 +603,34 @@ public abstract class ManagerWindow : Window
 
     protected void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        UIElement[] pages = [PageHome, PageUsers, PageRooms, PageDiceSettings, PageAccounts, PageMonitor, PageLog, PageSettings];
-        for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == Nav.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        (ListBoxItem Menu, UIElement Page)[] pages = [(NavHome, PageHome), (NavUsers, PageUsers), (NavRooms, PageRooms), (NavDice, PageDiceSettings), (NavAccounts, PageAccounts), (NavNews, PageNews),
+            (NavMonitor, PageMonitor), (NavRecords, PageMonitor), (NavLog, PageLog), (NavGame, PageSettings), (NavServer, PageSettings)];
+        if (pages.FirstOrDefault(p => p.Menu.IsSelected).Page is not { } shown) return;
+        foreach (var page in pages) page.Page.Visibility = page.Page == shown ? Visibility.Visible : Visibility.Collapsed;
+        if (shown == PageMonitor) ShowTabs(MonitorTabs, NavMonitor.IsSelected, ReportTab, WatchTab, WordsTab);
+        if (shown == PageSettings) ShowTabs(SettingsTabs, NavServer.IsSelected, BindTab, BackupTab, AppTab);
         if (PageAccounts.Visibility == Visibility.Visible) _ = LoadAccountsAsync();
         if (PageLog.Visibility == Visibility.Visible) ScrollLog();
         if (PageMonitor.Visibility == Visibility.Visible) _ = RefreshMonitoringAsync(includeGp: true);
     }
+
+    /// <summary>
+    /// 한 화면을 메뉴 둘이 나눠 쓴다: some 이면 고른 탭만, 아니면 나머지 탭만 보인다.
+    /// 고른 탭이 보이지 않게 되면 그 메뉴에서 마지막에 보던 탭으로 간다.
+    /// </summary>
+    private void ShowTabs(TabControl tabs, bool some, params TabItem[] group)
+    {
+        var all = tabs.Items.OfType<TabItem>().ToList();
+        var now = tabs.SelectedItem as TabItem; // 아직 한 번도 보이지 않은 화면이면 null
+        if (now is null || group.Contains(now) != some)
+        {
+            if (now is not null) _lastTabs[(tabs, !some)] = now;
+            tabs.SelectedItem = _lastTabs.GetValueOrDefault((tabs, some)) ?? all.First(t => group.Contains(t) == some);
+        }
+        foreach (var tab in all) tab.Visibility = group.Contains(tab) == some ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private readonly Dictionary<(TabControl, bool), TabItem> _lastTabs = [];
 
     protected async void MonitorRefresh_Click(object sender, RoutedEventArgs e)
     {
@@ -649,7 +687,7 @@ public abstract class ManagerWindow : Window
             if (response.Monitoring is not { } data)
             {
                 _monitorUnsupported = response.Message?.Contains("모르는 명령", StringComparison.Ordinal) == true;
-                MonitorStatus.Text = _monitorUnsupported ? "운영 모니터링을 사용하려면 업데이트된 서버로 다시 시작하세요."
+                MonitorStatus.Text = _monitorUnsupported ? "이 화면을 사용하려면 업데이트된 서버로 다시 시작하세요."
                     : response.Message ?? "운영 기록을 조회하지 못했습니다.";
                 return;
             }
@@ -1038,7 +1076,7 @@ public abstract class ManagerWindow : Window
     private async Task OpenAccountAsync(string account)
     {
         AccountSearch.Clear();
-        Nav.SelectedIndex = 4; // 계정
+        NavAccounts.IsSelected = true;
         await LoadAccountsAsync();
         if (_accounts.FirstOrDefault(r => string.Equals(r.Account.Id, account, StringComparison.OrdinalIgnoreCase)) is not { } row)
         {
@@ -1657,6 +1695,7 @@ public abstract class ManagerWindow : Window
         {
             if (node is not TabItem tab) continue;
             SettingsTabs.SelectedItem = tab;
+            (tab == BindTab || tab == BackupTab || tab == AppTab ? NavServer : NavGame).IsSelected = true;
             break;
         }
         ShowBanner(message, error: true);

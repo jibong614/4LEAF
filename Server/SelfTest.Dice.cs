@@ -220,7 +220,7 @@ public static partial class SelfTest
             for (int i = 0; i < lines; i++) { var d = await ExpectAsync(s2, 10, 5003, text); said.Add(ReadCString(d, 9, 99, cp949)); }
             return string.Join("\n", said);
         }
-        Assert(await InGameAsync("!순위", 1) == "[순위] 아직 사람과 끝까지 한 판이 없습니다." && (await InGameAsync(" !도움말", 11)).Contains("\n!레벨 을 입력하면"), "! commands during a game");
+        Assert(await InGameAsync("!순위", 1) == "[순위] 아직 사람과 끝까지 한 판이 없습니다." && (await InGameAsync(" !도움말", 12)).Contains("\n!레벨 을 입력하면"), "! commands during a game");
         await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes("!신고\0")]);
         var (noticeCh, notice) = await RecvFrameAsync(s2);
         Assert(noticeCh == 1 && U32At(notice, 4) == 3 && NoticeBody(notice, cp949).StartsWith("/신고 이름 내용"), "!신고 during a game");

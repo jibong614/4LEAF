@@ -509,6 +509,8 @@ public static partial class Program
             _ when m.Groups["mission"].Success => "오늘의 임무: " + G("mission"),
             _ when m.Groups["rank"].Success => $"주사위 월간 순위 {G("rank")}위 ({G("rankMonth")})",
             _ when m.Groups["giftTo"].Success => $"{G("giftTo")} 님에게 선물함",
+            _ when m.Groups["itemTo"].Success => $"{G("itemTo")} 님에게 아이템 선물: {Goods(G("itemToKey"))}",
+            _ when m.Groups["itemFrom"].Success => $"{G("itemFrom")} 님의 아이템 선물: {Goods(G("itemFromKey"))}",
             _ when m.Groups["giftFrom"].Success => $"{G("giftFrom")} 님의 선물",
             _ when m.Groups["guild"].Success => "기사단 만들기: " + G("guild"),
             _ when m.Groups["streak"].Success => $"연속 출석 {G("streak")}일 보너스",
@@ -519,7 +521,7 @@ public static partial class Program
         };
     }
 
-    [GeneratedRegex(@"^(?:Buy (?<buy>.+) \((?<buyAt>\w+)\)|Sell 0x(?<sell>[0-9A-F]{1,8}) \((?<sellAt>\w+)\)|Admin give 0x(?<give>[0-9A-F]{1,8})|Admin take 0x(?<take>[0-9A-F]{1,8})|Admin level (?<from>\d+) (?<to>\d+)|Level up (?<up>\d+ \d+)|Attendance (?<day>\S+)|Streak (?<streak>\d+)|Coupon (?<coupon>\S+)|Guild (?<guild>\S+)|Mission (?<mission>.+)|Dice rank (?<rankMonth>\d{4}-\d\d) (?<rank>\d)|Gift to (?<giftTo>.+)|Gift from (?<giftFrom>.+)|SessionTime \((?<time>\d{1,12})s\)|Speech #\d+ score (?<score>\d+)|D1 game room #\d+ \((?<secs>\d{1,12})s, \d+p\))$")]
+    [GeneratedRegex(@"^(?:Buy (?<buy>.+) \((?<buyAt>\w+)\)|Sell 0x(?<sell>[0-9A-F]{1,8}) \((?<sellAt>\w+)\)|Admin give 0x(?<give>[0-9A-F]{1,8})|Admin take 0x(?<take>[0-9A-F]{1,8})|Admin level (?<from>\d+) (?<to>\d+)|Level up (?<up>\d+ \d+)|Attendance (?<day>\S+)|Streak (?<streak>\d+)|Coupon (?<coupon>\S+)|Guild (?<guild>\S+)|Mission (?<mission>.+)|Dice rank (?<rankMonth>\d{4}-\d\d) (?<rank>\d)|Gift to (?<giftTo>.+)|Gift from (?<giftFrom>.+)|Item to (?<itemTo>.+) 0x(?<itemToKey>[0-9A-F]{1,8})|Item from (?<itemFrom>.+) 0x(?<itemFromKey>[0-9A-F]{1,8})|SessionTime \((?<time>\d{1,12})s\)|Speech #\d+ score (?<score>\d+)|D1 game room #\d+ \((?<secs>\d{1,12})s, \d+p\))$")]
     private static partial Regex ReasonPattern();
 
     private static string SuspensionText(DateTimeOffset until)

@@ -617,9 +617,11 @@ public static partial class SelfTest
             await RunPlannedNoticeTestAsync(cp949); // 45. 예약·반복 공지 — SelfTest.PlannedNotices.cs
             await RunMissionTestAsync(cp949, catalog); // 53. 오늘의 임무 — SelfTest.Missions.cs
             await RunGiftTestAsync(cp949, catalog); // 54. GP 선물 — SelfTest.Gifts.cs
+            await RunItemGiftTestAsync(cp949, catalog); // 57. 아이템 선물 — SelfTest.ItemGifts.cs
             await RunDicePrizeTestAsync(cp949, catalog); // 55. 월간 순위 보상 — SelfTest.DicePrizes.cs
             await RunFriendTestAsync(cp949); // 52. 친구와 수신거부 — SelfTest.Friends.cs
             await RunGuildTestAsync(cp949); // 51. 기사단 — SelfTest.Guilds.cs
+            RunGuildRankTest(cp949); // 56. 기사단 순위 — SelfTest.GuildRanks.cs
             await RunOperatorCommandTestAsync(cp949); // 50. 게임 안 운영자 명령 — SelfTest.OperatorCommands.cs
             await RunActionLogTestAsync(catalog); // 49. 조치 기록 — SelfTest.ActionLog.cs
             await RunRewardEventTestAsync(cp949); // 48. 보상 이벤트 — SelfTest.RewardEvents.cs

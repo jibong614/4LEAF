@@ -15,7 +15,7 @@ internal sealed record GuildReply(string Answer, long Guild = 0, string? Say = n
 public static partial class Program
 {
     private const string GuildHelp = "/기사단 을 입력하면 기사단과 명령을 봅니다.";
-    internal const string GuildUsage = "/기사단목록 , /기사단신청 기사단\n/기사단만들기 이름\n/기사단초대 이름 , /기사단추방 이름\n/기사단수락 이름 , /기사단거절 이름\n/기사단위임 이름 , /기사단탈퇴\n/기사단해산 기사단\n/단 글 : 단원끼리 대화";
+    internal const string GuildUsage = "/기사단목록 , /기사단순위\n/기사단신청 기사단 , /기사단만들기 이름\n/기사단초대 이름 , /기사단추방 이름\n/기사단수락 이름 , /기사단거절 이름\n/기사단위임 이름 , /기사단탈퇴\n/기사단해산 기사단\n/단 글 : 단원끼리 대화";
     internal const int MaxGuildNameBytes = 20;
 
     /// <summary>기사단 명령이면 처리하고 true. PersonalCommandAsync 가 부른다.</summary>
@@ -57,6 +57,7 @@ public static partial class Program
         if (text.Length == 0) return new(GuildText(av, repo, world, now));
         if (text == "도움말") return new(GuildUsage);
         if (text == "목록") return new(GuildListText(repo));
+        if (Is("순위", out string rank)) return new(GuildRankText(rank, repo.FindGuildOf(av.Id)?.Guild ?? 0, repo, now));
         if (text == "탈퇴") return repo.LeaveGuild(av.Id);
         if (Is("만들기", out string arg))
         {
@@ -96,6 +97,7 @@ public static partial class Program
         string text = $"{mine.GuildName} 기사단\n단장 {members.Find(m => m.Leader)?.Name}, 단원 {members.Count}/{world.Tuning.GuildMembers}명\n접속 중: {NameLines(on)}";
         if (off.Count > 0) text += $"\n접속 안 함: {NameLines(off)}";
         if (mine.Leader && repo.GuildApplicants(mine.Guild, now) is { Count: > 0 } wait) text += $"\n신청: {NameLines(wait.ConvertAll(w => w.Name))}\n/기사단수락 이름 으로 받습니다.";
+        if (repo.GuildRanks(MonthOf(now)).Find(x => x.GuildId == mine.Guild) is { } score) text += $"\n이번 달 주사위 {score.Rank}위 ({Score(score.Wins, score.Losses)})";
         return text + "\n명령은 /기사단도움말";
     }
 
@@ -223,7 +225,14 @@ public static partial class Program
         List<AdminGuild> All()
         {
             var here = OnlineAvatars(world);
-            return repo.ListGuilds().ConvertAll(g => g with { Members = g.Members.ConvertAll(m => m with { Online = here.ContainsKey(m.AvatarId) }) });
+            string month = MonthOf(DateTimeOffset.UtcNow);
+            var now = repo.GuildRanks(month).ToDictionary(x => x.GuildId);
+            var last = repo.GuildRanks(AddMonths(month, -1)).ToDictionary(x => x.GuildId);
+            return repo.ListGuilds().ConvertAll(g => g with
+            {
+                Members = g.Members.ConvertAll(m => m with { Online = here.ContainsKey(m.AvatarId) }),
+                ThisMonth = now.GetValueOrDefault(g.Id), LastMonth = last.GetValueOrDefault(g.Id),
+            });
         }
         if (req.Cmd == "guilds") return new(true) { Guilds = All() };
         if (repo.ListGuilds().Find(g => g.Id == req.GuildId) is not { } guild) return Fail("이미 없어진 기사단입니다.");

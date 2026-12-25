@@ -28,6 +28,7 @@ public static partial class Program
         LevelHelp,
         MissionHelp,
         GiftHelp,
+        ItemGiftHelp,
         CouponHelp,
         GuildHelp,
         FriendHelp,

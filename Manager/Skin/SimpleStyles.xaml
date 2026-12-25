@@ -125,7 +125,7 @@
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="ListBoxItem">
         <Border x:Name="b" Background="Transparent" BorderBrush="Transparent"
-                BorderThickness="3,0,0,0" Padding="15,7">
+                BorderThickness="3,0,0,0" Padding="15,6">
           <ContentPresenter />
         </Border>
         <ControlTemplate.Triggers>
@@ -137,6 +137,16 @@
           </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+
+  <!-- 메뉴 묶음의 이름. 고를 수 없다 -->
+  <Style x:Key="NavHead" TargetType="ListBoxItem">
+    <Setter Property="IsEnabled" Value="False" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Foreground" Value="{StaticResource HintInk}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="18,10,0,4" TextBlock.FontSize="12" /></ControlTemplate>
     </Setter.Value></Setter>
   </Style>
 

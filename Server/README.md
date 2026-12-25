@@ -33,9 +33,11 @@
 - [GiveAll.cs](GiveAll.cs): GP·FP 전체 지급
 - [ActionLog.cs](ActionLog.cs): 관리 프로그램과 게임 안 운영자 명령으로 한 일을 남기는 조치 기록
 - [Gifts.cs](Gifts.cs): GP 선물하기 `/송금`
+- [ItemGifts.cs](ItemGifts.cs): 가방의 옷과 카드 선물하기 `/아이템선물`
 - [Missions.cs](Missions.cs): 오늘의 임무와 `/임무`
 - [Friends.cs](Friends.cs): 친구 목록과 접속 알림 `/친구…`, 쪽지·귓속말 `/수신거부`
 - [Guilds.cs](Guilds.cs): 기사단과 채팅 명령 `/기사단…`, 단원 대화 `/단`
+- [GuildRanks.cs](GuildRanks.cs): 기사단 순위 `/기사단순위`
 - [OperatorCommands.cs](OperatorCommands.cs): 채팅 명령 `/전체공지`, `/접속끊기`, `/대화금지`, `/대화해제`, `/운영자`
 - [RewardEvents.cs](RewardEvents.cs): 정한 기간에 경험치, 접속 GP, 출석 FP를 늘리는 보상 이벤트
 - [Coupons.cs](Coupons.cs): 쿠폰 만들기와 삭제, 채팅 명령 `/쿠폰`
@@ -46,7 +48,7 @@
 - [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 71개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 73개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
@@ -72,7 +74,7 @@
 - 채널과 정원 설정은 [매니저 설명](../Manager/README.md#채널과-정원)을 참고하세요. 서버 설정 파일에서는 `channelCount`, `channelLimit`, `regionLimit`, `regionLimits`를 사용합니다.
 - 주사위 대기실에서 방장이 `/랜덤맵`을 입력하면 같은 난이도에서 현재 맵을 제외하고 다시 선택합니다. 보너스는 실제 선택된 맵과 경기 시작 당시의 설정을 따릅니다.
 - 온라인 캐릭터의 GP를 매니저에서 올리거나 주사위 게임 보상을 받으면 증가분을 게임 내 알림으로 보냅니다.
-- 상점은 서버의 가격 계산 규칙을 사용합니다. 매니저의 **설정 → 상점**에서 계산 규칙과 중고 매입 비율을 변경할 수 있습니다. 같은 화면의 상품별 가격 표에서 개별 상품 가격을 정하며, 저장하면 다음 가격 조회부터 적용합니다. 설정 파일에는 상품 키로 저장합니다. 예를 들어 `"shopPrices": { "66059": 1200 }`은 의상 ID 523의 구입가를 1200 GP로 지정합니다. 상품별 가격을 지정한 경우에도 중고가는 현재 매입 비율로 계산합니다.
+- 상점은 서버의 가격 계산 규칙을 사용합니다. 매니저의 **게임 설정 → 상점**에서 계산 규칙과 중고 매입 비율을 변경할 수 있습니다. 같은 화면의 상품별 가격 표에서 개별 상품 가격을 정하며, 저장하면 다음 가격 조회부터 적용합니다. 설정 파일에는 상품 키로 저장합니다. 예를 들어 `"shopPrices": { "66059": 1200 }`은 의상 ID 523의 구입가를 1200 GP로 지정합니다. 상품별 가격을 지정한 경우에도 중고가는 현재 매입 비율로 계산합니다.
 - 매니저에서 바꾼 접속 시간 GP, 발표·세미나 운영 수치, 상점 계산 규칙은 `server-settings.json`의 `tuning`에 저장됩니다. 적용 시점은 [매니저 운영 수치 안내](../Manager/README.md#운영-수치와-상점)를 참고하세요.
 
 ## 저장 보호와 보안
@@ -83,7 +85,7 @@
 
 ## DB 백업
 
-서버가 켜져 있으면 한국 날짜로 하루 한 번 DB 를 백업합니다. 게임을 멈추지 않습니다. 기본 위치는 DB 옆의 `backups` 폴더(`Server\backups`)이고 자동 백업 14개를 남깁니다. 매니저의 **설정 → 백업**에서 바꾸고 되돌립니다([매니저 설명](../Manager/README.md#db-백업)).
+서버가 켜져 있으면 한국 날짜로 하루 한 번 DB 를 백업합니다. 게임을 멈추지 않습니다. 기본 위치는 DB 옆의 `backups` 폴더(`Server\backups`)이고 자동 백업 14개를 남깁니다. 매니저의 **서버 설정 → 백업**에서 바꾸고 되돌립니다([매니저 설명](../Manager/README.md#db-백업)).
 
 매니저 없이 할 때는 서버 실행 파일을 씁니다. 되돌리기는 서버를 끈 뒤에 합니다.
 

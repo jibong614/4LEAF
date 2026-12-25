@@ -51,6 +51,9 @@ public sealed class ClientSession
     internal int UnseenBonusFp, UnseenStreak;
     internal volatile bool GiftsWaiting = true;  // 아직 알리지 않은 GP 선물이 있을 수 있다. 다음 지역 화면에서 확인한다
     internal volatile bool PrizesWaiting = true; // 아직 알리지 않은 월간 순위 보상이 있을 수 있다
+    internal string? UnseenItems;                // 가방에 넣어 준(또는 넣지 못한) 아이템 선물 소식
+    internal HashSet<int> EmptiedSlots { get; } = []; // 이번 접속에서 선물해 비었지만 클라 화면에는 남은 가방 칸
+    internal (string Name, long Item, DateTimeOffset Until)? ItemGiftAsk; // 한 번 더 입력하면 보낼 아이템
     internal bool GuildTold;                     // 접속하지 않은 동안 온 기사단 초대와 신청을 이번 접속에서 알렸다
     internal long ToldEvent;                      // 이 접속에 알린 보상 이벤트의 번호
     internal int UnseenLevel;                     // 올랐지만 아직 알리지 않은 레벨(0 = 없음)과 그 보상 GP
@@ -622,6 +625,7 @@ public static partial class Program
 
                             MigrateLegacyCards(av.Id, repo, world.Catalog);
                             av = EnsureSeasonalUniform(av, repo);
+                            PlaceItemGifts(session, av, repo, world);
                             av = SyncBagAndEquipBlobs(av, repo, sort: true);
                             session.Avatar = GiveAttendance(session, av, repo, world, DateTimeOffset.UtcNow);
                             av = session.Avatar;

@@ -66,7 +66,7 @@ public static partial class SelfTest
         Assert(list.Accounts!.Single(a => a.Id == "newuser").Online && !list.Accounts!.Single(a => a.Id == "admtest").Online, "admin accounts online flag");
         Assert(json.Contains("관리아바타") && !json.Contains("n3wPw") && !json.Contains("힌트답"), "admin accounts: no password or hint");
 
-        // 운영 모니터링: 보너스의 출처 구분, 감시 단어 설정, 최근 접속량.
+        // 신고·채팅 감시와 이용 기록: 보너스의 출처 구분, 감시 단어 설정, 최근 접속량.
         var secondAvatar = repo.CreateAvatar("admtest", 1, "감시시험");
         Assert(repo.AdjustPoints(av.Id, 800, 0, "Monitoring test").Ok &&
             repo.AdjustPoints(secondAvatar.Id, -200, 0, "Monitoring test").Ok, "monitor: fixture activity");

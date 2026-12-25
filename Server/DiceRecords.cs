@@ -2,8 +2,8 @@ namespace FourLeafServer;
 
 internal enum DiceOutcome { Win, Loss, Leave }
 
-/// <summary>한 판에서 한 사람의 전적. VsPeople 이 false 면 상대가 모두 컴퓨터였다.</summary>
-internal readonly record struct DiceResult(ClientSession Player, DiceOutcome Outcome, bool VsPeople);
+/// <summary>한 판에서 한 사람의 전적. VsPeople 이 false 면 상대가 모두 컴퓨터였다. VsOutside 는 상대에 같은 기사단이 아닌 사람이 있었는지다.</summary>
+internal readonly record struct DiceResult(ClientSession Player, DiceOutcome Outcome, bool VsPeople, bool VsOutside = false);
 
 /// <summary>
 /// 주사위의 잔영 전적과 순위. 승리 FP 와 같은 기준으로 센다: 최소 시간을 넘긴 판에서 골인하면(팀전은 팀이 골인하면) 승리.
@@ -27,10 +27,11 @@ public static partial class Program
         {
             var me = r.Players[i];
             if (me.IsBot || me.Avatar is null) continue;
-            bool people = Enumerable.Range(0, n).Any(k => k != i && !r.Players[k].IsBot && (!team || r.TeamAtStart[k] != r.TeamAtStart[i]));
+            var rivals = Enumerable.Range(0, n).Where(k => k != i && !r.Players[k].IsBot && (!team || r.TeamAtStart[k] != r.TeamAtStart[i])).ToList();
+            bool people = rivals.Count > 0, outside = rivals.Any(k => me.Avatar.GuildName.Length == 0 || r.Players[k].Avatar?.GuildName != me.Avatar.GuildName);
             // 도중에 나가면 진다. 아무도 골인하지 못하고 끝났으면(모두 나가 혼자 남은 경우 등) 남은 사람은 이기지도 지지도 않는다
-            if (!r.Active.Contains(me.SessionId)) list.Add(new(me, DiceOutcome.Leave, people));
-            else if (decided) list.Add(new(me, Goal(i) ? DiceOutcome.Win : DiceOutcome.Loss, people));
+            if (!r.Active.Contains(me.SessionId)) list.Add(new(me, DiceOutcome.Leave, people, outside));
+            else if (decided) list.Add(new(me, Goal(i) ? DiceOutcome.Win : DiceOutcome.Loss, people, outside));
         }
         return list;
     }
@@ -99,13 +100,14 @@ public sealed partial class GameRepository
         string month = Program.KstDay(now)[..7];
         _db.Transaction(() =>
         {
-            foreach (var (player, outcome, people) in results)
+            foreach (var (player, outcome, people, outside) in results)
             {
                 long id = player.Avatar!.Id;
                 _db.Execute("INSERT OR IGNORE INTO dice_records (avatar_id, month) SELECT id, ? FROM avatars WHERE id = ?;", month, id);
                 string column = (people ? "" : "bot_") + (outcome == DiceOutcome.Win ? "wins" : "losses");
                 _db.Execute($"UPDATE dice_records SET {column} = {column} + 1, leaves = leaves + ?, last_at = ? WHERE avatar_id = ? AND month = ?;",
                     outcome == DiceOutcome.Leave ? 1 : 0, now.ToUnixTimeSeconds(), id, month);
+                if (outside) AddGuildResultCore(id, outcome == DiceOutcome.Win, month);
             }
             return true;
         });

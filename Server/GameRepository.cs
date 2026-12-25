@@ -322,6 +322,14 @@ CREATE TABLE IF NOT EXISTS guild_members (
     joined_at  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS guild_dice (
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    month    TEXT NOT NULL,
+    wins     INTEGER NOT NULL DEFAULT 0,
+    losses   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, month)
+);
+
 CREATE TABLE IF NOT EXISTS guild_requests (
     guild_id   INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
     avatar_id  INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
@@ -352,6 +360,18 @@ CREATE TABLE IF NOT EXISTS gp_gifts (
 CREATE INDEX IF NOT EXISTS ix_gp_gifts_from ON gp_gifts (from_account, day);
 CREATE INDEX IF NOT EXISTS ix_gp_gifts_to ON gp_gifts (to_account, day);
 CREATE INDEX IF NOT EXISTS ix_gp_gifts_avatar ON gp_gifts (to_avatar, told);
+
+CREATE TABLE IF NOT EXISTS item_gifts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day          TEXT NOT NULL,
+    from_account TEXT COLLATE NOCASE REFERENCES accounts(id) ON DELETE SET NULL,
+    from_name    TEXT NOT NULL,
+    to_avatar    INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
+    item_key     INTEGER NOT NULL,
+    placed       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_item_gifts_from ON item_gifts (from_account, day);
+CREATE INDEX IF NOT EXISTS ix_item_gifts_to ON item_gifts (to_avatar, placed);
 
 CREATE TABLE IF NOT EXISTS friends (
     account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
@@ -601,6 +621,7 @@ CREATE TABLE IF NOT EXISTS memos (
         if (_db.Query("SELECT name FROM avatars WHERE id <> ?;", av.Id).Select(r => (string)r["name"]!)
             .Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase) || string.Equals(Program.TruncateCp949(n, 15), id, StringComparison.OrdinalIgnoreCase))) return false;
         _db.Execute("UPDATE avatars SET name = ? WHERE id = ?;", name, av.Id);
+        _db.Execute("UPDATE item_gifts SET from_name = ? WHERE from_account = ? AND from_name = ?;", name, av.AccountId, av.Name);
         _db.Execute("UPDATE gp_gifts SET from_name = ? WHERE from_account = ? AND from_name = ?;", name, av.AccountId, av.Name);
         _db.Execute("UPDATE OR REPLACE refusals SET name = ? WHERE refused = ? AND name = ?;", name, av.AccountId, av.Name);
         foreach (var r in _db.Query("SELECT id, sender_name, receiver_name, content FROM memos WHERE sender_name = ? AND to_account IS NOT NULL AND is_read = 0;", av.Name))
