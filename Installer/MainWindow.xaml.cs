@@ -238,6 +238,12 @@ namespace FourLeafInstaller
             }
         }
 
+        private void ServerGuideButton_Click(object sender, RoutedEventArgs e)
+        {
+            try { System.Diagnostics.Process.Start(InstallerConfig.ServerGuideUrl)?.Dispose(); }
+            catch (Exception ex) { ShowError("브라우저를 열지 못했습니다. 주소를 직접 입력해 주세요.\n" + InstallerConfig.ServerGuideUrl); Log("오류: " + ex.Message); }
+        }
+
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
         protected override void OnClosed(EventArgs e)

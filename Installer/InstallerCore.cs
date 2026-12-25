@@ -22,6 +22,9 @@ namespace FourLeafInstaller
         /// <summary>archive.org 메타데이터(https://archive.org/metadata/4leaf/files)의 SHA1.</summary>
         public const string ClientZipSha1 = "86526D89679AE39B85FE9808DA97AD871B7888D9";
 
+        /// <summary>서버 설치 방법이 있는 소개 페이지.</summary>
+        public const string ServerGuideUrl = "https://jibong614.github.io/4LEAF/#install";
+
         public static string DefaultGameDir =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "4LEAF");
 

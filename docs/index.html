@@ -93,6 +93,7 @@
     figure img { height: 260px; }
     dl.features div { grid-template-columns: minmax(0,1fr); gap: 0; }
   }
+  .install h3.next { margin-top: 28px; }
 </style>
 </head>
 <body>
@@ -118,10 +119,10 @@
       <p class="lead">서비스가 끝나 로그인 창에서 멈추던 4LEAF(포립) 클라이언트를, 로컬에서 도는 에뮬레이터 서버로
         다시 접속해 볼 수 있게 합니다. 월드맵, 채팅방, 상점, 주사위의 잔영까지.</p>
       <div class="cta">
-        <a class="btn" href="4LEAF-Setup.bat" download>설치하기 (Windows)</a>
+        <a class="btn" href="#install">설치하기 (Windows)</a>
         <a href="https://github.com/jibong614/4LEAF">GitHub 에서 보기</a>
       </div>
-      <p class="hint">설치기는 직접 가지고 있는 4LEAF 클라이언트 폴더에 서버를 넣어 줍니다. 게임 파일은 내려받지 않습니다.</p>
+      <p class="hint">게임을 설치하고 서버를 넣는 두 단계입니다. 이미 게임이 있으면 그 폴더를 그대로 쓸 수 있습니다.</p>
     </div>
     <img class="shot" src="screenshots/worldmap.png" width="800" height="600" alt="4LEAF 월드맵 화면">
   </div>
@@ -129,7 +130,7 @@
 
 <div class="notice wrap">
   <p><b>이 프로젝트는 4LEAF 게임 자체가 아닙니다.</b> 게임은 원 개발사의 작품이며, 이 저장소는 원 개발사·운영사와 관계없는 개인 프로젝트입니다.
-    게임 클라이언트는 배포하지 않으므로, 예전에 설치해 두었던 클라이언트처럼 직접 가지고 있는 파일이 필요합니다.</p>
+    게임 파일은 이 저장소에서 배포하지 않습니다. 가지고 있는 클라이언트를 쓰거나, 설치 프로그램으로 archive.org 에 보존된 설치본을 받을 수 있습니다.</p>
 </div>
 
 <section id="shots">
@@ -170,19 +171,24 @@
     <p class="sub">Windows 10/11 에서 동작합니다.</p>
     <div class="install">
       <div>
-        <h3>설치기로 (권장)</h3>
+        <h3>1. 게임 설치와 패치</h3>
+        <p><a class="btn" href="https://github.com/jibong614/4LEAF/releases/latest/download/4LEAF-Installer.exe">게임 설치 프로그램 받기</a></p>
         <ol class="steps">
-          <li><a href="4LEAF-Setup.bat" download><b>4LEAF-Setup.bat</b></a> 을 받아 <b>4Leaf.exe 가 있는 클라이언트 폴더</b>에 넣고 더블클릭합니다.</li>
-          <li>설치기가 서버 파일과 런처(<code>4Leaf.Launcher.exe</code>)를 넣습니다. 런처가 원본 DLL 을 확인한 뒤 패치합니다(원본은 <code>.orig</code> 로 보관).</li>
-          <li>Docker Desktop 이 켜져 있으면 서버를 컨테이너로 띄우고, 없으면 .NET 10 SDK 로 빌드합니다.</li>
-          <li>.NET 10 SDK 가 있으면 서버를 창에서 켜고 관리하는 <b>4LEAF 서버 관리</b> 프로그램도 함께 설치합니다.</li>
-          <li>바탕화면의 <b>4LEAF (로컬 서버)</b> 를 실행하고 <b>[가입]</b> 으로 계정을 만듭니다. 이후 업데이트는 런처가 켤 때마다 확인합니다.</li>
+          <li><b>4LEAF-Installer.exe</b> 를 실행해 <b>[내려받고 설치 시작]</b> 을 누릅니다. archive.org 에 보존된 설치본(약 62MB)을 받아 원본 설치 창을 띄웁니다. 이미 게임이 있으면 <b>[설치 폴더 직접 고르기]</b> 로 그 폴더를 고릅니다.</li>
+          <li><b>[패치하기]</b> 를 누르면 런처(<code>4Leaf.Launcher.exe</code>)를 넣고, 원본 DLL 을 확인한 뒤 패치합니다(원본은 <code>.orig</code> 로 보관).</li>
         </ol>
-        <p class="hint">준비물: 4LEAF 클라이언트(직접 보유), Docker Desktop 또는 .NET 10 SDK</p>
+        <p class="hint">서명이 없는 프로그램이라 "Windows의 PC 보호" 창이 뜰 수 있습니다. 직접 확인하려면 <a href="https://github.com/jibong614/4LEAF/releases/latest">릴리스 페이지</a>의 SHA256 과 비교하세요.</p>
       </div>
       <div>
-        <h3>PowerShell 한 줄로</h3>
-        <p class="sub">클라이언트 폴더에서 PowerShell 을 열고 붙여 넣습니다.</p>
+        <h3>2. 서버 설치</h3>
+        <p><a class="btn" href="4LEAF-Setup.bat" download>서버 설치 파일 받기</a></p>
+        <ol class="steps">
+          <li>먼저 <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> 이나 <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK</a> 를 설치합니다. 창에서 서버를 관리하려면 .NET 10 SDK 가 필요합니다.</li>
+          <li><b>4LEAF-Setup.bat</b> 을 마우스 오른쪽 단추로 눌러 <b>[관리자 권한으로 실행]</b> 을 고릅니다. 게임 폴더를 찾아 서버를 넣고 준비합니다.</li>
+          <li>바탕화면의 <b>4LEAF (로컬 서버)</b> 를 실행하고 <b>[가입]</b> 으로 계정을 만듭니다. 이후 게임 업데이트는 런처가 켤 때마다 확인합니다.</li>
+        </ol>
+        <h3 class="next">서버를 PowerShell 한 줄로</h3>
+        <p class="sub">2단계 대신, 게임 폴더에서 PowerShell 을 열고 붙여 넣습니다. <code>Program Files</code> 안이면 관리자 권한으로 엽니다.</p>
         <div class="codebox" id="oneliner">$w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadString('https://jibong614.github.io/4LEAF/install.ps1')<button class="copy" data-copy="oneliner">복사</button></div>
         <p class="hint">되돌리기: 게임 폴더에서 <code>.\4Leaf.Launcher.exe --restore</code>
           설치 스크립트 내용은 <a href="install.ps1">install.ps1</a> 에서 볼 수 있습니다.</p>
@@ -195,7 +201,7 @@
   <div class="wrap">
     <h2>자주 묻는 질문</h2>
     <details><summary>게임 파일은 어디서 받나요?</summary>
-      <p>이 프로젝트는 게임 클라이언트를 배포하지 않습니다. 직접 가지고 있는 클라이언트를 사용해 주세요.</p></details>
+      <p>이 프로젝트는 게임 클라이언트를 배포하지 않습니다. 가지고 있는 클라이언트를 쓰거나, 설치 프로그램으로 <a href="https://archive.org/details/4leaf">archive.org 에 보존된 설치본</a>을 받을 수 있습니다.</p></details>
     <details><summary>WinCore.dll 패치는 무엇을 바꾸나요?</summary>
       <p>클라이언트가 로컬 서버로 접속할 수 있도록 원본 파일의 몇 군데(약 150바이트)를 고칩니다. 알려진 원본과 해시가 같을 때만 적용하고, 원본은 WinCore.dll.orig 로 보관하며 런처의 --restore 로 되돌릴 수 있습니다.</p></details>
     <details><summary>버튼을 눌러도 몇 초씩 늦게 반응하거나 가끔 게임이 꺼져요</summary>

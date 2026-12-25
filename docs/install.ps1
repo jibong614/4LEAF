@@ -23,6 +23,19 @@ function Test-GameDir([string]$d) {
     $d -and (Test-Path -LiteralPath (Join-Path $d '4Leaf.exe')) -and (Test-Path -LiteralPath (Join-Path $d 'WinCore.dll')) -and (Test-Path -LiteralPath (Join-Path $d 'DBInfo.pak'))
 }
 
+function Test-ProgramFiles([string]$d) {
+    $full = [IO.Path]::GetFullPath($d).TrimEnd('\') + '\'
+    foreach ($p in ${env:ProgramFiles}, ${env:ProgramFiles(x86)}, $env:ProgramW6432) {
+        if ($p -and $full.StartsWith($p.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+function Grant-UserWrite([string]$d) {
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    & icacls $d /grant "*${me}:(OI)(CI)M" /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "폴더에 쓰기 권한을 주지 못했습니다: $d" }
+}
+
 Write-Host '=========================================================='
 Write-Host '   🍀 4LEAF Local Server Emulator 설치'
 Write-Host '   (비공식 에뮬레이터 서버 — 게임 파일은 포함하지 않습니다)'
@@ -104,6 +117,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $src.FullName $f) -Destination (Join-Path $GameDir $f) -Force
     }
     Write-Ok 'Server\, Manager\, Start_4LEAF.bat'
+    # Program Files 안은 관리자만 쓸 수 있다. 서버는 일반 권한으로 켜서 DB 와 설정을 쓰므로 이 두 폴더만 지금 사용자에게 연다.
+    # 게임 파일과 런처가 있는 위 폴더의 권한은 바꾸지 않는다
+    if (Test-ProgramFiles $GameDir) {
+        foreach ($d in 'Server', 'Manager') { Grant-UserWrite (Join-Path $GameDir $d) }
+        Write-Ok 'Server\, Manager\ 에 쓰기 권한을 주었습니다(지금 사용자만).'
+    }
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -111,12 +130,24 @@ try {
 # 5. 서버 준비: Docker 가 있으면 컨테이너로, 없으면 .NET 10 SDK 로 빌드
 $serverReady = $false
 $dockerServer = $false
-$sdk = (& { try { dotnet --list-sdks 2>$null } catch { } }) -match '^10\.'
+# 더 새 SDK 로도 빌드할 수 있지만, 실행하려면 .NET 10 런타임이 있어야 한다(SDK 10 에는 들어 있다)
+$sdk = $false
+try {
+    $newSdk = @(dotnet --list-sdks 2>$null | Where-Object { [int]($_ -replace '\..*$') -ge 10 })
+    $runtime10 = @(dotnet --list-runtimes 2>$null | Where-Object { $_ -match '^Microsoft\.WindowsDesktop\.App 10\.' })
+    $sdk = $newSdk.Count -gt 0 -and $runtime10.Count -gt 0
+} catch { }
 if ($env:FOURLEAF_NOSERVER -ne '1') {
     Write-Step '서버 준비'
     $docker = Get-Command docker -ErrorAction SilentlyContinue
     $dockerUp = $false
-    if ($docker) { & docker info *> $null; $dockerUp = ($LASTEXITCODE -eq 0) }
+    if ($docker) {
+        # Docker 가 꺼져 있으면 오류 글을 내는데, Stop 이면 Windows PowerShell 이 그것만으로 설치를 멈춘다
+        $ErrorActionPreference = 'Continue'
+        & docker info *> $null
+        $dockerUp = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = 'Stop'
+    }
     if ($dockerUp) {
         Write-Host '  Docker 로 서버를 빌드하고 켭니다(처음에는 몇 분 걸립니다)...'
         & docker compose -f (Join-Path $GameDir 'Server\docker-compose.yml') up -d --build server

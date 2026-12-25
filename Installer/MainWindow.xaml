@@ -122,8 +122,12 @@
             <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Ink}">
               바탕화면의 <Run FontWeight="Bold">'4Leaf Browser 시작'</Run> 을 실행해 주세요. 런처가 업데이트를 확인한 뒤 게임을 켭니다.
             </TextBlock>
+            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource Ink}">
+              <Run FontWeight="Bold">접속할 서버가 있어야 로그인할 수 있습니다.</Run> 처음에는 이 PC 의 서버로 접속합니다. 아직 서버를 넣지 않았다면 [서버 설치 안내] 를 눌러 다음 단계를 진행하세요.
+            </TextBlock>
             <WrapPanel Margin="0,14,0,0">
-              <Button Style="{StaticResource Primary}" Content="닫기" Click="CloseButton_Click" />
+              <Button Style="{StaticResource Primary}" Content="서버 설치 안내" Click="ServerGuideButton_Click" />
+              <Button Style="{StaticResource Secondary}" Content="닫기" Click="CloseButton_Click" />
             </WrapPanel>
           </StackPanel>
         </Border>

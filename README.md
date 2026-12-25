@@ -23,7 +23,7 @@
 > [!IMPORTANT]
 > 이 저장소는 **4LEAF 게임 자체가 아닙니다.** 게임은 원 개발사의 작품이며, 여기 있는 것은 서비스가 끝난 게임의 클라이언트를
 > 내 PC 에서 다시 켜 볼 수 있도록 **서버 쪽을 흉내 낸 에뮬레이터**입니다.
-> 게임 클라이언트(`4Leaf.exe`, 각종 `.dll`·`.pak` 데이터)는 들어 있지 않으며, 직접 가지고 있는 클라이언트가 있어야 합니다.
+> 게임 클라이언트(`4Leaf.exe`, 각종 `.dll`·`.pak` 데이터)는 들어 있지 않습니다. 가지고 있는 클라이언트를 쓰거나, 설치 프로그램으로 archive.org 에 보존된 설치본을 받아 씁니다.
 > 원 개발사·운영사와 아무 관계가 없는 개인 비영리 프로젝트입니다.
 
 ---
@@ -71,26 +71,31 @@
 ## 🚀 빠른 시작
 
 ### 준비물
-- 직접 가지고 있는 **4LEAF 클라이언트 폴더**(`4Leaf.exe`, `WinCore.dll`, `DBInfo.pak` 등이 있는 폴더)
 - Windows 10/11
+- **4LEAF 클라이언트 폴더**(`4Leaf.exe`, `WinCore.dll`, `DBInfo.pak` 등이 있는 폴더). 없으면 1단계에서 설치합니다
 - 서버 실행용으로 둘 중 하나: [Docker Desktop](https://www.docker.com/products/docker-desktop/) (권장) 또는 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-### 1. 설치기로 설치 (권장)
-[**⬇ 4LEAF-Setup.bat**](https://jibong614.github.io/4LEAF/4LEAF-Setup.bat) 을 받아 **`4Leaf.exe` 가 있는 클라이언트 폴더**에 넣고 더블클릭합니다.
-또는 클라이언트 폴더에서 PowerShell 을 열고 아래 한 줄을 붙여 넣습니다.
+### 1. 게임 설치와 패치
+[**⬇ 4LEAF-Installer.exe**](https://github.com/jibong614/4LEAF/releases/latest/download/4LEAF-Installer.exe) 를 받아 실행하고 버튼을 순서대로 누릅니다.
+archive.org 에 보존된 설치본(v0.96d, 약 62MB)을 받아 원본 설치 창을 띄우고, 설치가 끝나면 런처를 넣어 접속 패치를 합니다. 이미 게임이 있으면 **[설치 폴더 직접 고르기]** 로 그 폴더를 고릅니다.
+서명이 없는 프로그램이라 "Windows의 PC 보호" 창이 뜰 수 있습니다. [릴리스 페이지](https://github.com/jibong614/4LEAF/releases/latest)의 SHA256 으로 확인하거나 [Installer/](Installer/README.md) 에서 직접 빌드할 수 있습니다.
+
+### 2. 서버 설치
+[**⬇ 4LEAF-Setup.bat**](https://jibong614.github.io/4LEAF/4LEAF-Setup.bat) 을 마우스 오른쪽 단추로 눌러 **[관리자 권한으로 실행]** 을 고릅니다.
+또는 클라이언트 폴더에서 PowerShell 을 열고(`Program Files` 안이면 관리자 권한으로) 아래 한 줄을 붙여 넣습니다.
 
 ```powershell
 $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadString('https://jibong614.github.io/4LEAF/install.ps1')
 ```
 
-설치기([docs/install.ps1](docs/install.ps1))가 하는 일:
-1. 클라이언트 폴더를 찾고(현재 폴더 → `C:\4LEAF` → 폴더 선택 창), 이 저장소를 내려받아 `Server/`, `Manager/`, `Start_4LEAF.bat` 을 넣습니다.
+이 스크립트([docs/install.ps1](docs/install.ps1))가 하는 일:
+1. 클라이언트 폴더를 찾고(현재 폴더 → `C:\4LEAF` → 폴더 선택 창), 이 저장소를 내려받아 `Server/`, `Manager/`, `Start_4LEAF.bat` 을 넣습니다. 게임이 `Program Files` 안에 있으면 `Server/`, `Manager/` 두 폴더에만 지금 사용자의 쓰기 권한을 줍니다.
 2. **런처**([4Leaf.Launcher.exe](Launcher/README.md))를 빌드해 넣고 실행합니다. 런처는 접속 서버(`servers.ini`)를 맞추고 `WinCore.dll`(접속), `4Leaf.dll`(닉네임·입력 지연·News 팝업), `Lime.dll`(한글 입력 취소 오류)을 보정합니다. 원본은 `.orig` 로 보관합니다. 주사위 게임 화면 보정으로 공개 프로그램 [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) v7.1.0.0 도 내려받아(SHA256 확인) 넣습니다. 화면 보정을 빼려면 환경 변수 `FOURLEAF_NOGRAPHICSFIX=1`.
 3. Docker 가 켜져 있으면 서버 컨테이너를 띄우고, 없으면 .NET 10 SDK 로 빌드합니다.
 4. .NET 10 SDK 가 있으면 [서버 관리 프로그램](Manager/README.md)을 빌드합니다. 건너뛰려면 환경 변수 `FOURLEAF_NOMANAGER=1`.
 5. 바탕화면에 **4LEAF (로컬 서버)** 와 **4LEAF 서버 관리**(빌드했을 때) 바로가기를 만듭니다. `4Leaf.exe` 를 가리키던 바로가기는 런처를 실행하도록 바꿉니다.
 
-게임 파일은 내려받지 않으며, 수정된 `WinCore.dll` 도 배포하지 않습니다.
+이 저장소와 릴리스에는 게임 파일도, 수정된 `WinCore.dll` 도 없습니다.
 
 <details>
 <summary><b>직접 설치하기 (설치기 없이)</b></summary>
@@ -110,12 +115,12 @@ $w=New-Object Net.WebClient;$w.Encoding=[Text.Encoding]::UTF8;iex $w.DownloadStr
 
 서버는 `127.0.0.1:33000` 에서 기다리고, Docker 로 띄우면 계정·아바타는 볼륨 `fourleaf-data` 에 저장됩니다.
 
-### 2. 게임 실행
+### 3. 게임 실행
 바탕화면의 **4LEAF (로컬 서버)**(또는 `Start_4LEAF.bat`, `4Leaf.Launcher.exe`)를 실행하고 **가입** 버튼으로 계정을 만들면 됩니다.
 [런처](Launcher/README.md)는 켤 때마다 GitHub 에서 업데이트와 접속 서버 주소를 확인하고, 새로 할 일이 있을 때만 적용한 뒤 게임을 켭니다. 인터넷에 연결되지 않아도 게임은 켜집니다.
 시험용 계정 `test` 도 처음부터 들어 있습니다(비밀번호는 [Program.cs](Server/Program.cs) 의 `CreateAccount("test", …)` 줄). 다른 PC 에서도 접속하게 열었다면 이 비밀번호부터 바꾸거나 계정을 지우세요.
 
-### 3. 서버를 창에서 관리하기 (선택)
+### 4. 서버를 창에서 관리하기 (선택)
 배치 파일 대신 WPF 관리 프로그램([Manager/](Manager/README.md))으로 서버를 켜고 끄고, 설정하고, 접속자·방·계정을 관리할 수 있습니다(.NET 10 SDK 필요).
 설치기로 설치했다면 바탕화면의 **4LEAF 서버 관리** 로 켭니다. 직접 빌드하려면:
 
