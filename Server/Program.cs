@@ -126,7 +126,7 @@ public sealed class WorldState
     public string RegistrationNotice { get; set; } = ServerConfig.DefaultRegistrationNotice;
     public string DiceNotice { get; set; } = ServerConfig.DefaultDiceNotice;
     public int D1BotTargetCost { get; set; } = ServerConfig.DefaultD1BotTargetCost;
-    public int D1BotDifficulty { get; set; } = 2;
+    public int D1BotDifficulty { get; set; } = ServerConfig.D1BotAuto;
     public bool D1BotChat { get; set; }
     public bool D1BotItems { get; set; }
     public IReadOnlyList<DiceItemCard> DiceItemCards { get; set; } = [];

@@ -416,8 +416,8 @@ public static partial class SelfTest
 
         // 자동 난이도: 봇 덱을 사람의 소환 수치에 맞추고, 사람 덱이 바뀔 때만 다시 고른다
         var human = room.Slots[0]!;
-        var (oldDifficulty, oldCost) = (world.D1BotDifficulty, human.Cost);
-        world.D1BotDifficulty = ServerConfig.D1BotAuto;
+        ushort oldCost = human.Cost;
+        Assert(ServerConfig.From(new()).D1BotDifficulty == ServerConfig.D1BotAuto && world.D1BotDifficulty == ServerConfig.D1BotAuto, "bots match people by default");
         human.Cost = 200;
         await SendFrameAsync(s, 10, Chat("/봇 추가"));
         await ExpectAsync(s, 10, 301, "auto bot joins");
@@ -434,7 +434,7 @@ public static partial class SelfTest
         await Program.D1MatchBotsAsync(room, world);
         await SendFrameAsync(s, 10, Chat("/봇 빼기"));
         await ExpectAsync(s, 10, 302, "auto bot leaves without another deck change");
-        (world.D1BotDifficulty, human.Cost) = (oldDifficulty, oldCost);
+        (world.D1BotDifficulty, human.Cost) = (2, oldCost); // 아래는 카드 네 장을 채운 봇으로 본다
 
         await SendFrameAsync(s, 10, Chat("/봇 추가"));
         p = await ExpectAsync(s, 10, 301, "bot re-added");

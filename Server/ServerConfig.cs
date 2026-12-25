@@ -45,7 +45,7 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
     public string RegistrationNotice { get; init; } = DefaultRegistrationNotice;
     public string DiceNotice { get; init; } = DefaultDiceNotice;
     public int D1BotTargetCost { get; init; } = DefaultD1BotTargetCost;
-    public int D1BotDifficulty { get; init; } = 2;
+    public int D1BotDifficulty { get; init; } = D1BotAuto;
     public bool D1BotChat { get; init; } = true;
     public bool D1BotItems { get; init; }
     public Dictionary<uint, int> D1MapBonuses { get; init; } = DefaultD1MapBonuses;
@@ -84,7 +84,7 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
         return (lines[0].Trim(), string.Join(" ", lines.Skip(1).Select(line => line.Trim()).Where(line => line.Length > 0)));
     }
     public const int DefaultD1BotTargetCost = 400;
-    public const int D1BotAuto = 3; // D1BotDifficulty: 0 쉬움, 1 보통, 2 어려움, 3 자동(사람 덱에 맞춤)
+    public const int D1BotAuto = 3; // D1BotDifficulty: 0 쉬움, 1 보통, 2 어려움, 3 자동(사람 덱에 맞춤, 기본값)
     public const int MaxD1MapBonus = 100_000;
     public static readonly Dictionary<uint, int> DefaultD1MapBonuses = new()
     {
@@ -174,7 +174,7 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
             DiceNotice = string.IsNullOrWhiteSpace(file.DiceNotice)
                 ? DefaultDiceNotice : file.DiceNotice.ReplaceLineEndings("\n"),
             D1BotTargetCost = Math.Clamp(file.D1BotTargetCost ?? DefaultD1BotTargetCost, 1, 2000),
-            D1BotDifficulty = Math.Clamp(file.D1BotDifficulty ?? 2, 0, D1BotAuto),
+            D1BotDifficulty = Math.Clamp(file.D1BotDifficulty ?? D1BotAuto, 0, D1BotAuto),
             D1BotChat = file.D1BotChat ?? true,
             D1BotItems = file.D1BotItems ?? false,
             D1MapBonuses = file.D1MapBonuses is { Count: > 0 } bonuses

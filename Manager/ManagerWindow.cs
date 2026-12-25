@@ -1434,7 +1434,7 @@ public abstract class ManagerWindow : Window
         var settings = _server.Settings;
         (SetDiceNoticeFirst.Text, SetDiceNoticeSecond.Text) = ServerConfig.DiceNoticeLines(settings.DiceNotice ?? ServerConfig.DefaultDiceNotice);
         DiceBotTarget.Text = (settings.D1BotTargetCost ?? ServerConfig.DefaultD1BotTargetCost).ToString();
-        DiceBotDifficulty.SelectedIndex = Math.Clamp(settings.D1BotDifficulty ?? 2, 0, ServerConfig.D1BotAuto);
+        DiceBotDifficulty.SelectedIndex = Math.Clamp(settings.D1BotDifficulty ?? ServerConfig.D1BotAuto, 0, ServerConfig.D1BotAuto);
         DiceBotChat.IsChecked = settings.D1BotChat ?? true;
         DiceBotItems.IsChecked = settings.D1BotItems ?? false;
         DiceWinFp.Text = (settings.D1WinFp ?? ServerSettings.DefaultD1WinFp).ToString();
