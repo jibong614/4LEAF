@@ -7,19 +7,20 @@ using FourLeafServer;
 
 namespace FourLeafManager;
 
-internal enum ServerState { Stopped, Building, Starting, Running, Stopping, External }
+internal enum ServerState { Stopped, Building, Starting, Running, Stopping, Restoring, External }
 
 /// <summary>
 /// 서버 프로세스(FourLeafServer.exe)를 켜고 끄고 상태를 읽는다. 서버는 별도 프로세스라서 관리 프로그램을 다시 켜도
 /// 관리 파이프로 다시 이어진다(배치 파일로 켠 서버도 같은 방식으로 잡힌다). 모든 멤버는 UI 스레드에서 부른다.
 /// </summary>
-internal sealed class ServerController
+internal sealed partial class ServerController
 {
     private const string ExeName = "FourLeafServer";
     private long _logSeq;
     private int _logPid;
     private int? _activePort;
     private Task? _poll;
+    private int? _restartPid; // 예고대로 꺼진 서버. 완전히 끝나면 다시 켠다
 
     public ServerController()
     {
@@ -40,10 +41,12 @@ internal sealed class ServerController
     public int ConfiguredPort => Settings.Port ?? ServerSettings.DefaultPort;
     public ServerState State { get; private set; } = ServerState.Stopped;
     public AdminSnapshot? Snapshot { get; private set; }
-    public bool Busy => State is ServerState.Building or ServerState.Starting or ServerState.Stopping;
+    public bool Busy => State is ServerState.Building or ServerState.Starting or ServerState.Stopping or ServerState.Restoring;
 
     public event Action? Changed;
     public event Action<IReadOnlyList<AdminLogLine>>? LogReceived;
+    /// <summary>예고한 점검으로 꺼진 서버를 다시 켰다. 켜지 못했으면 이유가 온다.</summary>
+    public event Action<string?>? PlannedRestart;
 
     private static string FindRoot()
     {
@@ -95,20 +98,49 @@ internal sealed class ServerController
         catch (Exception)
         {
             if (Busy) return; // 기다리는 사이 시작·중지를 눌렀다
+            // 예고한 시각이 되어 꺼졌으면 다시 켠다. 포트가 아직 닫히지 않았을 수 있으므로 기억해 두고 꺼진 것을 본 뒤에 켠다
+            if (State == ServerState.Running && Snapshot is { StopRestarts: true, StopAt: { } at } plan && at <= DateTimeOffset.Now.AddSeconds(3)) _restartPid = plan.Pid;
             var now = IsPortBusy() ? ServerState.External : ServerState.Stopped;
             if (State == ServerState.Running && now == ServerState.Stopped) Note("서버가 꺼졌습니다.");
             if (State != now) Set(now);
+            if (now == ServerState.Stopped && _restartPid is { } pid)
+            {
+                _restartPid = null;
+                Unwatch();
+                _ = RestartPlannedAsync(pid);
+            }
+            else if (now == ServerState.Stopped) CheckCrash();
             return;
         }
         if (Busy || res.Snapshot is null) return;
+        _restartPid = null;
+        _recoverAt = null; // 다른 곳에서 켰다
         Accept(res);
         Set(ServerState.Running);
+    }
+
+    private async Task RestartPlannedAsync(int pid)
+    {
+        try
+        {
+            // 접속자를 내보내고 DB 를 닫을 때까지 몇 초 걸린다. 두 서버가 같은 DB 를 쓰지 않게 끝나기를 기다린다
+            try
+            {
+                using var old = Process.GetProcessById(pid);
+                if (old.ProcessName == ExeName) await old.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { } // 이미 끝났다
+            await StartAsync();
+            PlannedRestart?.Invoke(null);
+        }
+        catch (Exception ex) { PlannedRestart?.Invoke(ex.Message); }
     }
 
     private void Accept(AdminResponse res)
     {
         Snapshot = res.Snapshot!;
         _activePort = Snapshot.Port;
+        Watch(Snapshot);
         if (Snapshot.Pid != _logPid)
         {
             // 새로 켜진 서버: 로그 번호가 1부터 다시 시작하므로 다음 번에 처음부터 받는다
@@ -142,7 +174,13 @@ internal sealed class ServerController
     }
 
     /// <summary>서버를 켠다. 실행 파일이 없거나 소스가 더 새로우면 먼저 빌드한다. 실패하면 이유를 담아 예외를 던진다.</summary>
-    public async Task StartAsync()
+    public Task StartAsync()
+    {
+        ForgetCrash();
+        return StartCoreAsync(build: true);
+    }
+
+    private async Task StartCoreAsync(bool build)
     {
         if (Busy || State == ServerState.Running) return;
         int port = ConfiguredPort;
@@ -154,24 +192,11 @@ internal sealed class ServerController
         }
         try
         {
-            if (NeedsBuild()) await BuildCoreAsync();
+            if ((build || !File.Exists(ServerExe)) && NeedsBuild()) await BuildCoreAsync();
 
             Set(ServerState.Starting);
             Note("서버를 시작합니다: " + ServerExe);
-            var psi = new ProcessStartInfo(ServerExe)
-            {
-                WorkingDirectory = Path.GetDirectoryName(ServerExe)!,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            // 화면에 보이는 설정대로 켜지도록, 물려받은 FOURLEAF_* 환경 변수(설정 파일보다 먼저 적용됨)는 뺀다
-            // (DB 암호화 키 위치는 설정 화면에 없으므로 그대로 넘긴다)
-            foreach (string key in psi.Environment.Keys.Where(k => k.StartsWith("FOURLEAF_", StringComparison.OrdinalIgnoreCase)
-                         && !k.Equals("FOURLEAF_KEY_FILE", StringComparison.OrdinalIgnoreCase)).ToList())
-                psi.Environment.Remove(key);
-            psi.Environment["FOURLEAF_SETTINGS"] = SettingsPath;
+            var psi = ServerProcess();
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("서버 프로세스를 만들지 못했습니다.");
             var errors = new StringBuilder();
             proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (errors) errors.AppendLine(e.Data); };
@@ -211,24 +236,81 @@ internal sealed class ServerController
         }
     }
 
+    private ProcessStartInfo ServerProcess(params string[] args)
+    {
+        var psi = new ProcessStartInfo(ServerExe, args)
+        {
+            WorkingDirectory = Path.GetDirectoryName(ServerExe)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        // 화면에 보이는 설정대로 켜지도록, 물려받은 FOURLEAF_* 환경 변수(설정 파일보다 먼저 적용됨)는 뺀다
+        // (DB 암호화 키 위치는 설정 화면에 없으므로 그대로 넘긴다)
+        foreach (string key in psi.Environment.Keys.Where(k => k.StartsWith("FOURLEAF_", StringComparison.OrdinalIgnoreCase)
+                     && !k.Equals("FOURLEAF_KEY_FILE", StringComparison.OrdinalIgnoreCase)).ToList())
+            psi.Environment.Remove(key);
+        psi.Environment["FOURLEAF_SETTINGS"] = SettingsPath;
+        return psi;
+    }
+
+    /// <summary>꺼져 있는 서버의 DB 를 백업하거나(backup 이 null) 백업으로 되돌린다. 실패하면 이유를 담아 예외를 던진다.</summary>
+    public async Task RunBackupAsync(string? backup)
+    {
+        if (State != ServerState.Stopped) throw new InvalidOperationException("서버를 끈 뒤에 할 수 있습니다.");
+        try
+        {
+            if (NeedsBuild()) await BuildCoreAsync();
+            // 백업 기능이 없는 예전 서버는 이 명령을 모르고 그냥 켜져 버린다
+            if (NeedsBuild()) throw new InvalidOperationException("서버를 새로 빌드해야 합니다. .NET 10 SDK 를 설치한 뒤 다시 하세요.");
+            Set(ServerState.Restoring);
+            var psi = backup is null ? ServerProcess("--backup") : ServerProcess("--restore", backup);
+            psi.RedirectStandardOutput = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("서버 프로세스를 만들지 못했습니다.");
+            var stdout = proc.StandardOutput.ReadToEndAsync();
+            var stderr = proc.StandardError.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+            Note(await stdout);
+            string error = (await stderr).Trim();
+            if (proc.ExitCode != 0) throw new InvalidOperationException(error.Replace("[오류] ", ""));
+        }
+        catch (Exception ex) { Note("실패: " + ex.Message); throw; }
+        finally { Set(ServerState.Stopped); }
+    }
+
     public static string ExternalMessage(int port)
         => $"다른 서버나 프로그램이 이미 {port} 포트를 쓰고 있어 여기서 관리할 수 없습니다.\n"
          + "Docker 로 켠 서버라면 Server 폴더에서 'docker compose stop server' 로 끈 뒤 다시 시작하세요.";
+
+    /// <summary>갑자기 꺼진 서버를 다시 켜지 않고 그대로 둔다.</summary>
+    public void CancelRecovery()
+    {
+        ForgetCrash();
+        Note("자동으로 다시 시작하기를 취소했습니다.");
+        Changed?.Invoke();
+    }
 
     /// <summary>접속자에게 종료를 알리고 서버를 끈다. 10초 안에 안 꺼지면 강제로 끝낸다.</summary>
     public async Task StopAsync()
     {
         if (State != ServerState.Running || Snapshot is not { } snap) return;
+        Unwatch(); // 일부러 끄는 것이다
+        ForgetCrash();
         Set(ServerState.Stopping);
         try
         {
             Process? proc = null;
-            try { proc = Process.GetProcessById(snap.Pid); } catch (ArgumentException) { }
+            bool ours = false;
+            // 이름은 중지를 요청하기 전에 본다: 금방 꺼지면 끝난 프로세스의 이름을 물어 예외가 난다
+            try { proc = Process.GetProcessById(snap.Pid); ours = proc.ProcessName == ExeName; }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
             using (proc)
             {
                 try { await AdminClient.SendAsync(snap.Port, new("stop")); }
                 catch (Exception ex) { Note("중지 요청 실패: " + ex.Message); }
-                if (proc is not null && proc.ProcessName == ExeName)
+                if (proc is not null && ours)
                 {
                     using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                     try { await proc.WaitForExitAsync(limit.Token); }

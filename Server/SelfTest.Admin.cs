@@ -83,7 +83,8 @@ public static partial class SelfTest
             increase.InitialGp > 0 && increase.AdminGp > 0, "monitor: daily GP aggregates avatars and separates grants");
         Assert(!(await Do(new("monitor") { MinimumGpIncrease = 601, GpActivityOnly = true })).Monitoring!.Gp!
             .Any(row => row.Account == "admtest"), "monitor: activity threshold excludes grants");
-        Assert(monitor.Chat is [{ Reason: "테스트감시", Account: "newuser" }] &&
+        // 앞선 시험들이 금칙어로 막은 채팅도 남아 있다
+        Assert(monitor.Chat.Where(x => !x.Reason.StartsWith("막음: ")).ToList() is [{ Reason: "테스트감시", Account: "newuser" }] &&
             monitor.Game.First().Reason == "검증 거부" &&
             monitor.Traffic.Any(x => x.Sid == me.SessionId && x.Elevated && x.KiBPerSecond >= 2), "monitor: findings and traffic");
         var trafficWindow = new IncomingTraffic();
@@ -154,7 +155,7 @@ public static partial class SelfTest
                 return JsonSerializer.Deserialize<AdminResponse>((await r.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3)))!, AdminJson.Options)!;
             }
             Assert((await Ask("{\"cmd\":\"ping\"}")).Ok && !(await Ask("{broken")).Ok && !(await Ask("{\"cmd\":\"nope\"}")).Ok, "admin pipe requests");
-            Assert((await Ask("{\"cmd\":\"monitor\"}")).Monitoring is { Gp: null, Chat: [{ Account: "newuser" }] },
+            Assert((await Ask("{\"cmd\":\"monitor\"}")).Monitoring is { Gp: null, Chat: [{ Account: "newuser", Reason: "테스트감시" }, ..] },
                 "admin pipe monitoring without a GP query");
             Assert((await Ask("{\"cmd\":\"stop\"}")).Ok, "admin pipe stop reply");
             await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3));

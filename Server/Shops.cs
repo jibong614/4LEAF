@@ -137,7 +137,7 @@ public static partial class Program
             {
                 string text = ReadText(p, 4);
                 if (text.Length == 0) break;
-                world.Monitoring.PublicChat(session, text);
+                if (await RefuseTextAsync(session, text, world)) break;
                 await SendAllAsync(ChannelMembers(world, session), 10, Pw(dress ? 5u : 6u).U32(session.SessionId).CStr(text).ToArray());
                 break;
             }
@@ -226,10 +226,13 @@ public static partial class Program
         session.Avatar = SyncBagAndEquipBlobs(av with { Gp = newGp, Fp = newFp }, repo);
         Console.WriteLine($"    -> {k} Buy OK: key=0x{key:X} '{name}' {price}GP slot={slot} newGP={newGp}");
 
+        bool mission = StepMission(session, world, MissionKind.Buy, DateTimeOffset.UtcNow);
+        newGp = session.Avatar.Gp; // 임무로 받은 GP 까지 상점 화면에 보이게
         byte[] pkt = IsDressLayout(k)
             ? Pw(9).U32(key).U32(price).U32(newGp).U8(slot).ToArray()
             : Pw(10).U32(newGp).U32(key).U32(price).U8(slot).ToArray();
         await SendPacketAsync(session, 10, pkt);
+        if (mission) await ShowRewardsAsync(session, world);
     }
 
     private static async Task ShopSellAsync(ClientSession session, ShopKind k, byte slot, GameRepository repo, WorldState world, Func<ShopErr, Task> err)

@@ -76,6 +76,61 @@ public static partial class Program
     /// <summary>다른 사람에게 전달할 글. offset 부터 끝까지 읽고 클라 입력 한도로 자른다.</summary>
     private static string ReadText(byte[] p, int offset, int maxBytes = ChatBytes) => TruncateCp949(ReadCString(p, offset, p.Length - offset), maxBytes);
 
+    /// <summary>
+    /// 운영자가 대화를 금지한 사람인지. 금지 중이면 본인에게 알린다(쪽지 창이 쌓이지 않게 10초에 한 번).
+    /// 채팅과 귓속말은 RefuseTextAsync 를 거쳐 부른다. 이모티콘과 / 명령은 막지 않는다.
+    /// </summary>
+    private static async Task<bool> MutedAsync(ClientSession session, bool notify = true)
+    {
+        long until = Volatile.Read(ref session.MutedUntil), now = Environment.TickCount64;
+        if (until <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return false;
+        if (!notify || session.MuteNoticeAt != 0 && now - session.MuteNoticeAt < 10_000) return true;
+        session.MuteNoticeAt = now;
+        await PushNoticeAsync(session, "대화 금지", MuteText(until));
+        return true;
+    }
+
+    /// <summary>
+    /// 다른 사람에게 전하면 안 되는 글인지. 신고 명령이면 처리하고, 대화 금지 중이거나 금칙어가 들어 있으면 본인에게 알리고 true.
+    /// 채팅과 귓속말을 전하기 바로 전에 부른다. 공개 채팅은 운영 모니터링의 감시 단어도 여기서 본다.
+    /// secret: 귓속말처럼 받는 사람이 정해진 글. 내용을 운영 화면에 남기지 않는다.
+    /// </summary>
+    private static async Task<bool> RefuseTextAsync(ClientSession session, string text, WorldState world, bool secret = false)
+    {
+        if (await PersonalCommandAsync(session, text, world)) return true;
+        if (await MutedAsync(session)) return true;
+        if (world.Words.Find(text) is not { } found)
+        {
+            if (!secret) world.Monitoring.PublicChat(session, text);
+            return false;
+        }
+        if (!secret) world.Monitoring.RefusedChat(session, found.Term, text, found.Offset);
+        await WordNoticeAsync(session, "쓸 수 없는 말이 들어 있어 보내지 않았습니다.");
+        return true;
+    }
+
+    /// <summary>방 제목이나 발표 주제에 금칙어가 있으면 본인에게 알리고 true.</summary>
+    private static async Task<bool> RefuseTitleAsync(ClientSession session, string title, WorldState world)
+    {
+        if (world.Words.Find(title) is null) return false;
+        await WordNoticeAsync(session, "제목에 쓸 수 없는 말이 들어 있습니다.");
+        return true;
+    }
+
+    /// <summary>창이 쌓이지 않게 3초에 한 번만 알린다.</summary>
+    private static async Task WordNoticeAsync(ClientSession session, string text, string title = "금칙어")
+    {
+        long now = Environment.TickCount64;
+        if (session.WordNoticeAt != 0 && now - session.WordNoticeAt < 3_000) return;
+        session.WordNoticeAt = now;
+        await PushNoticeAsync(session, title, text);
+    }
+
+    private static string MuteText(long until)
+        => until == AdminAccount.Forever.ToUnixTimeSeconds()
+            ? "운영자가 대화를 금지했습니다."
+            : $"운영자가 {DateTimeOffset.FromUnixTimeSeconds(until).ToOffset(TimeSpan.FromHours(9)):MM'/'dd HH:mm}까지 대화를 금지했습니다.";
+
     /// <summary>제어 문자를 뺀다. 줄바꿈으로 로그 줄을 꾸며 내거나 화면을 흐트러뜨리는 것을 막는다.</summary>
     internal static string LogText(string text) => text.Any(char.IsControl) ? string.Concat(text.Where(c => !char.IsControl(c))) : text;
 
@@ -85,6 +140,17 @@ public static partial class Program
 
     /// <summary>새 아바타 이름. 주사위 대기실 목록이 이름을 서식 문자열로 쓴다(4Leaf.dll 400A2E75) → % 금지.</summary>
     internal static bool IsValidNewAvatarName(string name) => !string.IsNullOrWhiteSpace(name) && !name.Contains('%');
+
+    internal const int MaxAvatarNameBytes = 18; // 클라 입력 칸의 한도
+
+    /// <summary>운영자가 정한 새 이름을 쓸 수 없는 이유. 쓸 수 있으면 null. 클라가 이름을 CP949 로 다루므로 그 글자만 받는다.</summary>
+    internal static string? AvatarNameProblem(string name)
+    {
+        if (!IsValidNewAvatarName(name) || name.Trim() != name || name.Any(char.IsControl)) return "이름은 비울 수 없고, 앞뒤 공백과 % 는 쓸 수 없습니다.";
+        byte[] raw = Cp949.GetBytes(name);
+        if (Cp949.GetString(raw) != name) return "게임에서 표시할 수 없는 글자가 있습니다.";
+        return raw.Length > MaxAvatarNameBytes ? "이름은 한글 9자(영문 18자)까지 쓸 수 있습니다." : null;
+    }
 
     /// <summary>클라에 그림이 있는 몸: 남 0~6, 여 0x80~0x86.</summary>
     internal static bool IsValidCharId(byte id) => (id & 0x7F) <= 6;

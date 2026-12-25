@@ -48,6 +48,8 @@ public sealed class D1Room
     public byte[]? Results { get; set; }                     // 3009 를 대조해 정한 5B x N (gameIdx 순서)
     public Dictionary<int, byte[]> Reports { get; } = new();  // 참가자별 C→S 3009
     public Dictionary<int, (uint Gp, int Fp)> Awards { get; } = new(); // 3013 시점에 확정
+    public Dictionary<int, int> ExpAwards { get; } = new(); // 전적에 넣는 판의 경험치
+    internal Dictionary<int, DiceResult> MissionGames { get; } = new(); // 대기실로 돌아올 때 임무에 셀 결과
     public byte[] TeamAtStart { get; set; } = [];             // gameIdx → 팀
     public DateTimeOffset? InputDeadline { get; set; }       // 이때까지 입력이 없으면 3006(자동 진행)
     public int TurnIdx { get; set; } = -1;                   // 마지막 3004 val = 그때 차례인 참가자의 gameIdx (Dice.dll 410271F0)
@@ -199,8 +201,8 @@ public static partial class Program
             case 202 when p.Length > 4: // 로비 채팅
             {
                 string text = ReadText(p, 4);
-                if (await TryD1HelpAsync(session, text, 209)) break;
-                world.Monitoring.PublicChat(session, text);
+                if (await TryD1CommandAsync(session, text, 209, world)) break;
+                if (await RefuseTextAsync(session, text, world)) break;
                 await D1ToLobbyAsync(world, town, Pw(209).U32(session.SessionId).CStr(text).ToArray());
                 break;
             }
@@ -220,6 +222,7 @@ public static partial class Program
                 int tlen = p[4];
                 if (5 + tlen + 8 > p.Length) { await SendPacketAsync(session, 10, Pw(208).U32(1).ToArray()); break; }
                 string title = TruncateCp949(ReadCString(p, 5, tlen), DiceTitleBytes);
+                bool badTitle = world.Words.Find(title) is not null;
                 int o = 5 + tlen;
                 uint mapId = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(o));
                 // 없는 맵이면 들어온 사람의 클라가 맵을 찾지 못한다
@@ -231,7 +234,7 @@ public static partial class Program
                 {
                     No = no,
                     Town = town,
-                    Title = string.IsNullOrWhiteSpace(title) ? "주사위의 잔영" : title,
+                    Title = badTitle || string.IsNullOrWhiteSpace(title) ? "주사위의 잔영" : title,
                     MapId = mapId,
                     Level = Math.Min(p[o + 4], (byte)2),
                     Max = (byte)Math.Clamp((int)p[o + 5], 2, D1Room.SlotCount),
@@ -242,6 +245,7 @@ public static partial class Program
                 rooms[no] = r;
                 Console.WriteLine($"    -> D1 room #{no} '{r.Title}' map={r.MapId} max={r.Max} team={r.TeamMode} limit={r.Limit} pw={(r.Password.Length > 0)}");
                 await D1EnterRoomAsync(session, r, world, created: true);
+                if (badTitle) await WordNoticeAsync(session, "제목에 쓸 수 없는 말이 있어 기본 제목으로 열었습니다.");
                 break;
             }
 
@@ -381,7 +385,7 @@ public static partial class Program
             case 304 when p.Length > 4: // 채팅
             {
                 string text = ReadText(p, 4);
-                if (await TryD1HelpAsync(session, text, 308)) break;
+                if (await TryD1CommandAsync(session, text, 308, world)) break;
                 if (text.Trim() == "/랜덤맵")
                 {
                     if (!isHost) { await Err(8); break; }
@@ -394,8 +398,9 @@ public static partial class Program
                 }
                 // 클라는 모르는 슬래시 명령을 일반 채팅으로 보낸다(4Leaf.dll 400A7240) → /봇 은 서버 명령
                 if (D1BotCommand(text) is { } add) { await D1BotCommandAsync(session, r, add, isHost, world); break; }
+                if (await PersonalCommandAsync(session, text, world)) break;
                 if (me.ChatBanned) { await Err(10); break; }
-                world.Monitoring.PublicChat(session, text);
+                if (await RefuseTextAsync(session, text, world)) break;
                 await D1ToRoomAsync(r, Pw(308).U32(session.SessionId).CStr(text).ToArray());
                 break;
             }
@@ -405,6 +410,7 @@ public static partial class Program
                 var t = ByName(4);
                 string msg = ReadText(p, 20);
                 if (t is null) { await SendPacketAsync(session, 10, Pw(309).U8(0).CStr(ReadCString(p, 4, 16)).ToArray()); break; }
+                if (await RefuseTextAsync(session, msg, world, secret: true) || await WhisperRefusedAsync(session, t, world)) break;
                 await SendPacketAsync(t, 10, Pw(309).U8(2).U32(session.SessionId).CStr(msg).ToArray());
                 await SendPacketAsync(session, 10, Pw(309).U8(1).U32(t.SessionId).CStr(msg).ToArray());
                 break;
@@ -536,7 +542,7 @@ public static partial class Program
                 botDecks.Add(i, deck);
             }
         }
-        if ((mask & 0x02) != 0 && !string.IsNullOrWhiteSpace(title)) r.Title = title;
+        if ((mask & 0x02) != 0 && !string.IsNullOrWhiteSpace(title) && title != r.Title && !await RefuseTitleAsync(session, title, world)) r.Title = title;
         if ((mask & 0x10) != 0) r.Password = pass ?? "";
         else if ((mask & 0x01) != 0 && (flags & 1) == 0) r.Password = "";
         if ((mask & 0x04) != 0) r.Max = max;
@@ -574,9 +580,25 @@ public static partial class Program
         await D1RoomUpdateAsync(world, r, (byte)(0x01 | ((mask & 0x02) != 0 ? 0x02 : 0) | ((mask & 0x04) != 0 ? 0x04 : 0)));
     }
 
-    private static async Task<bool> TryD1HelpAsync(ClientSession session, string text, uint chatOp)
+    /// <summary>주사위 지역의 모든 채팅 칸에서 되는 명령(/도움말, /전적, /순위). 본인에게만 답한다.</summary>
+    private static async Task<bool> TryD1CommandAsync(ClientSession session, string text, uint chatOp, WorldState world)
     {
-        if (text.Trim() != "/도움말") return false;
+        var lines = text.Trim() == "/도움말" ? D1HelpLines(chatOp)
+            : session.Avatar is { } me && world.Repo is { } repo ? DiceRecordLines(text, me, repo, DateTimeOffset.UtcNow, world.Tuning) : null;
+        if (lines is null) return false;
+        foreach (string line in lines)
+        {
+            var w = Pw(chatOp).U32(session.SessionId);
+            if (chatOp == 5003) w.U8(1); // 게임 채팅은 색상 바이트가 필요하다.
+            await SendPacketAsync(session, 10, w.CStr(line).ToArray());
+        }
+        return true;
+    }
+
+    private static List<string> D1HelpLines(uint chatOp)
+    {
+        if (chatOp == 5003)
+            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Append(LevelHelp).Append(MissionHelp).Append(GiftHelp).Append(CouponHelp).Append(GuildHelp).Append(FriendHelp).Append(ReportHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
         List<string> lines =
         [
             "[도움말] 컴퓨터와 대전하는 방법",
@@ -586,14 +608,17 @@ public static partial class Program
             "/봇 빼기로 마지막에 추가한 컴퓨터를 내보냅니다."
         ];
         if (chatOp == 308) lines.Add("/재산 입력 시 보유 GP와 FP를 확인합니다.");
+        lines.AddRange(RecordHelp);
+        lines.Add(LevelHelp);
+        lines.Add(MissionHelp);
+        lines.Add(GiftHelp);
+        lines.Add(CouponHelp);
+        lines.Add(GuildHelp);
+        lines.Add(FriendHelp);
+        lines.Add(ReportHelp);
+        lines.Add("게임 중에는 / 대신 !를 씁니다. 예: !순위");
         lines.Add(HelpPrivacyNotice);
-        foreach (string line in lines)
-        {
-            var w = Pw(chatOp).U32(session.SessionId);
-            if (chatOp == 5003) w.U8(1); // 게임 채팅은 색상 바이트가 필요하다.
-            await SendPacketAsync(session, 10, w.CStr(line).ToArray());
-        }
-        return true;
+        return lines;
     }
 
     // ───────────────────────── 봇(컴퓨터 참가자) ─────────────────────────
@@ -865,6 +890,8 @@ public static partial class Program
             r.Results = null;
             r.Reports.Clear();
             r.Awards.Clear();
+            r.ExpAwards.Clear();
+            r.MissionGames.Clear();
             r.InputDeadline = null;
             r.TurnIdx = -1;
             r.BarrierKind = null;
@@ -973,8 +1000,10 @@ public static partial class Program
             {
                 // S→C 는 항상 5003 [u32 sid][u8 color][text]. color 0 은 빈 줄로 보인다: 1 흰색(일반), 2 회색(팀)
                 string text = ReadText(p, 4, DiceGameChatBytes);
-                if (await TryD1HelpAsync(session, text, 5003)) return;
-                if (op == 5003) world.Monitoring.PublicChat(session, text);
+                // 게임 창은 / 로 시작하는 글을 보내지 않고 버린다(앞에 빈칸이 있어도 같다). 그래서 게임 중에는 ! 로도 명령을 받는다
+                string command = text.TrimStart() is ['!', .. var name] ? "/" + name : text;
+                if (await TryD1CommandAsync(session, command, 5003, world) || await PersonalCommandAsync(session, command, world)) return;
+                if (await RefuseTextAsync(session, text, world, secret: op == 5004)) return;
                 var targets = D1ActivePlayers(r);
                 if (op == 5004)
                 {
@@ -1159,6 +1188,7 @@ public static partial class Program
                     results.Length == n * 5 && results[progress] == 100;
                 r.Awards[player.SessionId] = (gp, won ? winFp : 0);
             }
+            RecordDiceGame(r, world); // 결과 화면을 본 사람이 바로 /전적 을 쳐도 맞게 먼저 남긴다
             await SendAllAsync(targets, 10, Pw(3013).U32(r.ElapsedAtEnd).U32(n).ToArray());
             Console.WriteLine($"    -> D1 room #{r.No} game over ({r.ElapsedAtEnd}s, GP/FP=[{string.Join(",", r.Players.Select(p => r.Awards.GetValueOrDefault(p.SessionId)))}])");
         }
@@ -1198,12 +1228,16 @@ public static partial class Program
                 (award.Gp > 0 || award.Fp > 0))
                 session.Avatar = repo.AwardPoints(session.Avatar!, (int)award.Gp, award.Fp,
                     $"D1 game room #{r.No} ({r.ElapsedAtEnd}s, {r.Players.Count}p)");
+            if (r.ExpAwards.Remove(session.SessionId, out int exp) && world.Repo is { } store)
+                session.Avatar = GiveExp(session, session.Avatar!, store, exp, world.Tuning); // 314 의 총 GP 에 레벨업 보상도 들어가게 먼저 준다
+            if (r.MissionGames.Remove(session.SessionId, out var played)) StepDiceMissions(session, played, world);
             int slot = r.SlotOf(session.SessionId);
             if (slot >= 0 && r.Slots[slot] is { } sl) sl.Ready = false;
             var av = session.Avatar!;
             await SendPacketAsync(session, 10, Pw(314).U32(av.Gp).U16(av.Fp).ToArray());
             if (av.Gp > previousGp && award.Gp > 0)
                 await NotifyGpAsync(session, Math.Min(award.Gp, av.Gp - previousGp));
+            await ShowRewardsAsync(session, world);
             await D1MaybeEndPlayingAsync(r, world);
         }
         finally { r.Lock.Release(); }

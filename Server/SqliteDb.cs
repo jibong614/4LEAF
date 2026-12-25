@@ -95,10 +95,18 @@ public sealed class SqliteDb : IDisposable
     {
         var pathBytes = NullTerminatedUtf8(path);
         int rc = sqlite3_open(pathBytes, out _db);
-        if (rc != SQLITE_OK)
-            throw new InvalidOperationException($"sqlite3_open failed ({rc}): {GetErrMsg()}");
-        // secure_delete: 지우거나 바꾼 값을 빈 페이지에 남기지 않고 0 으로 덮는다(주민번호 같은 값이 파일에 남지 않게).
-        Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
+        try
+        {
+            if (rc != SQLITE_OK)
+                throw new InvalidOperationException($"sqlite3_open failed ({rc}): {GetErrMsg()}");
+            // secure_delete: 지우거나 바꾼 값을 빈 페이지에 남기지 않고 0 으로 덮는다(주민번호 같은 값이 파일에 남지 않게).
+            Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
+        }
+        catch
+        {
+            Dispose(); // 깨진 파일이어도 핸들은 놓는다. 안 그러면 그 파일을 바꾸거나 지울 수 없다
+            throw;
+        }
     }
 
     private static byte[] NullTerminatedUtf8(string s)

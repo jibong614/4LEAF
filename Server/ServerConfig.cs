@@ -12,6 +12,8 @@ namespace FourLeafServer;
 ///   FOURLEAF_CLIENT_DIR  클라이언트 폴더(DBInfo.pak 위치)
 ///   FOURLEAF_OPERATORS   운영자 계정 ID 목록(쉼표 구분). 로그인 플래그 bit1 이 켜져 클라의 운영 명령(/대화중지 등)이 열린다
 ///   FOURLEAF_LOG_PACKETS 0 이면 패킷 16진수 로그를 남기지 않는다
+///   FOURLEAF_BACKUP_DIR  자동 백업 폴더 (기본 DB 옆의 backups)
+///   FOURLEAF_BACKUP_KEEP 남겨 둘 자동 백업 수 (기본 14, 0 이면 자동 백업을 하지 않는다)
 ///   FOURLEAF_NEWS        로그인 창 News 칸 문구. 줄바꿈은 \n 으로 쓴다. 첫 줄은 News 칸에, 나머지는 툴팁에 나온다
 /// </summary>
 public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath, string ClientDir)
@@ -53,6 +55,10 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
     public int AttendanceFp { get; init; } = ServerSettings.DefaultAttendanceFp;
     public int D1WinFp { get; init; } = ServerSettings.DefaultD1WinFp;
     public string[] ModerationTerms { get; init; } = [];
+    public string[] BlockedWords { get; init; } = [];
+    public string BackupFolder { get; init; } = BackupFiles.Folder(null, DbPath);
+    public int BackupKeep { get; init; } = BackupFiles.DefaultKeep;
+    public int LogKeep { get; init; } = LogFiles.DefaultKeep;
     public const int ModerationTermLimit = 10_000;
 
     internal static string[] NormalizeModerationTerms(IEnumerable<string>? terms)
@@ -179,7 +185,11 @@ public sealed record ServerConfig(IPAddress BindAddress, int Port, string DbPath
             StartFp = (ushort)Math.Clamp(file.StartFp ?? ServerSettings.DefaultStartFp, 0, ushort.MaxValue),
             AttendanceFp = Math.Clamp(file.AttendanceFp ?? ServerSettings.DefaultAttendanceFp, 0, ushort.MaxValue),
             D1WinFp = Math.Clamp(file.D1WinFp ?? ServerSettings.DefaultD1WinFp, 0, ushort.MaxValue),
+            BackupFolder = BackupFiles.Folder(Env("FOURLEAF_BACKUP_DIR") ?? file.BackupDir, dbPath),
+            BackupKeep = Math.Clamp(int.TryParse(Env("FOURLEAF_BACKUP_KEEP"), out int keep) ? keep : file.BackupKeep ?? BackupFiles.DefaultKeep, 0, BackupFiles.MaxKeep),
+            LogKeep = Math.Clamp(int.TryParse(Env("FOURLEAF_LOG_KEEP"), out int logKeep) ? logKeep : file.LogKeep ?? LogFiles.DefaultKeep, 0, LogFiles.MaxKeep),
             ModerationTerms = NormalizeModerationTerms(file.ModerationTerms).Take(ModerationTermLimit).ToArray(),
+            BlockedWords = NormalizeModerationTerms(file.BlockedWords).Take(ModerationTermLimit).ToArray(),
         };
     }
 

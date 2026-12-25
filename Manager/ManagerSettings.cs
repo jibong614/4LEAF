@@ -21,6 +21,10 @@ internal sealed class ManagerSettings
 {
     /// <summary>관리 프로그램을 켜면 서버도 켠다.</summary>
     public bool AutoStartServer { get; set; }
+    /// <summary>서버가 갑자기 꺼지면 다시 켠다.</summary>
+    public bool RecoverServer { get; set; } = true;
+    /// <summary>새 신고가 들어오면 Windows 알림으로 알린다.</summary>
+    public bool NotifyReports { get; set; } = true;
     /// <summary>X 를 누르면 false = 작업 표시줄로 최소화, true = 작업 표시줄에서도 숨기고 알림 영역 아이콘만 남긴다.</summary>
     public bool CloseToTray { get; set; }
     public Theme Theme { get; set; } = Theme.SimpleDark;

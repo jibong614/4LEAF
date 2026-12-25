@@ -14,7 +14,7 @@
 - [MainFrame.cs](MainFrame.cs): Ch3(친구찾기·쪽지·마법가방·날씨)와 Ch1 서버 푸시
 - [Regions.cs](Regions.cs): 월드맵·켈티카의 거리·이벤트홀·사무실·채팅/주사위 지역(화면별 op 표)
 - [ChatTown.cs](ChatTown.cs): 채팅마을 지도·채팅방(방 만들기, 방 설정, 귓속말, 강퇴, 금지)
-- [Attendance.cs](Attendance.cs): 출석 FP 지급과 안내
+- [Attendance.cs](Attendance.cs): 출석 FP와 연속 출석 보너스 지급
 - [Memos.cs](Memos.cs): 쪽지 보내기, 부재중 쪽지 보관과 전달
 - [Weather.cs](Weather.cs): 채팅마을 날씨 시간표, 운영자 조회·설정과 채팅 명령 `/날씨`, 마을 지도 전달
 - [WeatherForecast.cs](WeatherForecast.cs): 서울 날씨 예보를 마을 날씨 값으로 바꾸기(매니저와 함께 씀)
@@ -22,12 +22,31 @@
 - [Office.cs](Office.cs): 사무실 회원 검색·내 정보 수정·비밀번호 변경
 - [Shops.cs](Shops.cs), [ShopRules.cs](ShopRules.cs), [Inventory.cs](Inventory.cs): 상점 5종, 진열·가격 규칙, 가방 35칸·장착 마스크
 - [Dice.cs](Dice.cs): 주사위의 잔영 로비·대기실·인게임 lockstep 중계
+- [DailyStats.cs](DailyStats.cs): 날짜별 이용 통계
+- [AddressBlocks.cs](AddressBlocks.cs): 접속 주소 차단
+- [PlannedNotices.cs](PlannedNotices.cs): 예약·반복 공지
+- [Levels.cs](Levels.cs): 경험치와 레벨업, 보상 안내 창, 채팅 명령 `/레벨`
+- [DicePrizes.cs](DicePrizes.cs): 주사위 월간 순위 보상
+- [DiceRecords.cs](DiceRecords.cs): 주사위 전적과 순위, 채팅 명령 `/전적`·`/순위`
+- [Reports.cs](Reports.cs): 채팅 명령 `/신고`와 신고 목록
+- [WordFilter.cs](WordFilter.cs): 금칙어와 감시 단어 찾기
+- [GiveAll.cs](GiveAll.cs): GP·FP 전체 지급
+- [ActionLog.cs](ActionLog.cs): 관리 프로그램과 게임 안 운영자 명령으로 한 일을 남기는 조치 기록
+- [Gifts.cs](Gifts.cs): GP 선물하기 `/송금`
+- [Missions.cs](Missions.cs): 오늘의 임무와 `/임무`
+- [Friends.cs](Friends.cs): 친구 목록과 접속 알림 `/친구…`, 쪽지·귓속말 `/수신거부`
+- [Guilds.cs](Guilds.cs): 기사단과 채팅 명령 `/기사단…`, 단원 대화 `/단`
+- [OperatorCommands.cs](OperatorCommands.cs): 채팅 명령 `/전체공지`, `/접속끊기`, `/대화금지`, `/대화해제`, `/운영자`
+- [RewardEvents.cs](RewardEvents.cs): 정한 기간에 경험치, 접속 GP, 출석 FP를 늘리는 보상 이벤트
+- [Coupons.cs](Coupons.cs): 쿠폰 만들기와 삭제, 채팅 명령 `/쿠폰`
+- [StopPlan.cs](StopPlan.cs): 점검 예고(접속자 안내와 예약 중지)
+- [LogFile.cs](LogFile.cs), [LogFiles.cs](LogFiles.cs): 날짜별 서버 로그 파일(`logs` 폴더)
 - [Admin.cs](Admin.cs), [AdminModels.cs](AdminModels.cs): 관리 프로그램용 로컬 파이프 명령(상태, 공지, 강퇴, 방·계정 관리, 설정 적용, 중지)과 설정 파일 형식
 - [GameRepository.cs](GameRepository.cs): `winsqlite3.dll` 기반 SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`)
 - [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 45개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 71개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
@@ -46,7 +65,7 @@
 `/도움말`을 입력하면 본인에게만 안내가 보입니다.
 
 - 채팅방에서 `/이모티콘`으로 목록을 보고 `/땀`, `/하트`처럼 입력하세요. `/?`, `/물음표` 또는 메뉴의 물음표 아이콘으로 물음표를 보낼 수 있습니다.
-- 주사위의 잔영에서는 지역, 로비, 대기실, 게임 중에 도움말을 볼 수 있습니다. 방장은 게임 시작 전 대기실에서 `/봇 추가`로 컴퓨터를 넣고 `/봇 빼기`로 뺄 수 있습니다.
+- 주사위의 잔영에서는 지역, 로비, 대기실에서 도움말을 볼 수 있습니다. 게임 중에는 `!도움말`로 입력합니다. 방장은 게임 시작 전 대기실에서 `/봇 추가`로 컴퓨터를 넣고 `/봇 빼기`로 뺄 수 있습니다.
 
 ## 채널과 보상
 
@@ -62,6 +81,22 @@
 
 점검 결과, 키를 옮기거나 잃어버렸을 때의 방법, 인터넷에서 쓸 때의 주의는 [docs/SECURITY.md](docs/SECURITY.md)에 있습니다.
 
+## DB 백업
+
+서버가 켜져 있으면 한국 날짜로 하루 한 번 DB 를 백업합니다. 게임을 멈추지 않습니다. 기본 위치는 DB 옆의 `backups` 폴더(`Server\backups`)이고 자동 백업 14개를 남깁니다. 매니저의 **설정 → 백업**에서 바꾸고 되돌립니다([매니저 설명](../Manager/README.md#db-백업)).
+
+매니저 없이 할 때는 서버 실행 파일을 씁니다. 되돌리기는 서버를 끈 뒤에 합니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `FourLeafServer.exe --backup` | 지금 백업. 서버가 켜져 있어도 됩니다 |
+| `FourLeafServer.exe --restore` | 백업 목록 보기 |
+| `FourLeafServer.exe --restore <파일 이름>` | 그 백업으로 되돌리기. 지금 DB 는 `before-restore` 백업으로 남깁니다 |
+
+Docker 에서는 `docker compose stop server` 뒤에 `docker compose run --rm server --restore <파일 이름>` 을 씁니다. 백업이 DB 와 같은 볼륨(`/data/backups`)에 있으므로, 볼륨을 잃을 때를 대비하려면 `FOURLEAF_BACKUP_DIR` 로 다른 곳을 지정하세요.
+
+백업에는 암호화 키가 들어 있지 않습니다. **키 파일은 따로 한 번 보관해 두세요.** 키가 다르면 되돌리기를 거부합니다.
+
 ## 로컬 통합 테스트
 
 저장소 루트에서 `dotnet run --project Server/FourLeafServer.csproj -c Release -- --test`를 실행합니다. 클라이언트의 `DBInfo.pak`이 필요합니다. 테스트는 임시 SQLite DB와 루프백 임의 포트를 사용합니다. 실제 게임 계정은 변경하지 않습니다.
@@ -76,7 +111,7 @@
 - 중지: `docker compose down` (DB는 `fourleaf-data` 볼륨에 남습니다. 지우려면 `docker compose down -v`)
 - Docker 엔진이 WSL 안에 있는 환경이면 `docker --context desktop-linux compose ...`처럼 context를 지정합니다.
 
-환경 변수(로컬 실행 시에도 사용 가능): `FOURLEAF_BIND`(기본 127.0.0.1), `FOURLEAF_PORT`(기본 33000), `FOURLEAF_DB`(SQLite 파일), `FOURLEAF_CLIENT_DIR`(DBInfo.pak 폴더), `FOURLEAF_KEY_FILE`(DB 암호화 키 파일), `FOURLEAF_LOG_PACKETS`(0 이면 패킷 로그 끔). 전체 목록은 [ServerConfig.cs](ServerConfig.cs).
+환경 변수(로컬 실행 시에도 사용 가능): `FOURLEAF_BIND`(기본 127.0.0.1), `FOURLEAF_PORT`(기본 33000), `FOURLEAF_BACKUP_DIR`(백업 폴더), `FOURLEAF_BACKUP_KEEP`(남겨 둘 자동 백업 수, 0 이면 끔), `FOURLEAF_DB`(SQLite 파일), `FOURLEAF_CLIENT_DIR`(DBInfo.pak 폴더), `FOURLEAF_KEY_FILE`(DB 암호화 키 파일), `FOURLEAF_LOG_PACKETS`(0 이면 패킷 로그 끔), `FOURLEAF_LOG_KEEP`(로그 파일을 남겨 둘 날 수, 0 이면 파일을 만들지 않음). 전체 목록은 [ServerConfig.cs](ServerConfig.cs).
 환경 변수가 없는 항목은 설정 파일 `server-settings.json`(관리 프로그램이 저장, 위치는 `FOURLEAF_SETTINGS` 로 변경)을 따르고, 그것도 없으면 기본값을 씁니다.
 
 ## 클라이언트 분석 자료

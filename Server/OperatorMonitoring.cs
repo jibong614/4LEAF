@@ -41,6 +41,8 @@ internal sealed class OperatorMonitoring
     private readonly Queue<AdminWatchEvent> _chat = new();
     private readonly Queue<AdminWatchEvent> _game = new();
 
+    public string[] Terms => _matcher.Terms;
+
     public void SetTerms(string[] terms)
     {
         if (!_matcher.Terms.SequenceEqual(terms))
@@ -52,10 +54,17 @@ internal sealed class OperatorMonitoring
         var matcher = _matcher;
         if (matcher.Terms.Length == 0 || text.Length == 0 || session.Avatar is null) return;
         var sample = text.AsSpan(0, Math.Min(512, text.Length));
-        if (matcher.Find(sample) is not { } match) return;
-        int start = Math.Max(0, match.Offset - 40);
-        string excerpt = sample.Slice(start, Math.Min(160, sample.Length - start)).ToString();
-        Add(_chat, session, match.Term, excerpt);
+        if (matcher.Find(sample) is { } match) Add(_chat, session, match.Term, Excerpt(text, match.Offset));
+    }
+
+    /// <summary>금칙어가 있어 보내지 않은 공개 채팅.</summary>
+    public void RefusedChat(ClientSession session, string term, string text, int offset)
+        => Add(_chat, session, $"막음: {term}", Excerpt(text, offset));
+
+    private static string Excerpt(string text, int offset)
+    {
+        int start = Math.Max(0, offset - 40);
+        return text.Substring(start, Math.Min(160, text.Length - start));
     }
 
     public void GameSignal(ClientSession session, string reason, string detail) => Add(_game, session, reason, detail);
@@ -80,59 +89,6 @@ internal sealed class OperatorMonitoring
     }
 }
 
-/// <summary>설정이 바뀔 때 감시 단어의 공통 접두사를 한 번 구성한다. 채팅은 일치하는 경로만 탐색한다.</summary>
-internal sealed class ModerationMatcher
-{
-    private sealed class Node
-    {
-        public Dictionary<char, Node>? Children { get; set; }
-        public int? TermIndex { get; set; }
-    }
-
-    private readonly Node _root = new();
-    public string[] Terms { get; }
-
-    public ModerationMatcher(string[] terms)
-    {
-        Terms = terms;
-        for (int i = 0; i < terms.Length; i++)
-        {
-            var node = _root;
-            foreach (char c in terms[i])
-            {
-                var children = node.Children ??= new();
-                char key = char.ToUpperInvariant(c);
-                if (!children.TryGetValue(key, out var next))
-                    children.Add(key, next = new());
-                node = next;
-            }
-            node.TermIndex ??= i;
-        }
-    }
-
-    public (string Term, int Offset)? Find(ReadOnlySpan<char> text)
-    {
-        int bestIndex = Terms.Length;
-        int offset = 0;
-        for (int start = 0; start < text.Length && bestIndex != 0; start++)
-        {
-            var node = _root;
-            for (int i = start; i < text.Length; i++)
-            {
-                if (node.Children is null || !node.Children.TryGetValue(char.ToUpperInvariant(text[i]), out var next))
-                    break;
-                node = next;
-                if (node.TermIndex is int index && index < bestIndex)
-                {
-                    bestIndex = index;
-                    offset = start;
-                }
-            }
-        }
-        return bestIndex < Terms.Length ? (Terms[bestIndex], offset) : null;
-    }
-}
-
 public static partial class Program
 {
     private static AdminMonitoring BuildMonitoring(AdminRequest req, GameRepository repo, WorldState world)
@@ -151,6 +107,10 @@ public static partial class Program
         var kst = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(9));
         var start = new DateTimeOffset(kst.Date, kst.Offset);
         var gp = req.MinimumGpIncrease is int minimum ? repo.TodayGpIncreases(start, Math.Max(1, minimum), req.GpActivityOnly) : null;
-        return new(traffic, chat, game, gp, start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        return new(traffic, chat, game, gp, start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+        {
+            Reports = repo.ListReports(),
+            Days = req.MinimumGpIncrease is null ? null : repo.DailyStats(DateTimeOffset.UtcNow),
+        };
     }
 }

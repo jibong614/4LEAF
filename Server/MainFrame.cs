@@ -105,6 +105,30 @@ public static partial class Program
         _ = Task.Delay(300).ContinueWith(_ => { try { target.Stream.Close(); } catch { } });
     }
 
+    /// <summary>
+    /// 안내 창(DMsgBox)은 첫 두 줄의 너비는 바르게 재지만 셋째 줄부터는 줄이 내려갈수록 좁게 재어 긴 줄의 끝이 잘린다(실클라로 잼).
+    /// 그런 줄이 더 길면 첫 줄 끝을 빈칸으로 채워 창을 넓힌다. 여러 줄은 왼쪽에 맞춰 그리므로 빈칸은 보이지 않는다.
+    /// </summary>
+    internal static string WidenNotice(string body)
+    {
+        string[] lines = body.Split('\n');
+        if (lines.Length < 3) return body;
+        int first = NoticeWidth(lines[0].TrimEnd('\r')), widest = lines.Skip(2).Max(NoticeWidth);
+        if (widest <= first) return body;
+        lines[0] = lines[0].TrimEnd('\r') + new string(' ', (widest - first + 3) / 4 + 2);
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>안내 창 글꼴로 그린 너비(픽셀). 실클라 화면에서 잰 값으로 어림한다.</summary>
+    private static int NoticeWidth(string line) => line.Sum(c => c switch
+    {
+        ' ' or '.' or ',' or ':' or ';' or '\'' or '!' or '|' => 4,
+        >= '0' and <= '9' => 6,
+        >= 'a' and <= 'z' => 7,
+        < (char)0x80 => 9,
+        _ => 12
+    });
+
     /// <summary>공지 메시지박스: Ch1 푸시 3 [u8 L][제목 L바이트][NUL][본문 NUL].</summary>
     internal static Task PushNoticeAsync(ClientSession target, string title, string body)
     {
@@ -114,6 +138,7 @@ public static partial class Program
             title = TruncateCp949(title, 60);
             body = TruncateCp949(body, DiceGameNoticeBytes);
         }
+        else body = WidenNotice(body);
         byte[] t = Cp949.GetBytes(TruncateCp949(title, 255));
         return PushCh1Async(target, 3, new PacketWriter(Cp949).U8(t.Length).Bytes(t).U8(0).CStr(body).ToArray());
     }
@@ -153,7 +178,7 @@ public static partial class Program
             {
                 string target = ReadCString(payload, 8, payload.Length - 8);
                 var t = FindOnline(world, target);
-                if (t is null) { await SendCh3Async(session, reqPtr, ErrNotFound); break; }
+                if (t is null || Refuses(t.AccountId, session, world)) { await SendCh3Async(session, reqPtr, ErrNotFound); break; }
                 string where = TruncateCp949($"{t.Avatar!.Name} 님은 지금 [{AgentDisplayName(t.CurrentAgent)}]에 있습니다.", 74); // 받는 버퍼 107B(400A2120)
                 var data = new PacketWriter(Cp949).Fixed(IdOf(t), 16).Fixed(RealNameFor(t, target, repo), 12).CStr(where).ToArray();
                 await SendCh3Async(session, reqPtr, 0, data);

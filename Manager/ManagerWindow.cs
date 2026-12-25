@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
@@ -36,6 +37,8 @@ public abstract class ManagerWindow : Window
     private readonly ObservableCollection<AdminHall> _halls = [];
     private readonly ObservableCollection<AccountRow> _accounts = [];
     private readonly ObservableCollection<AdminLogLine> _log = [];
+    private Action? _balloonClick;
+    private ReportAlert _reportAlert = new();
     private Forms.ToolStripMenuItem _trayStart = null!, _trayStop = null!;
     private bool _allowClose, _tookOver, _retired;
     private bool _weatherBusy;
@@ -51,6 +54,17 @@ public abstract class ManagerWindow : Window
     private Button StartButton => Part<Button>();
     private Button StopButton => Part<Button>();
     private Button RestartButton => Part<Button>();
+    private Button GiveAllButton => Part<Button>();
+    private Button CouponButton => Part<Button>();
+    private Button GuildButton => Part<Button>();
+    private Button RewardEventButton => Part<Button>();
+    private FrameworkElement StopPlanForm => Part<FrameworkElement>();
+    private FrameworkElement StopPlanActive => Part<FrameworkElement>();
+    private ComboBox StopPlanMinutes => Part<ComboBox>();
+    private ComboBox StopPlanAction => Part<ComboBox>();
+    private TextBox StopPlanReason => Part<TextBox>();
+    private Button StopPlanButton => Part<Button>();
+    private TextBlock StopPlanText => Part<TextBlock>();
     private Button GameButton => Part<Button>();
     private FrameworkElement PageHome => Part<FrameworkElement>();
     private TextBlock TileUsers => Part<TextBlock>();
@@ -63,9 +77,11 @@ public abstract class ManagerWindow : Window
     private TextBlock TileAccountsSub => Part<TextBlock>();
     private TextBox NoticeText => Part<TextBox>();
     private Button NoticeButton => Part<Button>();
+    private Button PlanNoticeButton => Part<Button>();
     private FrameworkElement PageUsers => Part<FrameworkElement>();
     private Button UserNoticeButton => Part<Button>();
     private Button UserKickButton => Part<Button>();
+    private Button UserBlockButton => Part<Button>();
     private DataGrid UserGrid => Part<DataGrid>();
     private FrameworkElement PageRooms => Part<FrameworkElement>();
     private TabItem ChatTab => Part<TabItem>();
@@ -77,6 +93,10 @@ public abstract class ManagerWindow : Window
     private TabItem DiceTab => Part<TabItem>();
     private Button DiceNoticeButton => Part<Button>();
     private DataGrid DiceGrid => Part<DataGrid>();
+    private DataGrid DiceRankGrid => Part<DataGrid>();
+    private ComboBox DiceRankPeriod => Part<ComboBox>();
+    private TextBlock DiceRankStatus => Part<TextBlock>();
+    private Button DiceRankRefresh => Part<Button>();
     private DataGrid HallGrid => Part<DataGrid>();
     private FrameworkElement PageAccounts => Part<FrameworkElement>();
     private TextBox AccountSearch => Part<TextBox>();
@@ -99,6 +119,12 @@ public abstract class ManagerWindow : Window
     private TextBox EditFp2 => Part<TextBox>();
     private TextBox EditFp3 => Part<TextBox>();
     private PasswordBox EditPassword => Part<PasswordBox>();
+    private ComboBox SuspendDays => Part<ComboBox>();
+    private TextBox SuspendReason => Part<TextBox>();
+    private Button UnsuspendButton => Part<Button>();
+    private ComboBox MuteMinutes => Part<ComboBox>();
+    private Button UnmuteButton => Part<Button>();
+    private Button WatchAccountButton => Part<Button>();
     private TextBlock AccountsOff => Part<TextBlock>();
     private DataGrid AccountGrid => Part<DataGrid>();
     private FrameworkElement PageLog => Part<FrameworkElement>();
@@ -108,6 +134,10 @@ public abstract class ManagerWindow : Window
     private ListBox LogList => Part<ListBox>();
     private FrameworkElement PageMonitor => Part<FrameworkElement>();
     private TabControl MonitorTabs => Part<TabControl>();
+    private DataGrid DaysGrid => Part<DataGrid>();
+    private ComboBox DaysBox => Part<ComboBox>();
+    private TextBlock DaysStatus => Part<TextBlock>();
+    private List<AdminDay>? _days;
     private TextBlock MonitorStatus => Part<TextBlock>();
     private TextBlock MonitorGpStatus => Part<TextBlock>();
     private Button MonitorRefreshButton => Part<Button>();
@@ -120,7 +150,25 @@ public abstract class ManagerWindow : Window
     private TextBox MonitorGpLimit => Part<TextBox>();
     private CheckBox MonitorGpActivityOnly => Part<CheckBox>();
     private TextBox MonitorTerms => Part<TextBox>();
+    private TextBox BlockedWords => Part<TextBox>();
+    private ListBoxItem NavMonitor => Part<ListBoxItem>();
+    private TabItem ReportTab => Part<TabItem>();
+    private DataGrid ReportGrid => Part<DataGrid>();
+    private CheckBox ReportHandledBox => Part<CheckBox>();
+    private Button ReportAccountButton => Part<Button>();
+    private Button ReportHandleButton => Part<Button>();
+    private DataGrid ActionGrid => Part<DataGrid>();
+    private ComboBox ActionGroup => Part<ComboBox>();
+    private TextBox ActionSearch => Part<TextBox>();
+    private TextBlock ActionStatus => Part<TextBlock>();
+    private Button ActionAccountButton => Part<Button>();
+    private TextBox WordTry => Part<TextBox>();
+    private TextBlock WordTryResult => Part<TextBlock>();
     private readonly ObservableCollection<AdminTraffic> _monitorTraffic = [];
+    private readonly ObservableCollection<AdminDiceRank> _diceRanks = [];
+    private readonly ObservableCollection<AdminAction> _actions = [];
+    private readonly ObservableCollection<AdminReport> _reports = []; // 화면에 보이는 것
+    private List<AdminReport> _allReports = [];                       // 처리한 신고까지 받은 것 모두
     private bool _monitorLoading, _monitorUnsupported;
     private long _monitorLastTick;
     private FrameworkElement PageSettings => Part<FrameworkElement>();
@@ -157,14 +205,30 @@ public abstract class ManagerWindow : Window
     private TextBlock ShopPriceStatus => Part<TextBlock>();
     private List<ShopProduct> _shopProducts = [];
     private StackPanel SetSessionRules => Part<StackPanel>();
+    private StackPanel SetStreakRules => Part<StackPanel>();
+    private StackPanel SetGuildRules => Part<StackPanel>();
+    private StackPanel SetDicePrizeRules => Part<StackPanel>();
+    private StackPanel SetGiftRules => Part<StackPanel>();
+    private StackPanel SetMissionRules => Part<StackPanel>();
+    private StackPanel SetLevelRules => Part<StackPanel>();
     private StackPanel SetSpeechRules => Part<StackPanel>();
     private StackPanel SetSeminarRules => Part<StackPanel>();
     private StackPanel SetShopRules => Part<StackPanel>();
     private readonly List<(ServerTuning.NumericField Field, TextBox Input)> _tuningInputs = [];
     private TextBox DiceWinFp => Part<TextBox>();
     private CheckBox SetLogPackets => Part<CheckBox>();
+    private TextBox SetLogKeep => Part<TextBox>();
+    private TextBox SetBackupKeep => Part<TextBox>();
+    private TextBox SetBackupDir => Part<TextBox>();
+    private DataGrid BackupGrid => Part<DataGrid>();
+    private Button BackupNowButton => Part<Button>();
+    private Button BackupRestoreButton => Part<Button>();
+    private TextBlock BackupStatus => Part<TextBlock>();
+    private bool _backupBusy;
     private ComboBox SetTheme => Part<ComboBox>();
     private CheckBox SetAutoStart => Part<CheckBox>();
+    private CheckBox SetRecover => Part<CheckBox>();
+    private CheckBox SetNotifyReports => Part<CheckBox>();
     private CheckBox SetSeoulWeather => Part<CheckBox>();
     private Button WeatherNowButton => Part<Button>();
     private TextBlock WeatherStatus => Part<TextBlock>();
@@ -175,6 +239,7 @@ public abstract class ManagerWindow : Window
     {
         _server = server;
         _prefs = prefs;
+        _server.RecoverCrashes = prefs.RecoverServer;
     }
 
     /// <summary>화면(XAML)을 읽은 뒤 파생 창이 한 번 부른다.</summary>
@@ -185,17 +250,31 @@ public abstract class ManagerWindow : Window
         UserGrid.ItemsSource = _users;
         ChatGrid.ItemsSource = _chatRooms;
         DiceGrid.ItemsSource = _diceRooms;
+        DiceRankGrid.ItemsSource = _diceRanks;
+        DiceRankGrid.IsVisibleChanged += async (_, _) => { if (DiceRankGrid.IsVisible) await LoadDiceRanksAsync(); };
         HallGrid.ItemsSource = _halls;
         AccountGrid.ItemsSource = _accounts;
         LogList.ItemsSource = _log;
         MonitorTrafficGrid.ItemsSource = _monitorTraffic;
+        ReportGrid.ItemsSource = _reports;
+        ActionGrid.ItemsSource = _actions;
+        CollectionViewSource.GetDefaultView(_actions).Filter = ActionFilter;
+        ActionGroup.Items.Add("전체");
+        foreach (var (_, label) in AdminAction.Groups) ActionGroup.Items.Add(label);
+        ActionGroup.SelectedIndex = 0;
+        ActionGrid.IsVisibleChanged += async (_, _) => { if (ActionGrid.IsVisible) await LoadActionsAsync(); };
         MonitorTerms.Text = string.Join(Environment.NewLine, ServerConfig.NormalizeModerationTerms(_server.Settings.ModerationTerms));
+        BlockedWords.Text = string.Join(Environment.NewLine, ServerConfig.NormalizeModerationTerms(_server.Settings.BlockedWords));
+        WordTry_TextChanged(this, null!);
         CollectionViewSource.GetDefaultView(_accounts).Filter = AccountFilter;
         CollectionViewSource.GetDefaultView(_log).Filter = LogFilter;
 
+        BackupGrid.IsVisibleChanged += (_, _) => { if (BackupGrid.IsVisible) ShowBackups(); };
         SetupTray();
         _server.Changed += ShowState;
         _server.LogReceived += AppendLog;
+        _server.PlannedRestart += ShowPlannedRestart;
+        _server.Crashed += ShowCrash;
         _timer.Tick += async (_, _) =>
         {
             await _server.PollAsync();
@@ -228,21 +307,32 @@ public abstract class ManagerWindow : Window
         (Left, Top, Width, Height) = (r.Left, r.Top, r.Width, r.Height);
         WindowState = old.WindowState;
 
+        _reportAlert = old._reportAlert;
         foreach (var line in old._log) _log.Add(line);
         LogPacketsBox.IsChecked = old.LogPacketsBox.IsChecked;
         LogFollowBox.IsChecked = old.LogFollowBox.IsChecked;
         LogSearch.Text = old.LogSearch.Text;
         CollectionViewSource.GetDefaultView(_log).Refresh();
         NoticeText.Text = old.NoticeText.Text;
+        StopPlanMinutes.SelectedIndex = old.StopPlanMinutes.SelectedIndex;
+        StopPlanAction.SelectedIndex = old.StopPlanAction.SelectedIndex;
+        StopPlanReason.Text = old.StopPlanReason.Text;
         AccountSearch.Text = old.AccountSearch.Text;
         MonitorTabs.SelectedIndex = old.MonitorTabs.SelectedIndex;
+        DaysBox.SelectedIndex = old.DaysBox.SelectedIndex;
         MonitorPacketLimit.Text = old.MonitorPacketLimit.Text;
         MonitorTrafficLimit.Text = old.MonitorTrafficLimit.Text;
         MonitorGpLimit.Text = old.MonitorGpLimit.Text;
         MonitorGpActivityOnly.IsChecked = old.MonitorGpActivityOnly.IsChecked;
         MonitorTerms.Text = old.MonitorTerms.Text;
+        ReportHandledBox.IsChecked = old.ReportHandledBox.IsChecked;
+        ActionGroup.SelectedIndex = old.ActionGroup.SelectedIndex;
+        ActionSearch.Text = old.ActionSearch.Text;
+        BlockedWords.Text = old.BlockedWords.Text;
+        WordTry.Text = old.WordTry.Text;
         SettingsTabs.SelectedIndex = old.SettingsTabs.SelectedIndex;
         DiceTabs.SelectedIndex = old.DiceTabs.SelectedIndex;
+        DiceRankPeriod.SelectedIndex = old.DiceRankPeriod.SelectedIndex;
         DiceBotTarget.Text = old.DiceBotTarget.Text;
         DiceBotDifficulty.SelectedIndex = old.DiceBotDifficulty.SelectedIndex;
         DiceBotChat.IsChecked = old.DiceBotChat.IsChecked;
@@ -261,6 +351,8 @@ public abstract class ManagerWindow : Window
         _retired = _allowClose = true;
         _server.Changed -= ShowState;
         _server.LogReceived -= AppendLog;
+        _server.PlannedRestart -= ShowPlannedRestart;
+        _server.Crashed -= ShowCrash;
         Close();
     }
 
@@ -275,6 +367,12 @@ public abstract class ManagerWindow : Window
 
     private async Task<bool> StopServerAsync(bool confirm = true)
     {
+        if (_server.RecoveryPending)
+        {
+            _server.CancelRecovery();
+            ShowBanner("서버를 다시 시작하지 않고 꺼진 채로 둡니다.");
+            return true;
+        }
         int online = _server.Snapshot?.Sessions.Count ?? 0;
         if (confirm && online > 0 && !Ask($"지금 {online}명이 접속해 있습니다. 모두 접속이 끊깁니다. 계속할까요?")) return false;
         try { await _server.StopAsync(); return true; }
@@ -287,6 +385,36 @@ public abstract class ManagerWindow : Window
     protected async void Restart_Click(object sender, RoutedEventArgs e)
     {
         if (await StopServerAsync()) await StartServerAsync();
+    }
+
+    protected async void StopPlan_Click(object sender, RoutedEventArgs e)
+    {
+        int minutes = int.Parse((string)((ComboBoxItem)StopPlanMinutes.SelectedItem).Tag);
+        if (!await RunAsync(new("planStop") { Minutes = minutes, Restart = StopPlanAction.SelectedIndex == 0, Text = StopPlanReason.Text })) return;
+        StopPlanReason.Clear();
+    }
+
+    protected async void StopPlanCancel_Click(object sender, RoutedEventArgs e) => await RunAsync(new("cancelStop"));
+
+    private void ShowPlannedRestart(string? error)
+    {
+        if (error is null) ShowBanner("예고한 점검 시각이 되어 서버를 다시 시작했습니다.");
+        else ShowBanner("점검 뒤 서버를 다시 시작하지 못했습니다. " + error, error: true);
+    }
+
+    private void ShowCrash(CrashNotice crash)
+    {
+        string head = $"{crash.At:HH:mm}에 서버가 갑자기 꺼";
+        (string text, bool error) = crash.Step switch
+        {
+            CrashStep.Waiting => (head + "졌습니다. 곧 다시 시작합니다.", true),
+            CrashStep.Recovered => (head + "져 다시 시작했습니다.", false),
+            CrashStep.GaveUp => (head + "졌습니다. 자주 꺼져서 자동으로 다시 시작하기를 멈췄습니다. 서버 로그를 확인한 뒤 [서버 시작]을 누르세요.", true),
+            _ => (head + "졌습니다. [서버 시작]을 누르면 다시 켜집니다.", true),
+        };
+        ShowBanner(text + "\n" + crash.Cause, error);
+        // 다른 일을 하고 있어도 알 수 있게 한다. 기다리는 동안은 결과가 곧 나오므로 띄우지 않는다
+        if (crash.Step != CrashStep.Waiting) Balloon(text, error ? Forms.ToolTipIcon.Error : Forms.ToolTipIcon.Warning);
     }
 
     protected async void Game_Click(object sender, RoutedEventArgs e)
@@ -307,6 +435,7 @@ public abstract class ManagerWindow : Window
     // ───────────────────────── 상태 표시 ─────────────────────────
 
     /// <summary>서버 상태 글자를 화면에 맞게 보여 준다. 실행 중이 아니면 snap 은 null.</summary>
+    private protected const string ErrorColor = "#C62828";
     private protected abstract void ShowServerState(ServerState state, AdminSnapshot? snap, string text, string detail, string color);
 
     /// <summary>현황 화면의 지역별 접속자와 서버 정보.</summary>
@@ -321,6 +450,23 @@ public abstract class ManagerWindow : Window
     /// <summary>보낼 메시지를 입력받는다. 그만두면 null.</summary>
     private protected abstract string? AskMessage(string target);
 
+    /// <summary>아바타 이름과 삭제 창을 연다. 바꾼 것이 있으면 true.</summary>
+    private protected abstract bool EditAvatar(string account, long avatarId, string name, Func<AdminRequest, Task<AdminResponse>> send);
+
+    /// <summary>아바타의 GP·FP 기록 창을 연다.</summary>
+    private protected abstract void ShowPointLog(string account, long avatarId, Func<AdminRequest, Task<AdminResponse>> send);
+
+    /// <summary>GP·FP 전체 지급 창을 연다. 계정 목록을 다시 읽어야 하면 true.</summary>
+    private protected abstract void ShowBlocks(string address, Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowPlannedNotices(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowRewardEvents(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowGuilds(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowCoupons(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract bool GiveAll(Func<AdminRequest, Task<AdminResponse>> send);
+
+    /// <summary>아바타의 가방 창을 연다.</summary>
+    private protected abstract void ShowBag(string account, long avatarId, List<ShopProduct> goods, Func<AdminRequest, Task<AdminResponse>> send);
+
     private void ShowState()
     {
         var state = _server.State;
@@ -329,29 +475,41 @@ public abstract class ManagerWindow : Window
 
         (string text, string color) = state switch
         {
+            ServerState.Running when snap?.StopAt is { } at => ($"서버 실행 중 · {at.ToLocalTime():HH:mm} {(snap.StopRestarts ? "다시 시작" : "중지")} 예고", "#F9A825"),
             ServerState.Running => ("서버 실행 중", "#2E7D32"),
             ServerState.Starting => ("서버를 시작하는 중...", "#F9A825"),
             ServerState.Building => ("서버를 빌드하는 중... (처음에는 1분쯤 걸립니다)", "#F9A825"),
             ServerState.Stopping => ("서버를 중지하는 중...", "#F9A825"),
-            ServerState.External => ("관리할 수 없는 서버가 실행 중", "#C62828"),
+            ServerState.Restoring => ("DB 백업을 처리하는 중...", "#F9A825"),
+            ServerState.External => ("관리할 수 없는 서버가 실행 중", ErrorColor),
+            _ when _server.RecoveryPending => ("서버가 갑자기 꺼짐", ErrorColor),
             _ => ("서버 꺼짐", "#9AA5A0"),
         };
         string detail = running ? $"{snap!.Bind}:{snap.Port} · 켜진 지 {DurationConverter.Text(DateTimeOffset.Now - snap.StartedAt)} · 접속 {snap.Sessions.Count}명"
             : state == ServerState.External ? $"다른 프로그램(Docker 서버 등)이 {_server.ConfiguredPort} 포트를 쓰고 있습니다."
+            : _server.RecoveryPending ? "곧 다시 시작합니다. 꺼진 채로 두려면 [중지]를 누르세요."
             : state == ServerState.Stopped ? "[서버 시작] 을 누르면 켜집니다." : "";
         ShowServerState(state, running ? snap : null, text, detail, color);
 
         StartButton.IsEnabled = state is ServerState.Stopped or ServerState.External;
-        StopButton.IsEnabled = RestartButton.IsEnabled = running;
+        StopButton.IsEnabled = running || _server.RecoveryPending;
+        RestartButton.IsEnabled = running;
         GameButton.IsEnabled = !_server.Busy;
-        NoticeButton.IsEnabled = AccountRefreshButton.IsEnabled = running;
+        StopPlanButton.IsEnabled = GiveAllButton.IsEnabled = CouponButton.IsEnabled = GuildButton.IsEnabled = RewardEventButton.IsEnabled = UserBlockButton.IsEnabled = running;
+        StopPlanForm.Visibility = snap?.StopAt is null ? Visibility.Visible : Visibility.Collapsed;
+        StopPlanActive.Visibility = snap?.StopAt is null ? Visibility.Collapsed : Visibility.Visible;
+        if (snap?.StopAt is { } stopAt)
+            StopPlanText.Text = $"{stopAt.ToLocalTime():HH:mm}에 서버를 {(snap.StopRestarts ? "다시 시작합니다" : "중지합니다")}. {(stopAt - DateTimeOffset.Now is { TotalSeconds: > 0 } left ? DurationConverter.Text(left) + " 남음" : "곧 꺼집니다.")}";
+        NoticeButton.IsEnabled = PlanNoticeButton.IsEnabled = AccountRefreshButton.IsEnabled = running;
         MonitorRefreshButton.IsEnabled = running && !_monitorLoading;
+        DiceRankRefresh.IsEnabled = running;
         WeatherNowButton.IsEnabled = running && !_weatherBusy;
+        BackupNowButton.IsEnabled = !_backupBusy && state is ServerState.Running or ServerState.Stopped;
         BuildButton.IsEnabled = state is ServerState.Stopped or ServerState.External;
         AccountsOff.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
 
         _trayStart.Enabled = StartButton.IsEnabled;
-        _trayStop.Enabled = running;
+        _trayStop.Enabled = StopButton.IsEnabled;
         _tray.Text = running ? $"4LEAF 서버 실행 중 · 접속 {snap!.Sessions.Count}명" : "4LEAF " + (state == ServerState.External ? "다른 서버 실행 중" : text.Split("...")[0]);
 
         ShowSnapshot(snap);
@@ -363,12 +521,21 @@ public abstract class ManagerWindow : Window
             {
                 _accounts.Clear();
                 _monitorTraffic.Clear();
+                _allReports = [];
+                _actions.Clear();
+                ActionStatus.Text = "";
+                ShowReports();
+                _diceRanks.Clear();
+                DiceRankStatus.Text = "서버가 실행되면 볼 수 있습니다.";
                 MonitorChatGrid.ItemsSource = MonitorGameGrid.ItemsSource = MonitorGpGrid.ItemsSource = null;
                 MonitorStatus.Text = "서버가 실행되면 운영 기록을 조회할 수 있습니다.";
                 MonitorGpStatus.Text = "";
+                _days = null;
+                ShowDays();
             }
             else if (PageAccounts.IsVisible) _ = LoadAccountsAsync();
             else if (PageMonitor.IsVisible) _ = RefreshMonitoringAsync(includeGp: true);
+            else if (DiceRankGrid.IsVisible) _ = LoadDiceRanksAsync();
         }
         UpdateButtons();
     }
@@ -382,6 +549,12 @@ public abstract class ManagerWindow : Window
         GridSync.Sync(ChatGrid, _chatRooms, chat, x => (x.Town, x.RoomId));
         GridSync.Sync(DiceGrid, _diceRooms, dice, x => (x.Town, x.RoomId));
         GridSync.Sync(HallGrid, _halls, s?.Halls ?? [], x => (x.Name, x.Title));
+        string open = s is { OpenReports: > 0 } ? $" {s.OpenReports:N0}" : "";
+        NavMonitor.Content = NavMonitor.Tag + (open.Length > 0 ? " · 신고" + open : "");
+        ReportTab.Header = "신고" + open;
+        bool looking = IsActive && PageMonitor.IsVisible && ReportTab.IsSelected;
+        if (s is not null && _reportAlert.Next(s, quiet: !_prefs.NotifyReports || looking, DateTimeOffset.Now) is { } news)
+            Balloon(news, Forms.ToolTipIcon.Info, OpenReportList);
 
         int playing = sessions.Count(x => x.Avatar.Length > 0);
         TileUsers.Text = s is null ? "-" : playing.ToString("N0");
@@ -407,6 +580,7 @@ public abstract class ManagerWindow : Window
         ChatPasswordButton.IsEnabled = room is { HasPassword: true };
         ChatNoticeButton.IsEnabled = room is { Count: > 0 };
         DiceNoticeButton.IsEnabled = DiceGrid.SelectedItem is not null;
+        BackupRestoreButton.IsEnabled = BackupNowButton.IsEnabled && BackupGrid.SelectedItem is not null;
     }
 
     protected void Selection_Changed(object sender, SelectionChangedEventArgs e) => UpdateButtons();
@@ -420,7 +594,28 @@ public abstract class ManagerWindow : Window
         if (PageMonitor.Visibility == Visibility.Visible) _ = RefreshMonitoringAsync(includeGp: true);
     }
 
-    protected async void MonitorRefresh_Click(object sender, RoutedEventArgs e) => await RefreshMonitoringAsync(includeGp: true);
+    protected async void MonitorRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActionGrid.IsVisible) _ = LoadActionsAsync();
+        await RefreshMonitoringAsync(includeGp: true);
+    }
+
+    protected void Days_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsInitialized) ShowDays();
+    }
+
+    /// <summary>받아 둔 90일 가운데 고른 기간만 보인다.</summary>
+    private void ShowDays()
+    {
+        int span = int.Parse((string)((ComboBoxItem)DaysBox.SelectedItem).Tag);
+        string from = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(9)).AddDays(1 - span).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var rows = _days?.Where(d => string.CompareOrdinal(d.Day, from) >= 0).Select(d => new DayRow(d)).ToList();
+        DaysGrid.ItemsSource = rows;
+        var counted = rows?.Where(r => r.Visitors is not null).ToList();
+        DaysStatus.Text = counted is not { Count: > 0 } ? ""
+            : $"하루 평균 방문 {counted.Average(r => r.Visitors!.Value):N1} · 가장 많은 동시 접속 {counted.Max(r => r.Peak):N0} · 새 계정 {rows!.Sum(r => r.NewAccounts):N0}";
+    }
 
     private async Task RefreshMonitoringAsync(bool includeGp)
     {
@@ -460,6 +655,8 @@ public abstract class ManagerWindow : Window
             }
             _monitorUnsupported = false;
             GridSync.Sync(MonitorTrafficGrid, _monitorTraffic, data.Traffic, row => row.Sid);
+            _allReports = data.Reports ?? [];
+            ShowReports();
             if (MonitorChatGrid.ItemsSource is not List<AdminWatchEvent> chat || !chat.SequenceEqual(data.Chat))
                 MonitorChatGrid.ItemsSource = data.Chat;
             if (MonitorGameGrid.ItemsSource is not List<AdminWatchEvent> game || !game.SequenceEqual(data.Game))
@@ -468,6 +665,8 @@ public abstract class ManagerWindow : Window
             {
                 MonitorGpGrid.ItemsSource = rows;
                 MonitorGpStatus.Text = $"{data.GpDate} 한국 시간 · {rows.Count:N0}개 계정";
+                _days = data.Days;
+                ShowDays();
             }
             else if (!MonitorGpStatus.Text.StartsWith(data.GpDate, StringComparison.Ordinal))
             {
@@ -489,30 +688,136 @@ public abstract class ManagerWindow : Window
     }
 
     protected async void MonitorSaveTerms_Click(object sender, RoutedEventArgs e)
+        => await SaveWordsAsync(MonitorTerms, "감시 단어", (settings, words) => settings with { ModerationTerms = words });
+
+    protected async void SaveBlockedWords_Click(object sender, RoutedEventArgs e)
+        => await SaveWordsAsync(BlockedWords, "금칙어", (settings, words) => settings with { BlockedWords = words });
+
+    /// <summary>한 줄에 하나씩 적은 목록을 저장하고, 서버가 켜져 있으면 바로 적용한다.</summary>
+    private async Task SaveWordsAsync(TextBox box, string name, Func<ServerSettings, List<string>?, ServerSettings> put)
     {
-        var lines = MonitorTerms.Text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Any(word => word.Length is < 2 or > 32 || word.Any(char.IsControl)))
+        string[] lines = WordLines(box);
+        if (lines.FirstOrDefault(word => word.Length is < 2 or > 32 || word.Any(char.IsControl)) is { } wrong)
         {
-            ShowBanner("감시 단어는 줄마다 2~32자로 입력하세요.", error: true);
+            ShowBanner($"{name}는 줄마다 2~32자로 입력하세요. 맞지 않는 줄: {(wrong.Length > 20 ? wrong[..20] + "…" : wrong)}", error: true);
             return;
         }
         var terms = ServerConfig.NormalizeModerationTerms(lines);
         if (terms.Length > ServerConfig.ModerationTermLimit)
         {
-            ShowBanner($"중복을 제외한 감시 단어가 {terms.Length:N0}개입니다. 최대 {ServerConfig.ModerationTermLimit:N0}개까지 저장할 수 있습니다.", error: true);
+            ShowBanner($"중복을 제외한 {name}가 {terms.Length:N0}개입니다. 최대 {ServerConfig.ModerationTermLimit:N0}개까지 저장할 수 있습니다.", error: true);
             return;
         }
-        var next = _server.Settings with { ModerationTerms = terms.Length == 0 ? null : terms.ToList() };
+        var next = put(_server.Settings, terms.Length == 0 ? null : terms.ToList());
         try { _server.SaveSettings(next); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowBanner("감시 단어를 저장하지 못했습니다. " + ex.Message, error: true);
+            ShowBanner($"{name}를 저장하지 못했습니다. " + ex.Message, error: true);
             return;
         }
-        MonitorTerms.Text = string.Join(Environment.NewLine, terms);
+        box.Text = string.Join(Environment.NewLine, terms);
         if (_server.State == ServerState.Running)
-            await RunAsync(new("applySettings") { Settings = next });
-        else ShowBanner("감시 단어를 저장했습니다. 서버를 시작하면 적용됩니다.");
+            await RunAsync(new("applySettings") { Settings = next }, res => next.BlockedWords is { Count: > 0 } && res.Count is null
+                ? "저장했지만 켜져 있는 서버가 이전 버전이라 금칙어를 쓰지 못합니다. 서버를 다시 시작하세요." : null);
+        else ShowBanner($"{name}를 저장했습니다. 서버를 시작하면 적용됩니다.");
+    }
+
+    private static string[] WordLines(TextBox box)
+        => box.Text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>적어 둔 목록(저장하기 전 포함)으로 이 글이 막히는지 보여 준다.</summary>
+    protected void WordTry_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        if (WordTry.Text.Trim().Length == 0) { WordTryResult.Text = "글을 적으면 왼쪽 목록으로 막히는지 보여 줍니다."; return; }
+        var hit = new WordFilter(ServerConfig.NormalizeModerationTerms(WordLines(BlockedWords))).Find(WordTry.Text);
+        WordTryResult.Text = hit is { } found ? $"막습니다. 걸린 말: {found.Term}" : "막지 않습니다.";
+    }
+
+    // ───────────────────────── 조치 기록 ─────────────────────────
+
+    private async Task LoadActionsAsync()
+    {
+        if (_retired || _server.State != ServerState.Running) return;
+        int group = ActionGroup.SelectedIndex;
+        try
+        {
+            var res = await _server.SendAsync(new("actions") { Kind = group > 0 ? AdminAction.Groups[group - 1].Group : null });
+            if (_retired || _server.State != ServerState.Running || ActionGroup.SelectedIndex != group) return;
+            GridSync.Sync(ActionGrid, _actions, res.Actions ?? [], a => a.Id);
+            ShowActionCount(res.Actions is null ? "서버를 다시 시작하면 볼 수 있습니다." : null);
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException) { ActionStatus.Text = "조치 기록을 읽지 못했습니다."; }
+    }
+
+    private void ShowActionCount(string? problem = null)
+        => ActionStatus.Text = problem ?? (_actions.Count == 0 ? "아직 기록이 없습니다." : $"{(_actions.Count >= 1000 ? "최근 " : "")}{CollectionViewSource.GetDefaultView(_actions).Cast<object>().Count():N0}건");
+
+    private bool ActionFilter(object item)
+    {
+        string find = ActionSearch.Text.Trim();
+        return find.Length == 0 || item is AdminAction a && $"{a.Time.ToLocalTime():yyyy-MM-dd HH:mm} {a.Label} {a.Account} {a.Line} {a.By}".Contains(find, StringComparison.OrdinalIgnoreCase);
+    }
+
+    protected void ActionSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        CollectionViewSource.GetDefaultView(_actions).Refresh();
+        ShowActionCount();
+    }
+
+    protected async void ActionGroup_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsInitialized && ActionGrid.IsVisible) await LoadActionsAsync();
+    }
+
+    protected void ActionGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => ActionAccountButton.IsEnabled = ActionGrid.SelectedItem is AdminAction { Account.Length: > 0 };
+
+    protected async void ActionAccount_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActionGrid.SelectedItem is AdminAction { Account.Length: > 0 } action) await OpenAccountAsync(action.Account);
+    }
+
+    // ───────────────────────── 신고 ─────────────────────────
+
+    /// <summary>신고 목록을 연다. 신고 알림을 눌렀을 때 부른다.</summary>
+    private void OpenReportList()
+    {
+        ReportTab.IsSelected = true;
+        if (NavMonitor.IsSelected) _ = RefreshMonitoringAsync(includeGp: false);
+        else NavMonitor.IsSelected = true; // 화면이 바뀌면서 목록을 읽는다
+    }
+
+    private void ShowReports()
+    {
+        bool all = ReportHandledBox.IsChecked == true;
+        GridSync.Sync(ReportGrid, _reports, _allReports.Where(r => all || r.HandledAt is null).ToList(), r => r.Id);
+        ShowReportButtons();
+    }
+
+    private void ShowReportButtons()
+    {
+        var picked = ReportGrid.SelectedItem as AdminReport;
+        ReportAccountButton.IsEnabled = ReportHandleButton.IsEnabled = picked is not null;
+        ReportHandleButton.Content = picked?.HandledAt is null ? "처리함으로 표시" : "다시 열기";
+    }
+
+    protected void ReportGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowReportButtons();
+    protected void ReportHandled_Changed(object sender, RoutedEventArgs e) => ShowReports();
+
+    protected async void ReportAccount_Click(object sender, RoutedEventArgs e)
+    {
+        if (ReportGrid.SelectedItem is AdminReport report) await OpenAccountAsync(report.Target);
+    }
+
+    protected async void ReportHandle_Click(object sender, RoutedEventArgs e)
+    {
+        if (ReportGrid.SelectedItem is not AdminReport report) return;
+        ReportHandleButton.IsEnabled = false;
+        await RunAsync(new(report.HandledAt is null ? "closeReport" : "reopenReport") { ReportId = report.Id });
+        await RefreshMonitoringAsync(includeGp: false);
+        ShowReportButtons();
     }
 
     // ───────────────────────── 서울 날씨 ─────────────────────────
@@ -574,12 +879,14 @@ public abstract class ManagerWindow : Window
     // ───────────────────────── 관리 명령 ─────────────────────────
 
     /// <summary>서버에 명령을 보내고 결과를 알림 줄에 보여 준다.</summary>
-    private async Task<bool> RunAsync(AdminRequest request)
+    /// <summary>problem: 성공한 응답에서도 알려야 할 것이 있으면 그 문장을 돌려준다.</summary>
+    private async Task<bool> RunAsync(AdminRequest request, Func<AdminResponse, string?>? problem = null)
     {
         try
         {
             var res = await _server.SendAsync(request);
-            ShowBanner(res.Message ?? (res.Ok ? "완료했습니다." : "실패했습니다."), error: !res.Ok);
+            string? wrong = res.Ok ? problem?.Invoke(res) : null;
+            ShowBanner(wrong ?? res.Message ?? (res.Ok ? "완료했습니다." : "실패했습니다."), error: !res.Ok || wrong is not null);
             await _server.PollAsync();
             return res.Ok;
         }
@@ -594,6 +901,8 @@ public abstract class ManagerWindow : Window
     {
         if (await RunAsync(new("notice") { Text = NoticeText.Text })) NoticeText.Clear();
     }
+
+    protected void PlanNotice_Click(object sender, RoutedEventArgs e) => ShowPlannedNotices(r => _server.SendAsync(r));
 
     private async Task SendMessageAsync(string target, AdminRequest to)
     {
@@ -610,6 +919,14 @@ public abstract class ManagerWindow : Window
         if (UserGrid.SelectedItem is not AdminSession s) return;
         string who = s.Account.Length > 0 ? $"{s.Avatar} ({s.Account})" : $"#{s.Sid} ({s.Remote})";
         if (Ask($"{who} 의 접속을 끊을까요?")) await RunAsync(new("kick") { Sid = s.Sid });
+    }
+
+    /// <summary>차단 창을 연다. 접속자를 골랐으면 그 주소를 채운다(서버 PC 에서 접속한 사람은 차단할 수 없으므로 비워 둔다).</summary>
+    protected void UserBlock_Click(object sender, RoutedEventArgs e)
+    {
+        string address = UserGrid.SelectedItem is AdminSession s && IPEndPoint.TryParse(s.Remote, out var end) && !IPAddress.IsLoopback(end.Address)
+            ? (end.Address.IsIPv4MappedToIPv6 ? end.Address.MapToIPv4() : end.Address).ToString() : "";
+        ShowBlocks(address, r => _server.SendAsync(r));
     }
 
     protected void ChatGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -639,6 +956,29 @@ public abstract class ManagerWindow : Window
         if (DiceGrid.SelectedItem is AdminDiceRoom r) await SendMessageAsync($"'{r.Title}' 방", new("notice") { Town = r.Town, RoomId = r.RoomId });
     }
 
+    protected async void DiceRankRefresh_Click(object sender, RoutedEventArgs e) => await LoadDiceRanksAsync();
+    protected async void DiceRankPeriod_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsInitialized && DiceRankGrid.IsVisible) await LoadDiceRanksAsync();
+    }
+
+    private async Task LoadDiceRanksAsync()
+    {
+        if (_retired || _server.State != ServerState.Running) return;
+        int period = DiceRankPeriod.SelectedIndex;
+        try
+        {
+            var res = await _server.SendAsync(new("diceRanks") { ThisMonth = period == 1, LastMonth = period == 2 });
+            if (_retired || _server.State != ServerState.Running || DiceRankPeriod.SelectedIndex != period) return;
+            var rows = res.DiceRanks ?? [];
+            DiceRankGrid.Columns[^1].Visibility = period == 2 ? Visibility.Visible : Visibility.Collapsed; // 보상
+            GridSync.Sync(DiceRankGrid, _diceRanks, rows, r => r.AvatarId);
+            DiceRankStatus.Text = res.DiceRanks is null ? "서버를 다시 시작하면 볼 수 있습니다."
+                : rows.Count == 0 ? "아직 전적이 없습니다." : $"아바타 {rows.Count:N0}개";
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or OperationCanceledException) { DiceRankStatus.Text = "전적을 읽지 못했습니다."; }
+    }
+
     // ───────────────────────── 계정 ─────────────────────────
 
     private (FrameworkElement Row, TextBlock Name, TextBox Level, TextBox Gp, TextBox Fp)[] AvatarSlots() =>
@@ -661,6 +1001,17 @@ public abstract class ManagerWindow : Window
         catch (Exception ex) { ShowBanner("계정 목록을 읽지 못했습니다. " + ex.Message, error: true); }
     }
 
+    protected void RewardEvents_Click(object sender, RoutedEventArgs e) => ShowRewardEvents(r => _server.SendAsync(r));
+    protected void Guilds_Click(object sender, RoutedEventArgs e) => ShowGuilds(r => _server.SendAsync(r));
+    protected void Coupons_Click(object sender, RoutedEventArgs e) => ShowCoupons(r => _server.SendAsync(r));
+
+    protected async void GiveAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!GiveAll(r => _server.SendAsync(r))) return;
+        if (AccountGrid.SelectedItem is AccountRow row) await ReloadAccountsAsync(row);
+        else await LoadAccountsAsync();
+    }
+
     protected async void AccountRefresh_Click(object sender, RoutedEventArgs e) => await LoadAccountsAsync();
 
     private bool AccountFilter(object o)
@@ -676,13 +1027,41 @@ public abstract class ManagerWindow : Window
 
     protected void AccountGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshAccountPanel();
 
+    protected void MonitorChatGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => WatchAccountButton.IsEnabled = MonitorChatGrid.SelectedItem is AdminWatchEvent;
+
+    /// <summary>감시 목록에서 고른 채팅을 쓴 계정을 계정 화면에서 고른다.</summary>
+    protected async void WatchAccount_Click(object sender, RoutedEventArgs e)
+    {
+        if (MonitorChatGrid.SelectedItem is AdminWatchEvent watch) await OpenAccountAsync(watch.Account);
+    }
+
+    private async Task OpenAccountAsync(string account)
+    {
+        AccountSearch.Clear();
+        Nav.SelectedIndex = 4; // 계정
+        await LoadAccountsAsync();
+        if (_accounts.FirstOrDefault(r => string.Equals(r.Account.Id, account, StringComparison.OrdinalIgnoreCase)) is not { } row)
+        {
+            ShowBanner($"'{account}' 계정을 찾지 못했습니다.", error: true);
+            return;
+        }
+        AccountGrid.SelectedItem = row;
+        AccountGrid.ScrollIntoView(row);
+    }
+
     private void RefreshAccountPanel()
     {
         var row = AccountGrid.SelectedItem as AccountRow;
         AccountPanel.IsEnabled = row is not null;
         AccountTitle.Text = row is null
             ? "계정을 고르세요"
-            : $"{row.Account.Id}" + (string.IsNullOrEmpty(row.Account.RealName) ? "" : $" ({row.Account.RealName})") + $" · 아바타 {row.Account.Avatars.Count}/3";
+            : $"{row.Account.Id}" + (string.IsNullOrEmpty(row.Account.RealName) ? "" : $" ({row.Account.RealName})") + $" · 아바타 {row.Account.Avatars.Count}/3"
+              + (row.Account.AttendanceStreak > 0 ? $" · 연속 출석 {row.Account.AttendanceStreak:N0}일" : "")
+              + (row.SuspensionText is { Length: > 0 } suspension ? $" · {suspension}" : "")
+              + (row.MuteText is { Length: > 0 } mute ? $" · {mute}" : "");
+        AccountTitle.ToolTip = row is null ? null : AccountTitle.Text;
+        UnsuspendButton.IsEnabled = row?.Account.SuspendedUntil is not null;
+        UnmuteButton.IsEnabled = row?.Account.MutedUntil is not null;
         var slots = AvatarSlots();
         var avatars = row?.Account.Avatars ?? [];
         for (int i = 0; i < slots.Length; i++)
@@ -709,6 +1088,7 @@ public abstract class ManagerWindow : Window
             }
         }
         EditPassword.Clear();
+        SuspendReason.Clear();
     }
 
     private static bool TryNumber(TextBox box, int min, int max, out int value)
@@ -733,25 +1113,85 @@ public abstract class ManagerWindow : Window
             Fp = fp == av.Fp ? null : fp,
         };
         if (req is { Level: null, Gp: null, Fp: null }) { ShowBanner("바뀐 값이 없습니다."); return; }
-        if (!await RunAsync(req)) return;
+        if (await RunAsync(req)) await ReloadAccountsAsync(row, savedSlot: idx);
+    }
 
-        // 저장하지 않은 다른 칸의 입력과 새 비밀번호는 목록을 다시 읽은 뒤에도 남긴다
+    /// <summary>누른 버튼이 있는 줄의 계정과 아바타.</summary>
+    private (string Account, long AvatarId)? AvatarOf(object sender)
+        => AccountGrid.SelectedItem is AccountRow row && sender is FrameworkElement { Tag: string tag } && int.TryParse(tag, out int idx)
+           && idx >= 0 && idx < row.Account.Avatars.Count ? (row.Account.Id, row.Account.Avatars[idx].Id) : null;
+
+    protected void AvatarLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (AvatarOf(sender) is { } av) ShowPointLog(av.Account, av.AvatarId, r => _server.SendAsync(r));
+    }
+
+    protected async void AvatarEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (AvatarOf(sender) is not { } av || AccountGrid.SelectedItem is not AccountRow row) return;
+        string name = row.Account.Avatars.First(a => a.Id == av.AvatarId).Name;
+        if (EditAvatar(av.Account, av.AvatarId, name, r => _server.SendAsync(r))) await ReloadAccountsAsync(row);
+    }
+
+    protected void AvatarBag_Click(object sender, RoutedEventArgs e)
+    {
+        if (AvatarOf(sender) is not { } av) return;
+        // 상점에서 파는 상품만 넣을 수 있다(가격만 저장된 알 수 없는 상품은 뺀다)
+        var goods = ShopProducts.Load(_server.Settings.ClientDir ?? _server.RootDir, null, ServerTuning.Defaults);
+        ShowBag(av.Account, av.AvatarId, goods, r => _server.SendAsync(r));
+    }
+
+    /// <summary>목록을 다시 읽되, 저장하지 않은 다른 칸의 입력과 새 비밀번호는 남긴다.</summary>
+    private async Task ReloadAccountsAsync(AccountRow row, int savedSlot = -1)
+    {
         var slots = AvatarSlots();
         var kept = new List<(int Slot, long AvatarId, TextBox Box, string Text)>();
         for (int i = 0; i < Math.Min(slots.Length, row.Account.Avatars.Count); i++)
         {
-            if (i == idx) continue;
+            if (i == savedSlot) continue;
             var other = row.Account.Avatars[i];
             foreach (var (box, saved) in new[] { (slots[i].Level, other.Level.ToString()), (slots[i].Gp, other.Gp.ToString()), (slots[i].Fp, other.Fp.ToString()) })
                 if (box.Text != saved) kept.Add((i, other.Id, box, box.Text));
         }
-        string password = EditPassword.Password;
+        string password = EditPassword.Password, reason = SuspendReason.Text;
         bool sameAccount = AccountGrid.SelectedItem is AccountRow before && before.Account.Id == row.Account.Id;
         await LoadAccountsAsync();
         if (!sameAccount || AccountGrid.SelectedItem is not AccountRow now || now.Account.Id != row.Account.Id) return;
         foreach (var (slot, avatarId, box, text) in kept)
             if (slot < now.Account.Avatars.Count && now.Account.Avatars[slot].Id == avatarId) box.Text = text;
         EditPassword.Password = password;
+        SuspendReason.Text = reason;
+    }
+
+    protected async void Suspend_Click(object sender, RoutedEventArgs e)
+    {
+        if (AccountGrid.SelectedItem is not AccountRow row) return;
+        var period = (ComboBoxItem)SuspendDays.SelectedItem;
+        string id = row.Account.Id, reason = SuspendReason.Text.Trim();
+        if (!Ask($"'{id}' 계정의 이용을 정지할까요? ({period.Content})\n\n기간이 끝나거나 해제할 때까지 로그인할 수 없습니다."
+                 + (row.Account.Online ? " 지금 접속 중이면 바로 끊깁니다." : ""))) return;
+        if (!await RunAsync(new("suspend") { Account = id, Days = int.TryParse((string)period.Tag, out int days) ? days : null, Text = reason })) return;
+        SuspendReason.Clear();
+        await ReloadAccountsAsync(row);
+    }
+
+    protected async void Unsuspend_Click(object sender, RoutedEventArgs e)
+    {
+        if (AccountGrid.SelectedItem is not AccountRow row) return;
+        if (await RunAsync(new("unsuspend") { Account = row.Account.Id })) await ReloadAccountsAsync(row);
+    }
+
+    protected async void Mute_Click(object sender, RoutedEventArgs e)
+    {
+        if (AccountGrid.SelectedItem is not AccountRow row) return;
+        var period = (ComboBoxItem)MuteMinutes.SelectedItem;
+        if (await RunAsync(new("mute") { Account = row.Account.Id, Minutes = int.TryParse((string)period.Tag, out int minutes) ? minutes : null })) await ReloadAccountsAsync(row);
+    }
+
+    protected async void Unmute_Click(object sender, RoutedEventArgs e)
+    {
+        if (AccountGrid.SelectedItem is not AccountRow row) return;
+        if (await RunAsync(new("unmute") { Account = row.Account.Id })) await ReloadAccountsAsync(row);
     }
 
     protected async void Password_Click(object sender, RoutedEventArgs e)
@@ -772,10 +1212,8 @@ public abstract class ManagerWindow : Window
 
     // ───────────────────────── 로그 ─────────────────────────
 
-    private static bool IsPacketLine(string t) => t.StartsWith("  C->S", StringComparison.Ordinal) || t.StartsWith("  S->C", StringComparison.Ordinal);
-
     private bool LogFilter(object o)
-        => o is AdminLogLine l && (LogPacketsBox.IsChecked == true || !IsPacketLine(l.Text))
+        => o is AdminLogLine l && (LogPacketsBox.IsChecked == true || !LogFiles.IsPacketLine(l.Text))
            && (LogSearch.Text.Length == 0 || l.Text.Contains(LogSearch.Text, StringComparison.OrdinalIgnoreCase));
 
     private void AppendLog(IReadOnlyList<AdminLogLine> lines)
@@ -832,6 +1270,12 @@ public abstract class ManagerWindow : Window
             var groups = new Dictionary<string, StackPanel>
             {
                 ["Session"] = SetSessionRules,
+                ["Streak"] = SetStreakRules,
+                ["Guild"] = SetGuildRules,
+                ["Mission"] = SetMissionRules,
+                ["Gift"] = SetGiftRules,
+                ["DicePrize"] = SetDicePrizeRules,
+                ["Level"] = SetLevelRules,
                 ["Speech"] = SetSpeechRules,
                 ["Seminar"] = SetSeminarRules,
                 ["Shop"] = SetShopRules,
@@ -931,11 +1375,17 @@ public abstract class ManagerWindow : Window
         LoadTuningFields((s.Tuning ?? ServerTuning.Defaults).Normalized());
         LoadShopProducts();
         SetLogPackets.IsChecked = s.LogPackets ?? true;
+        SetLogKeep.Text = (s.LogKeep ?? LogFiles.DefaultKeep).ToString();
+        SetBackupKeep.Text = (s.BackupKeep ?? BackupFiles.DefaultKeep).ToString();
+        SetBackupDir.Text = BackupFolder;
+        ShowBackups();
 
         SetTheme.Items.Clear();
         foreach (var (theme, name) in ThemeNames) SetTheme.Items.Add(new ComboBoxItem { Content = name, Tag = theme });
         SetTheme.SelectedIndex = Array.FindIndex(ThemeNames, t => t.Theme == _prefs.Theme);
         SetAutoStart.IsChecked = _prefs.AutoStartServer;
+        SetRecover.IsChecked = _prefs.RecoverServer;
+        SetNotifyReports.IsChecked = _prefs.NotifyReports;
         SetSeoulWeather.IsChecked = _prefs.SeoulWeather;
         ShowWeatherStatus();
         (_prefs.CloseToTray ? CloseTray : CloseMinimize).IsChecked = true;
@@ -1098,6 +1548,13 @@ public abstract class ManagerWindow : Window
             return InvalidSetting(SetFp, "시작 FP는 0~65,535 사이로 입력하세요.");
         if (!TryNumber(SetAttendanceFp, 0, ushort.MaxValue, out int attendanceFp))
             return InvalidSetting(SetAttendanceFp, "출석 보상은 0~65,535 FP로 입력하세요.");
+        if (!TryNumber(SetLogKeep, 0, LogFiles.MaxKeep, out int logKeep))
+            return InvalidSetting(SetLogKeep, $"로그 파일 보관 일수는 0~{LogFiles.MaxKeep} 사이로 입력하세요.");
+        if (!TryNumber(SetBackupKeep, 0, BackupFiles.MaxKeep, out int backupKeep))
+            return InvalidSetting(SetBackupKeep, $"남겨 둘 자동 백업 수는 0~{BackupFiles.MaxKeep} 사이로 입력하세요.");
+        string backupDir = SetBackupDir.Text.Trim();
+        if (backupDir.Length > 0 && !Path.IsPathFullyQualified(backupDir))
+            return InvalidSetting(SetBackupDir, "백업 폴더는 전체 경로로 입력하세요.");
         var tuning = ServerTuning.Defaults;
         foreach (var (field, input) in _tuningInputs)
         {
@@ -1148,6 +1605,10 @@ public abstract class ManagerWindow : Window
             MapNotice = OrNull(SetMapNotice.Text.Trim(), Lines(ServerConfig.DefaultMapNotice)),
             RegistrationNotice = OrNull(SetRegistrationNotice.Text.Trim(), Lines(ServerConfig.DefaultRegistrationNotice)),
             AttendanceFp = attendanceFp,
+            LogKeep = logKeep == LogFiles.DefaultKeep ? null : logKeep,
+            BackupKeep = backupKeep == BackupFiles.DefaultKeep ? null : backupKeep,
+            // 화면을 연 뒤 DB 파일을 바꿨으면 예전 DB 옆의 기본 폴더가 적혀 있을 수 있다
+            BackupDir = backupDir == BackupFiles.Folder(null, DbFile) ? null : OrNull(backupDir, BackupFiles.Folder(null, db.Length > 0 ? db : DefaultDb)),
             Tuning = tuning == ServerTuning.Defaults ? null : tuning,
             ShopPrices = prices.Count == 0 ? null : prices,
             Operators = SetOperators.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -1160,6 +1621,8 @@ public abstract class ManagerWindow : Window
             _server.SaveSettings(next);
             _prefs.Theme = (Theme)((ComboBoxItem)SetTheme.SelectedItem).Tag;
             _prefs.AutoStartServer = SetAutoStart.IsChecked == true;
+            _prefs.RecoverServer = _server.RecoverCrashes = SetRecover.IsChecked == true;
+            _prefs.NotifyReports = SetNotifyReports.IsChecked == true;
             _prefs.SeoulWeather = SetSeoulWeather.IsChecked == true;
             _prefs.CloseToTray = CloseTray.IsChecked == true;
             _prefs.Save();
@@ -1201,6 +1664,95 @@ public abstract class ManagerWindow : Window
         return false;
     }
 
+    // ───────────────────────── DB 백업 ─────────────────────────
+
+    /// <summary>지금 쓰는 DB. 설정을 바꿨어도 다시 시작하기 전에는 켜져 있는 서버의 것이다.</summary>
+    private string DbFile => _server.Snapshot?.DbPath ?? _server.Settings.DbPath ?? DefaultDb;
+    private string BackupFolder => BackupFiles.Folder(_server.Settings.BackupDir, DbFile);
+
+    private void ShowBackups()
+    {
+        string? picked = (BackupGrid.SelectedItem as BackupFile)?.Path;
+        List<BackupFile> list;
+        string? error = _server.Snapshot?.BackupError is { } failed ? "마지막 자동 백업에 실패했습니다. " + failed : null;
+        try { list = BackupFiles.List(BackupFolder, DbFile); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { list = []; error = "백업 폴더를 읽지 못했습니다. " + ex.Message; }
+        BackupGrid.ItemsSource = list;
+        BackupGrid.SelectedItem = list.Find(b => b.Path == picked);
+        BackupStatus.Text = error ?? (list.Count == 0 ? "아직 백업이 없습니다." : $"백업 {list.Count}개");
+        BackupStatus.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "HintInk" : "ErrorInk");
+        UpdateButtons();
+    }
+
+    /// <summary>백업 작업을 하나만 돌리고 결과를 알림 줄과 목록에 보여 준다.</summary>
+    private async Task BackupWorkAsync(Func<Task<string>> work, string failure)
+    {
+        if (_backupBusy) return;
+        _backupBusy = true;
+        HideBanner();
+        ShowState();
+        try { ShowBanner(await work()); }
+        catch (Exception ex) { ShowBanner(failure + " " + ex.Message, error: true); }
+        finally
+        {
+            _backupBusy = false;
+            ShowState();
+            ShowBackups();
+        }
+    }
+
+    protected async void BackupNow_Click(object sender, RoutedEventArgs e) => await BackupWorkAsync(async () =>
+    {
+        if (_server.State != ServerState.Running) await _server.RunBackupAsync(null);
+        else if (await _server.SendAsync(new("backup")) is { Ok: false } res) throw new InvalidOperationException(res.Message);
+        return "백업을 만들었습니다.";
+    }, "백업하지 못했습니다.");
+
+    protected async void BackupRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if (BackupGrid.SelectedItem is not BackupFile pick) return;
+        bool running = _server.State == ServerState.Running;
+        int online = _server.Snapshot?.Sessions.Count ?? 0;
+        if (!Ask($"DB 를 {pick.TimeText} 백업으로 되돌릴까요?\n\n그 뒤에 만든 계정과 바뀐 비밀번호, 포인트, 아이템은 사라집니다. 지금 DB 는 '되돌리기 전' 백업으로 남습니다."
+                 + (running ? $"\n\n서버를 껐다가 다시 켭니다.{(online > 0 ? $" 접속 중인 {online}명의 연결이 끊깁니다." : "")}" : ""))) return;
+        await BackupWorkAsync(async () =>
+        {
+            if (running) await _server.StopAsync();
+            try { await _server.RunBackupAsync(pick.Path); }
+            catch (Exception ex) when (running)
+            {
+                // 되돌리지 못했으면 DB 는 그대로이므로 켜져 있던 서버를 다시 켠다
+                try { await _server.StartAsync(); }
+                catch (Exception start) { throw new InvalidOperationException($"{ex.Message}\n서버도 다시 켜지 못했습니다. {start.Message}"); }
+                throw;
+            }
+            if (!running) return $"{pick.TimeText} 백업으로 되돌렸습니다.";
+            try { await _server.StartAsync(); }
+            catch (Exception ex) { throw new InvalidOperationException("DB 는 되돌렸지만 서버를 다시 켜지 못했습니다. " + ex.Message); }
+            return $"{pick.TimeText} 백업으로 되돌리고 서버를 다시 켰습니다.";
+        }, "되돌리기를 마치지 못했습니다.");
+    }
+
+    protected void BackupFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(BackupFolder, "백업");
+    protected void LogFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(LogFiles.Folder(DbFile), "로그");
+
+    private void OpenFolder(string folder, string name)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { ShowBanner($"{name} 폴더를 열지 못했습니다. {ex.Message}", error: true); }
+    }
+
+    protected void BrowseBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog { Title = "백업을 저장할 폴더 고르기" };
+        if (Directory.Exists(SetBackupDir.Text)) dlg.InitialDirectory = SetBackupDir.Text;
+        if (dlg.ShowDialog(this) == true) SetBackupDir.Text = dlg.FolderName;
+    }
+
     protected void BrowseDb_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new SaveFileDialog { Title = "DB 파일 고르기(없는 이름이면 새로 만듭니다)", Filter = "SQLite DB (*.db)|*.db|모든 파일|*.*", OverwritePrompt = false };
@@ -1232,7 +1784,15 @@ public abstract class ManagerWindow : Window
         menu.Items.Add("프로그램 종료", null, async (_, _) => await ExitAsync());
         _tray.ContextMenuStrip = menu;
         _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowFromTray(); };
+        _tray.BalloonTipClicked += (_, _) => { ShowFromTray(); _balloonClick?.Invoke(); };
         _tray.Visible = true;
+    }
+
+    /// <summary>Windows 알림을 띄운다. 누르면 창을 열고 onClick 을 부른다.</summary>
+    private void Balloon(string text, Forms.ToolTipIcon icon, Action? onClick = null)
+    {
+        _balloonClick = onClick;
+        _tray.ShowBalloonTip(10000, AppTitle, text, icon);
     }
 
     internal void ShowFromTray()
@@ -1253,7 +1813,7 @@ public abstract class ManagerWindow : Window
         if (_prefs.CloseToTray) Hide();
         else WindowState = WindowState.Minimized;
         if (_prefs.CloseHintShown) return;
-        _tray.ShowBalloonTip(5000, AppTitle, "프로그램은 계속 실행 중입니다. 완전히 끝내려면 [프로그램 종료] 를 누르세요.", Forms.ToolTipIcon.Info);
+        Balloon("프로그램은 계속 실행 중입니다. 완전히 끝내려면 [프로그램 종료] 를 누르세요.", Forms.ToolTipIcon.Info);
         _prefs.CloseHintShown = true;
         try { _prefs.Save(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

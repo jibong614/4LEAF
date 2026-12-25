@@ -317,7 +317,7 @@ public static partial class Program
         if (op == 1 && p.Length > 4) // 로비 채팅 -> op5 [u32 id][text]
         {
             string text = ReadText(p, 4);
-            world.Monitoring.PublicChat(session, text);
+            if (await RefuseTextAsync(session, text, world)) return;
             await SendAllAsync(HallLobby(world, agent), 11, Pw(5).U32(session.SessionId).CStr(text).ToArray());
         }
         else if (op == 0 && p.Length >= 5) // 강연실 입장 [u8 idx]
@@ -477,7 +477,7 @@ public static partial class Program
                 if (type == 1)
                 {
                     string text = ReadText(p, 5);
-                    world.Monitoring.PublicChat(session, text);
+                    if (await RefuseTextAsync(session, text, world)) return;
                     w.CStr(text);
                 }
                 else if (type == 2 && p.Length >= 6) w.U8(p[5]);
@@ -495,6 +495,7 @@ public static partial class Program
                     await SendPacketAsync(session, 11, Pw(5).U8(0).U32(0).CStr(target).ToArray());
                     break;
                 }
+                if (await RefuseTextAsync(session, text, world, secret: true) || await WhisperRefusedAsync(session, t, world)) break;
                 await SendPacketAsync(t, 11, Pw(5).U8(2).U32(session.SessionId).CStr(text).ToArray());
                 await SendPacketAsync(session, 11, Pw(5).U8(1).U32(t.SessionId).CStr(text).ToArray());
                 break;
@@ -509,7 +510,7 @@ public static partial class Program
             {
                 int tlen = Math.Min(p[4], p.Length - 5);
                 string topic = tlen > 0 ? TruncateCp949(ReadCString(p, 5, tlen), 62) : "";
-                if (string.IsNullOrWhiteSpace(topic)) topic = "자유 주제";
+                if (string.IsNullOrWhiteSpace(topic) || await RefuseTitleAsync(session, topic, world)) topic = "자유 주제";
                 await r.Lock.WaitAsync();
                 try
                 {
@@ -791,7 +792,7 @@ public static partial class Program
         if (op == 1 && p.Length > 4) // 대기실 채팅 -> op6 [id][text]
         {
             string text = ReadText(p, 4);
-            world.Monitoring.PublicChat(session, text);
+            if (await RefuseTextAsync(session, text, world)) return;
             await SendAllAsync(HallLobby(world, agent), 11, Pw(6).U32(session.SessionId).CStr(text).ToArray());
             return;
         }
@@ -911,6 +912,7 @@ public static partial class Program
         {
             case 0 when p.Length >= 5: // 채팅/이모티콘 -> op4
             {
+                if (p[4] == 1 && await PersonalCommandAsync(session, ReadText(p, 5), world)) break;
                 if (!isHost && (sm.AllMuted || sm.ChatBanned.Contains(session.SessionId)))
                 {
                     await SendPacketAsync(session, 11, Pw(11).U32(7).ToArray());
@@ -921,7 +923,7 @@ public static partial class Program
                 if (type == 1)
                 {
                     string text = ReadText(p, 5);
-                    world.Monitoring.PublicChat(session, text);
+                    if (await RefuseTextAsync(session, text, world)) return;
                     w.CStr(text);
                 }
                 else if (type == 2 && p.Length >= 6) w.U8(p[5]);
@@ -937,6 +939,7 @@ public static partial class Program
                     await SendPacketAsync(session, 11, Pw(5).U8(0).CStr(ReadCString(p, 4, 16)).ToArray());
                     break;
                 }
+                if (p[20] == 1 && (await RefuseTextAsync(session, ReadText(p, 21), world, secret: true) || await WhisperRefusedAsync(session, t, world))) break;
                 // 1 = 귓속말, 3 = 정보 요청, 4 = 정보 응답 [GP][FP][이름 19B]
                 byte[] rest = p[20] == 1 ? new PacketWriter(Cp949).CStr(ReadText(p, 21)).ToArray()
                     : p[20] == 4 && p.Length >= 21 + 27 ? [.. p.AsSpan(21, 26), 0]
@@ -960,6 +963,7 @@ public static partial class Program
                 if (!isHost) { await SendPacketAsync(session, 11, Pw(11).U32(4).ToArray()); break; }
                 byte kind = p[4];
                 byte[]? bc = null;
+                if (kind == 3 && await RefuseTitleAsync(session, ReadText(p, 5, SeminarTitleBytes), world)) break;
                 await sm.Lock.WaitAsync();
                 try
                 {

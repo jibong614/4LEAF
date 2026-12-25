@@ -109,7 +109,12 @@ public static partial class SelfTest
                 Assert(FailsWithKeyError(() => _ = new GameRepository(db, otherKey)), "wrong key refuses to start");
                 Assert(FailsWithKeyError(() => _ = new GameRepository(db, key, newKey: true)), "--new-key is refused while the key works");
                 CheckNoChange(db);
+                var before = new GameRepository(db, key);
+                before.BlockAddress("203.0.113.5", AdminAccount.Forever, "메모", DateTimeOffset.UtcNow);
+                Assert(before.AddReport("late", "갑", "OldUser", "을", "Office", "신고 글", DateTimeOffset.UtcNow) && before.ListReports()[0].Text == "신고 글", "fixture report");
                 var repo = new GameRepository(db, missing, newKey: true);
+                Assert(repo.ListReports() is [{ Text: "", Target: "OldUser" }] && repo.ListBlocks(DateTimeOffset.UtcNow) is [{ Note: "" }]
+                       && Convert.ToInt32(db.Query("SELECT COUNT(*) AS n FROM reports WHERE typeof(body) = 'blob';")[0]["n"]) == 0, "--new-key keeps reports and blocks without their text");
                 Assert(File.Exists(missing) && repo.VerifyPassword("olduser", "NEW-MARKER-5") && repo.GetAccountProfile("olduser") is { RealName: "", HintQuestion: "", ProfileBlob: null }
                        && repo.GetMemos("을").Count == 0, "--new-key keeps accounts and clears unreadable values");
             }

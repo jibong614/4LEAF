@@ -1,8 +1,10 @@
 bin/
 obj/
-4leaf.db
-4leaf.db-shm
-4leaf.db-wal
+*.db
+*.db-*
+*.db.*
+backups/
+logs/
 *.key
 *.user
 *.suo

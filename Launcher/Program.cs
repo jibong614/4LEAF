@@ -254,10 +254,19 @@ namespace FourLeafLauncher
 
         // ───────────── 설치 프로그램용 ─────────────
 
-        /// <summary>창 없이 일하고 결과를 표준 출력에 한 줄씩 쓴다.</summary>
+        /// <summary>창 없이 일하고 결과를 표준 출력에 한 줄씩 쓴다. 받는 쪽이 없으면(사용자가 직접 실행) 끝날 때 창으로 보여 준다.</summary>
         private static int RunConsole()
         {
-            var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            var stream = Console.OpenStandardOutput();
+            var shown = stream == Stream.Null ? new StringWriter() : null;
+            int code;
+            using (var output = shown ?? (TextWriter)new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true }) code = RunConsole(output);
+            if (shown != null) MessageBox.Show(shown.ToString(), "4LEAF 런처", MessageBoxButtons.OK, code == Done ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            return code;
+        }
+
+        private static int RunConsole(TextWriter output)
+        {
             Action<string> say = m => { Log(m); output.WriteLine(m); };
             try
             {

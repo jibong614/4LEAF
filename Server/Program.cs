@@ -39,8 +39,24 @@ public sealed class ClientSession
     public bool IsOperator { get; set; }          // 로그인 플래그 bit1 (FOURLEAF_OPERATORS 에 있는 계정)
     internal volatile int ShownWeather = -1;      // 마을 지도에 마지막으로 보낸 날씨. 지도 채널이 닫혀 있으면 -1
     internal bool MemosDelivered { get; set; }    // 접속하지 않은 동안 온 쪽지를 이번 접속에서 전했다
+    internal volatile string? VisitDay;           // 이용 통계에 방문을 센 한국 날짜
     internal volatile string? AttendanceDay;      // 이번 접속에서 출석을 처리한 한국 날짜
+    internal long MutedUntil;                    // 대화 금지가 끝나는 유닉스 초. 0 = 금지 아님
+    internal StopPlan? ToldStop;                 // 마지막으로 알린 점검 예고와 그 단계
+    internal int ToldStopStage;
+    internal long MuteNoticeAt;                  // 대화 금지를 마지막으로 알린 시각(TickCount64)
+    internal long WordNoticeAt;                  // 금칙어를 마지막으로 알린 시각(TickCount64)
     internal int UnseenAttendanceFp;              // 받았지만 아직 화면에 알리지 않은 출석 FP
+    internal long UnseenBonusGp;                  // 연속 출석 보너스와 날수(0 = 알릴 것 없음)
+    internal int UnseenBonusFp, UnseenStreak;
+    internal volatile bool GiftsWaiting = true;  // 아직 알리지 않은 GP 선물이 있을 수 있다. 다음 지역 화면에서 확인한다
+    internal volatile bool PrizesWaiting = true; // 아직 알리지 않은 월간 순위 보상이 있을 수 있다
+    internal bool GuildTold;                     // 접속하지 않은 동안 온 기사단 초대와 신청을 이번 접속에서 알렸다
+    internal long ToldEvent;                      // 이 접속에 알린 보상 이벤트의 번호
+    internal int UnseenLevel;                     // 올랐지만 아직 알리지 않은 레벨(0 = 없음)과 그 보상 GP
+    internal long UnseenLevelGp;
+    internal ConcurrentQueue<string> UnseenMissions { get; } = new(); // 마쳤지만 아직 알리지 않은 임무
+    internal int ExpMinutes;                      // 이번 접속에서 경험치를 준 시간(분)
     internal string? WeatherTown { get; set; }    // 운영자 날씨 창이 마지막으로 조회한 마을 = 창에서 고른 마을
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
     public byte ChatDir { get; set; }             // 채팅방 방향(1 = 좌우 반전)
@@ -75,6 +91,9 @@ public sealed class WorldState
     public ConcurrentDictionary<string, List<TownRoom>> TownRooms { get; } = new();
     public D1World D1 { get; } = new();
     internal object ChannelGate { get; } = new();
+    internal string? DicePrizeMonth;              // 이 달까지의 지난 달 순위 보상을 모두 정산했다
+    internal DateTimeOffset DicePrizeRetry;
+    internal ConcurrentDictionary<long, long> FriendNewsAt { get; } = new(); // 아바타의 접속을 친구에게 마지막으로 알린 시각(TickCount64)
     public int ChannelCount { get; init; } = ServerSettings.DefaultChannelCount;
     public int ChannelLimit { get; init; }
     public Dictionary<uint, uint> ShopPrices { get; set; } = new(); // 바꿀 때는 통째로 갈아 끼운다
@@ -86,9 +105,18 @@ public sealed class WorldState
     public GameRepository? Repo { get; set; }
     internal readonly OperatorMonitoring Monitoring = new();
     internal readonly LoginGuard Logins = new();
+    internal readonly ConcurrentDictionary<string, BlockedTry> BlockedTries = new();
+    internal readonly Dictionary<string, (int Count, DateTimeOffset Until)> WrongCoupons = []; // 계정마다 없는 쿠폰 번호를 넣은 횟수
+    internal volatile IReadOnlyList<AdminRewardEvent> Events = []; // 보상 이벤트. 켤 때와 운영자가 바꿀 때 DB 에서 읽는다
+    internal AdminRewardEvent? EventNow;         // TickRewardEvents 만 쓴다
     internal readonly object LoginGate = new();
+    internal volatile StopPlan? StopPlan;
+    internal string? PeakDay;                    // 최대 동시 접속(Peak)을 세는 한국 날짜. TickDailyStats 만 쓴다
+    internal int Peak;
+    internal volatile Action? RequestStop;       // 서버를 끈다. 켜지는 중이면 null
     // 관리 프로그램에서 실행 중에 바꿀 수 있는 값 (ApplyLiveSettings)
-    public volatile ServerTuning Tuning = ServerTuning.Defaults;
+    internal volatile WordFilter Words = new([]);
+    public volatile ServerTuning Tuning = ServerTuning.Defaults with { StreakGp = 0, StreakFp = 0, MissionCount = 0 }; // 출석 FP 처럼 설정을 적용해야 켜진다
     public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; set; } = ServerConfig.DefaultNews;
     public string MapNotice { get; set; } = ServerConfig.DefaultMapNotice;
@@ -104,6 +132,9 @@ public sealed class WorldState
     public ushort StartFp { get; set; } = ServerSettings.DefaultStartFp;
     public int AttendanceFp { get; set; }
     public int D1WinFp { get; set; }
+    public string BackupDir { get; set; } = "";
+    public int BackupKeep { get; set; }
+    public string? BackupError { get; set; }
 
     public int AllocSessionId() => Interlocked.Increment(ref _nextId);
 
@@ -138,6 +169,8 @@ public static partial class Program
         Console.SetOut(_log = new LogBuffer(Console.Out));
         var config = ServerConfig.Load();
         string dbPath = config.DbPath;
+        if (RunBackupCommand(args, config, DateTimeOffset.UtcNow)) return;
+        StartLogFile(config);
         string? dbDir = Path.GetDirectoryName(dbPath);
         if (!string.IsNullOrEmpty(dbDir)) Directory.CreateDirectory(dbDir);
         using var sqlite = new SqliteDb(dbPath);
@@ -154,7 +187,7 @@ public static partial class Program
         {
             repo.CreateAccount("test", "1234", "테스터", Gender.Unknown, "기본계정", "test");
             repo.CreateAvatar("test", charId: 1, name: "test", level: 10, gp: 10000, fp: 500);
-            Console.WriteLine("[DB] Seeded default 'test' / '1234' account.");
+            Console.WriteLine("[DB] 기본 계정 test 를 만들었습니다.");
         }
 
         Console.WriteLine($"[4LEAF SQLite Server] DB: {dbPath} (Accounts: {repo.CountAccounts()})");
@@ -171,12 +204,18 @@ public static partial class Program
             DiceItemCards = DiceItems.Load(config.ClientDir, Cp949),
         };
         ApplyLiveSettings(world, config);
+        world.Events = repo.ListRewardEvents();
         _ = Task.Run(async () =>
         {
             while (true)
             {
                 await Task.Delay(1000);
-                try { await TickHallsAsync(world); await TickD1Async(world, DateTimeOffset.UtcNow); await TickWeatherAsync(world, DateTime.UtcNow); TickAttendance(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Tick] {ex}"); }
+                TickStopPlan(world, DateTimeOffset.UtcNow);
+                try { TickPlannedNotices(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[공지] {ex.Message}"); }
+                try { TickRewardEvents(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[이벤트] {ex.Message}"); }
+                try { TickDicePrizes(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[순위 보상] {ex.Message}"); }
+                try { TickDailyStats(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Stats] {ex.Message}"); }
+                try { await TickHallsAsync(world); await TickD1Async(world, DateTimeOffset.UtcNow); await TickWeatherAsync(world, DateTime.UtcNow); TickAttendance(world, DateTimeOffset.UtcNow); TickPlayExp(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Tick] {ex}"); }
             }
         });
         var listener = new TcpListener(config.BindAddress, port);
@@ -192,6 +231,8 @@ public static partial class Program
             Console.WriteLine("[주의] 다른 PC 에서 접속할 수 있는데 기본 계정 test 의 비밀번호가 처음 값 그대로입니다. 서버 관리 프로그램에서 바꾸거나 지우세요.");
 
         using var stop = new CancellationTokenSource();
+        world.RequestStop = stop.Cancel;
+        _ = Task.Run(() => RunBackupsAsync(world, dbPath, stop.Token));
         if (OperatingSystem.IsWindows())
             _ = RunAdminPipeAsync(AdminJson.PipeName(port), config, repo, world, stop.Cancel, stop.Token);
 
@@ -212,6 +253,23 @@ public static partial class Program
         listener.Stop();
         await DisconnectAllAsync(world);
         Console.WriteLine("[4LEAF SQLite Server] Stopped.");
+    }
+
+    private static void StartLogFile(ServerConfig config)
+    {
+        var file = _logFile = new LogFile(config.DbPath, config.LogKeep);
+        _log!.SendTo(file.Add);
+        var errors = new LogBuffer(Console.Error, capacity: 0);
+        errors.SendTo(file.Add);
+        Console.SetError(errors);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            foreach (string line in $"[오류] 서버가 예기치 않게 종료됩니다: {e.ExceptionObject}".Split('\n'))
+                file.Add(new AdminLogLine(0, DateTimeOffset.Now, line.TrimEnd('\r')));
+            file.Flush(DateTimeOffset.UtcNow);
+        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => file.Dispose();
+        file.Start();
     }
 
     private static bool IsChatTownAgent(string agent)
@@ -242,6 +300,12 @@ public static partial class Program
         using NetworkStream stream = client.GetStream();
         var session = new ClientSession { SessionId = sid, Stream = stream, Remote = remote };
         world.Sessions[sid] = session;
+        if (RefuseBlocked(remote, repo, world, DateTimeOffset.UtcNow))
+        {
+            world.Sessions.TryRemove(sid, out _);
+            client.Close();
+            return;
+        }
         Interlocked.Increment(ref _totalConnections);
         Interlocked.Increment(ref _activeClients);
 
@@ -287,8 +351,9 @@ public static partial class Program
                         if (arg == 10 && GetRegionKind(session.CurrentAgent) != RegionKind.None)
                         {
                             await RegionOnCh10OpenAsync(session, world);
+                            if (!session.MemosDelivered) TellFriendsOnline(session, world);
                             await DeliverKeptMemosAsync(session, repo);
-                            await ShowAttendanceAsync(session);
+                            await ShowRewardsAsync(session, world);
                         }
                         // SpeechHall/SeminarHall: Ch10 op0/op1 -> 클라가 Ch11 을 연다
                         else if (arg == 10 && GetHallKind(session.CurrentAgent) != HallKind.None && session.Avatar is not null)
@@ -384,13 +449,25 @@ public static partial class Program
 
                             // 두 연결이 동시에 로그인해도 한쪽만 통과하도록, 확인과 등록을 한 번에 한다
                             List<ClientSession> others;
+                            DateTimeOffset? suspended;
                             lock (world.LoginGate)
                             {
+                                // 정지도 이 잠금 안에서 저장하고 끊으므로, 정지와 동시에 로그인해도 남지 않는다
+                                suspended = repo.SuspendedUntil(acc.Id, DateTimeOffset.UtcNow);
                                 others = world.Sessions.Values.Where(s => !ReferenceEquals(s, session)
                                     && string.Equals(s.AccountId, acc.Id, StringComparison.OrdinalIgnoreCase)).ToList();
-                                if (others.Count == 0 || op == 0x02) session.AccountId = acc.Id;
+                                if (suspended is null && (others.Count == 0 || op == 0x02))
+                                {
+                                    session.AccountId = acc.Id;
+                                    Volatile.Write(ref session.MutedUntil, repo.MutedUntil(acc.Id, DateTimeOffset.UtcNow)?.ToUnixTimeSeconds() ?? 0);
+                                }
                             }
-                            if (others.FirstOrDefault() is { } other && op == 0x01)
+                            if (suspended is { } until)
+                            {
+                                Console.WriteLine($"    -> Login '{acc.Id}' refused: suspended {SuspensionText(until)}");
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 0x1F); // 이 계정은 사용이 중지되었습니다
+                            }
+                            else if (others.FirstOrDefault() is { } other && op == 0x01)
                             {
                                 // "멀티 로긴 금지 / 이미 사용자가 접속해 있습니다. 종료시킬까요?"
                                 Console.WriteLine($"    -> Login '{acc.Id}' refused: already online as #{other.SessionId}");
@@ -399,7 +476,8 @@ public static partial class Program
                             else
                             {
                                 foreach (var old in others) await KickAsync(old, world, reason: 0); // 같은 아이디의 접속에 의해 종료
-                                repo.TouchLogin(acc.Id);
+                                session.VisitDay = KstDay(DateTimeOffset.UtcNow);
+                                repo.TouchLogin(acc.Id, session.VisitDay);
                                 var avatars = repo.GetAvatars(acc.Id);
                                 Console.WriteLine($"    -> Login OK '{acc.Id}' (avatars={avatars.Count})");
 
@@ -492,7 +570,7 @@ public static partial class Program
                                 break;
                             }
 
-                            if (!IsValidCharId(charId) || !IsValidNewAvatarName(avName))
+                            if (!IsValidCharId(charId) || !IsValidNewAvatarName(avName) || world.Words.Find(avName) is not null)
                             {
                                 await SendErrorAsync(session, 1, payload.AsSpan(0, 4), IsValidCharId(charId) ? 0x33u : 0x0Du); // 적합하지 않은 이름 / 잘못된 데이터
                                 break;
@@ -545,9 +623,10 @@ public static partial class Program
                             MigrateLegacyCards(av.Id, repo, world.Catalog);
                             av = EnsureSeasonalUniform(av, repo);
                             av = SyncBagAndEquipBlobs(av, repo, sort: true);
-                            session.Avatar = GiveAttendance(session, av, repo, world.AttendanceFp, KstDay(DateTimeOffset.UtcNow));
+                            session.Avatar = GiveAttendance(session, av, repo, world, DateTimeOffset.UtcNow);
                             av = session.Avatar;
                             session.ConnectedAt = DateTimeOffset.UtcNow;
+                            session.ExpMinutes = 0;
                             session.SessionGpAwarded = false;
                             var resp = new byte[8 + 288];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
@@ -559,7 +638,7 @@ public static partial class Program
 
                         case 0x09: // Session-Time GP Reward on Disconnect
                         {
-                            var (elapsedSec, earnedGp) = AwardSessionTimeGp(session, repo, world.Tuning);
+                            var (elapsedSec, earnedGp) = AwardSessionTimeGp(session, repo, world);
                             var resp = new byte[24];
                             payload.AsSpan(0, 4).CopyTo(resp.AsSpan(0, 4));
                             BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), 7); // replyOp=7
@@ -632,6 +711,8 @@ public static partial class Program
                     WriteCString(resp.AsSpan(8 + 32, 32), title);
                     WriteCString(resp.AsSpan(8 + 73, 55), reqPath);
                     await SendPacketAsync(session, 2, resp);
+                    if (prevAgent != agentName && GetRegionKind(agentName) != RegionKind.WorldMap)
+                        StepMission(session, world, MissionKind.Visit, DateTimeOffset.UtcNow, place: agentName);
                     if (prevAgent != agentName && session.Avatar is not null)
                         await BroadcastRegionCountsAsync(world, exceptId: session.SessionId);
                 }
@@ -675,7 +756,7 @@ public static partial class Program
         }
         finally
         {
-            AwardSessionTimeGp(session, repo, world.Tuning);
+            AwardSessionTimeGp(session, repo, world);
             world.Sessions.TryRemove(sid, out _);
             try { await BroadcastAgentLeaveIfNeededAsync(session, session.CurrentAgent, world); } catch { }
             if (session.Avatar is not null) try { await BroadcastRegionCountsAsync(world, exceptId: sid); } catch { }
@@ -882,6 +963,7 @@ public static partial class Program
         if (op == 8 && payload.Length > 4)
         {
             string chatText = ReadText(payload, 4);
+            if (await RefuseTextAsync(session, chatText, world)) return;
             byte[] textBytes = Cp949.GetBytes(chatText);
             var outPkt = new byte[8 + textBytes.Length + 1];
             BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 8); // opcode 8 = Chat
@@ -911,11 +993,12 @@ public static partial class Program
         => (uint)Math.Min(2_000_000_000L, Math.Max(tuning.SessionGpMinimum,
             (long)elapsedSeconds / tuning.SessionGpIntervalSeconds * tuning.SessionGpPerInterval));
 
-    private static (uint ElapsedSeconds, uint EarnedGp) AwardSessionTimeGp(ClientSession session, GameRepository repo, ServerTuning tuning)
+    private static (uint ElapsedSeconds, uint EarnedGp) AwardSessionTimeGp(ClientSession session, GameRepository repo, WorldState world)
     {
         if (session.Avatar is null) return (0, 0);
-        uint elapsedSec = (uint)Math.Max(1L, (long)(DateTimeOffset.UtcNow - session.ConnectedAt).TotalSeconds);
-        uint earnedGp = SessionTimeGp(elapsedSec, tuning);
+        var now = DateTimeOffset.UtcNow;
+        uint elapsedSec = (uint)Math.Max(1L, (long)(now - session.ConnectedAt).TotalSeconds);
+        uint earnedGp = SessionTimeGp(session.ConnectedAt, now, world);
         if (!session.SessionGpAwarded)
         {
             session.SessionGpAwarded = true;

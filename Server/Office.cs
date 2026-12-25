@@ -219,6 +219,7 @@ public static partial class Program
                 session.OfficeSearchId = null;
                 string id = ReadCString(payload, 8, dataLen);
                 var t = FindOnline(world, id);
+                if (t is not null && Refuses(t.AccountId, session, world)) t = null; // 수신거부한 사람에게는 접속하지 않은 것으로 보인다
                 var data = new PacketWriter(Cp949)
                     .Fixed(id, 16) // 물어본 ID 그대로. 아바타 이름으로 물었으면 로그인 ID 를 알리지 않는다
                     .Fixed(t is null ? "" : RealNameFor(t, id, repo), 12)

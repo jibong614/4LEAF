@@ -1,0 +1,51 @@
+<Window x:Class="FourLeafManager.Skin.NoticeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="공지 예약" Width="760" Height="620" MinWidth="660" MinHeight="500" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Editor}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel Margin="18,14,18,16">
+    <HeaderedContentControl DockPanel.Dock="Top" Style="{StaticResource Dialog}" Header="공지 예약하기">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <ComboBox x:Name="KindBox" Width="100" SelectedIndex="0" SelectionChanged="Kind_SelectionChanged" AutomationProperties.Name="반복">
+            <ComboBoxItem Content="한 번" />
+            <ComboBoxItem Content="매일" />
+            <ComboBoxItem Content="매주" />
+            <ComboBoxItem Content="몇 분마다" />
+          </ComboBox>
+          <ComboBox x:Name="DayBox" Width="140" Margin="8,0,0,0" AutomationProperties.Name="날짜" />
+          <ComboBox x:Name="WeekdayBox" Width="100" Margin="8,0,0,0" Visibility="Collapsed" AutomationProperties.Name="요일" />
+          <StackPanel x:Name="TimePart" Orientation="Horizontal">
+            <TextBox x:Name="TimeBox" Width="64" Margin="8,0,8,0" MaxLength="5" AutomationProperties.Name="시각" ToolTip="24시간으로 적습니다. 예: 20:00" />
+            <TextBlock Text="에 보내기" Style="{StaticResource Label}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel x:Name="EveryPart" Orientation="Horizontal" Visibility="Collapsed">
+            <TextBox x:Name="EveryBox" Width="64" Margin="8,0,8,0" MaxLength="5" Text="60" AutomationProperties.Name="반복 간격(분)" />
+            <TextBlock Text="분마다 보내기" Style="{StaticResource Label}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+        <TextBox x:Name="BodyBox" Style="{StaticResource Area}" Height="78" MaxLength="1000" Margin="0,8,0,0" TextChanged="Body_TextChanged" AutomationProperties.Name="예약할 공지 내용" />
+        <DockPanel Margin="0,8,0,0">
+          <Button x:Name="AddButton" DockPanel.Dock="Right" Content="예약하기" Style="{StaticResource Main}" Width="84" Margin="14,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Add_Click" />
+          <TextBlock Style="{StaticResource Hint}" Margin="0" Text="그때 접속해 있는 사람에게 안내 창으로 뜹니다. 게임 중에는 앞부분만 보일 수 있으니 짧게 적으세요. 반복 공지는 지난번 뒤로 아무것도 하지 않은 사람에게는 다시 보내지 않습니다." />
+        </DockPanel>
+      </StackPanel>
+    </HeaderedContentControl>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Content="닫기" Width="84" IsCancel="True" Margin="8,0,0,0" AutomationProperties.Name="공지 예약 창 닫기" />
+      <Button x:Name="DeleteButton" DockPanel.Dock="Right" Content="예약 삭제" Width="84" Margin="12,0,0,0" IsEnabled="False" Click="Delete_Click" />
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" MinHeight="34" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <HeaderedContentControl Style="{StaticResource Dialog}" Header="예약한 공지" Margin="0,18,0,0">
+      <DataGrid x:Name="NoticeGrid" SelectionChanged="Grid_SelectionChanged" AutomationProperties.Name="예약한 공지">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="다음 시각" Binding="{Binding NextText}" SortMemberPath="Notice.At" Width="150" />
+          <DataGridTextColumn Header="반복" Binding="{Binding EveryText}" SortMemberPath="Notice.EveryMinutes" Width="90" />
+          <DataGridTextColumn Header="지난번" Binding="{Binding LastText}" SortMemberPath="Notice.LastAt" Width="140" />
+          <DataGridTextColumn Header="내용" Binding="{Binding Body}" Width="*" MinWidth="160" ElementStyle="{StaticResource Trim}" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </HeaderedContentControl>
+  </DockPanel>
+</Window>

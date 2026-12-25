@@ -12,7 +12,76 @@ public sealed record AccountRow(AdminAccount Account)
     public string AvatarsText => Account.Avatars.Count == 0
         ? "(없음)"
         : string.Join(", ", Account.Avatars.Select(a => a.Name));
+    public string StateText => Account.SuspendedUntil is not null ? "이용 정지"
+        : string.Join(", ", new[] { Account.Online ? "접속 중" : "", Account.MutedUntil is not null ? "대화 금지" : "" }.Where(t => t.Length > 0));
+    public string MuteText => Account.MutedUntil is not { } until ? ""
+        : until == AdminAccount.Forever ? "무기한 대화 금지" : $"{until.ToLocalTime():yyyy-MM-dd HH:mm}까지 대화 금지";
+    public string SuspensionText => Account.SuspendedUntil is not { } until ? ""
+        : (until == AdminAccount.Forever ? "무기한 이용 정지" : $"{until.ToLocalTime():yyyy-MM-dd HH:mm}까지 이용 정지")
+          + (string.IsNullOrEmpty(Account.SuspendReason) ? "" : $" ({Account.SuspendReason})");
     public string AvatarCount => $"{Account.Avatars.Count}/3";
+}
+
+/// <summary>차단한 접속 주소 한 줄.</summary>
+public sealed record BlockRow(AdminBlock Block)
+{
+    public string Address => Block.Address;
+    public string UntilText => Block.Until == AdminAccount.Forever ? "무기한" : $"{Block.Until.ToLocalTime():yyyy-MM-dd HH:mm}";
+    public override string ToString() => $"{Address} {UntilText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record NoticeRow(AdminPlannedNotice Notice, DateTimeOffset Now)
+{
+    public string NextText => Notice.State(Now) switch
+    {
+        PlannedNoticeState.Sent => "보냄",
+        PlannedNoticeState.Missed => "못 보냄 (서버 꺼짐)",
+        _ => $"{Notice.At.ToLocalTime():yyyy-MM-dd HH:mm}",
+    };
+    public string EveryText => Notice.EveryMinutes switch
+    {
+        0 => "한 번", AdminPlannedNotice.Daily => "매일", AdminPlannedNotice.Weekly => "매주", var m when m % 60 == 0 => $"{m / 60}시간마다", var m => $"{m}분마다",
+    };
+    public string LastText => Notice.LastAt is { } at ? $"{at.ToLocalTime():MM-dd HH:mm} · {Notice.LastCount:N0}명" : "–";
+    public string Body => Notice.Text.Replace('\n', ' ');
+    public override string ToString() => $"{NextText} {EveryText} {Body}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record EventRow(AdminRewardEvent Event, DateTimeOffset Now)
+{
+    public RewardEventState State => Event.State(Now);
+    public string StartText => $"{Event.StartAt.ToLocalTime():MM-dd HH:mm}";
+    public string EndText => AdminRewardEvent.EndLabel(Event.EndAt.ToLocalTime(), "MM-dd");
+    public string StateText => State switch { RewardEventState.Waiting => "예약", RewardEventState.Running => "진행 중", _ => "끝남" };
+    public override string ToString() => $"{Event.Name} {StartText} {EndText} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record CouponRow(AdminCoupon Coupon, DateTimeOffset Now)
+{
+    public string GiftText => string.Join(", ", new[] { Coupon.Gp > 0 ? $"{Coupon.Gp:N0} GP" : "", Coupon.Fp > 0 ? $"{Coupon.Fp:N0} FP" : "" }.Where(x => x.Length > 0));
+    public string UsedText => Coupon.MaxUses > 0 ? $"{Coupon.Used:N0} / {Coupon.MaxUses:N0}명" : $"{Coupon.Used:N0}명";
+    /// <summary>쓸 수 있는 마지막 날(한국 날짜).</summary>
+    public string UntilText => Coupon.ExpiresAt is { } end ? $"{end.ToOffset(TimeSpan.FromHours(9)).AddSeconds(-1):yyyy-MM-dd}" : "없음";
+    public string StateText => Coupon.State(Now) switch { CouponState.Expired => "기한 지남", CouponState.UsedUp => "모두 나감", _ => "사용 가능" };
+    public override string ToString() => $"{Coupon.Code} {GiftText} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record GuildRow(AdminGuild Guild)
+{
+    public string LeaderName => Guild.Members.Find(m => m.Leader)?.Name ?? "";
+    public string CountText => $"{Guild.Members.Count:N0}명";
+    public int Online => Guild.Members.Count(m => m.Online);
+    public string OnlineText => $"{Online:N0}명";
+    public override string ToString() => $"{Guild.Name} {LeaderName} {CountText}"; // 화면 낭독기가 읽는 이름
+}
+
+/// <summary>record 로 만들지 않는다. 다시 읽은 줄이 앞의 줄과 같은 값이면 접근성 기능이 없어진 줄로 여겨 화면 낭독기가 읽지 못한다.</summary>
+public sealed class GuildMemberRow(AdminGuildMember member)
+{
+    public AdminGuildMember Member => member;
+    public string Role => member.Leader ? "단장" : "단원";
+    public string OnlineText => member.Online ? "접속 중" : "";
+    public override string ToString() => $"{member.Name} {Role}"; // 화면 낭독기가 읽는 이름
 }
 
 public sealed record PlaceRow(string Place, int Count);
@@ -48,6 +117,20 @@ public sealed class YesConverter : IValueConverter
 {
     public object Convert(object? value, Type t, object? p, CultureInfo c) => value is true ? p as string ?? "예" : "";
     public object ConvertBack(object? value, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
+}
+
+/// <summary>이용 통계 표의 한 줄.</summary>
+public sealed class DayRow(AdminDay day)
+{
+    public string Day => day.Day;
+    public string Label => DateTime.ParseExact(day.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("yyyy-MM-dd (ddd)", CultureInfo.GetCultureInfo("ko-KR"));
+    public int? Visitors => day.Visitors;
+    public int? Logins => day.Logins;
+    public int? Peak => day.Peak;
+    public string PeakText => day.Peak is not { } peak ? "–" : day.PeakAt is { } at ? $"{peak:N0} ({at.ToOffset(TimeSpan.FromHours(9)):HH:mm})" : $"{peak:N0}";
+    public int NewAccounts => day.NewAccounts;
+    public long EarnedGp => day.EarnedGp;
+    public long ShopGp => day.ShopGp;
 }
 
 internal static class GridSync

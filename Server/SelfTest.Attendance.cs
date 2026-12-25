@@ -22,7 +22,7 @@ public static partial class SelfTest
             repo.CreateAccount("ann", "pw", "", Gender.Male, "", "");
             repo.CreateAvatar("ann", 1, "앤");
             repo.CreateAvatar("ann", 2, "앤둘");
-            var world = new WorldState { Repo = repo, AttendanceFp = 10 };
+            var world = new WorldState { Repo = repo, AttendanceFp = 10, Tuning = ServerTuning.Defaults with { MissionCount = 0 } };
             int start = repo.GetAvatars("ann")[0].Fp, start2 = repo.GetAvatars("ann")[1].Fp;
             int Fp(int slot = 0) => repo.GetAvatars("ann")[slot].Fp;
             async Task<(TcpClient, NetworkStream)> Login(byte slot = 0)
@@ -67,7 +67,7 @@ public static partial class SelfTest
             var (c1, ann) = await Login();
             Assert(Fp() == start + 10, "first login of the day");
             var told = await OpenMap(ann);
-            Assert(told.Count == 1 && told[0].Contains("10 FP"), "told on the first map");
+            Assert(told is ["출석 보상으로 10 FP를 받았습니다.\n연속 출석 1일째입니다. 6일 더 출석하면 500 GP와 20 FP를 드립니다."], "told on the first map");
             Assert((await OpenMap(ann)).Count == 0, "told once");
 
             // 같은 날에는 다시 주지 않는다
@@ -82,7 +82,7 @@ public static partial class SelfTest
             Assert(Fp() == start + 20 && session.Avatar!.Fp == start + 20, "paid once at midnight");
             Assert((await Notices(ann)).Count == 0, "no box in the middle of play");
             told = await OpenMap(ann);
-            Assert(told.Count == 1 && told[0].Contains("10 FP"), "told on the next map");
+            Assert(told.Count == 1 && told[0].Contains("10 FP") && told[0].Contains("연속 출석 2일째"), "told on the next map");
             Program.TickAttendance(world, today);
             Assert(Fp() == start + 20, "clock going back pays nothing");
             Assert(db.Query("SELECT 1 FROM point_logs WHERE reason LIKE 'Attendance %';").Count == 2, "two log rows");

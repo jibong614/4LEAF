@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FourLeafServer;
 
@@ -12,6 +13,17 @@ public sealed class LogBuffer(TextWriter inner, int capacity = 4000) : TextWrite
     private readonly Queue<AdminLogLine> _lines = new();
     private readonly StringBuilder _partial = new();
     private long _seq;
+    private Action<AdminLogLine>? _sink;
+
+    /// <summary>지금까지 기억한 줄과 앞으로 나오는 줄을 넘겨준다(로그 파일). 받는 쪽은 바로 돌아와야 한다.</summary>
+    public void SendTo(Action<AdminLogLine> sink)
+    {
+        lock (_sync)
+        {
+            foreach (var l in _lines) sink(l);
+            _sink = sink;
+        }
+    }
 
     public override Encoding Encoding => inner.Encoding;
     public override void Flush() => inner.Flush();
@@ -33,7 +45,9 @@ public sealed class LogBuffer(TextWriter inner, int capacity = 4000) : TextWrite
             {
                 string line = p.TrimEnd('\r');
                 if (line.Length == 0) continue;
-                _lines.Enqueue(new AdminLogLine(++_seq, DateTimeOffset.Now, line));
+                var entry = new AdminLogLine(++_seq, DateTimeOffset.Now, line);
+                _lines.Enqueue(entry);
+                _sink?.Invoke(entry);
                 if (_lines.Count > capacity) _lines.Dequeue();
             }
         }
@@ -49,12 +63,23 @@ public sealed class LogBuffer(TextWriter inner, int capacity = 4000) : TextWrite
 /// 관리 명령. 로컬 파이프(같은 Windows 사용자만 접속 가능)로 JSON 한 줄씩 주고받는다. 네트워크 포트는 열지 않는다.
 ///   ping, snapshot [logSince], accounts, kick sid, notice [sid | town+roomId | 없으면 전체] title text,
 ///   renameRoom / clearRoomPassword town roomId, setAvatar avatarId [gp][fp][level], setPassword account password,
-///   deleteAccount account, applySettings settings, stop
+///   guilds, renameGuild guildId text, deleteGuild guildId, setGuildLeader guildId avatarId, removeGuildMember guildId avatarId,
+///   actions [kind = 분류], pointLog avatarId [beforeId][kind], bag account avatarId, giveItem account avatarId itemKey, takeItem account avatarId itemId,
+///   renameAvatar account avatarId text, deleteAvatar account avatarId,
+///   mute account [minutes, 없으면 무기한], unmute account,
+///   blocks, blockAddress address [days] [text] [preview], unblockAddress address,
+///   giveAll kind(online|all) gp fp [text] [preview],
+///   planStop minutes restart [text], cancelStop,
+///   rewardEvents, addRewardEvent text [at] endAt [expTimes] [gpTimes] [fpTimes], deleteRewardEvent eventId (진행 중이면 끝낸다),
+///   coupons, addCoupon text gp fp [maxUses] [days], deleteCoupon text,
+///   plannedNotices, planNotice at [minutes = 되풀이 간격] text, deleteNotice noticeId,
+///   deleteAccount account, suspend account [days] [text], unsuspend account, applySettings settings, backup, stop
 /// </summary>
 public static partial class Program
 {
     private static readonly DateTimeOffset StartedAt = DateTimeOffset.Now;
     private static LogBuffer? _log;
+    private static LogFile? _logFile;
     private static long _totalConnections, _packetsIn, _packetsOut;
     private static int _activeClients;
     private static volatile bool _logPackets = true;
@@ -115,7 +140,8 @@ public static partial class Program
     private static AdminResponse Fail(string message) => new(false) { Message = message };
     private static AdminResponse Done(string message) => new(true) { Message = message };
 
-    internal static async Task<AdminResponse> HandleAdminAsync(AdminRequest req, ServerConfig config, GameRepository repo, WorldState world)
+    /// <summary>명령을 처리한다. 밖에서는 조치 기록까지 남기는 HandleAdminAsync(ActionLog.cs)를 부른다.</summary>
+    private static async Task<AdminResponse> RunAdminAsync(AdminRequest req, ServerConfig config, GameRepository repo, WorldState world)
     {
         switch (req.Cmd)
         {
@@ -175,7 +201,7 @@ public static partial class Program
                 if (req.AvatarId is not { } id) return Fail("아바타를 고르세요.");
                 if (req.Gp is < 0 or > 2_000_000_000) return Fail("GP 는 0 ~ 2,000,000,000 이어야 합니다.");
                 if (req.Fp is < 0 or > ushort.MaxValue) return Fail("FP 는 0 ~ 65,535 이어야 합니다.");
-                if (req.Level is < 1 or > 255) return Fail("레벨은 1 ~ 255 이어야 합니다.");
+                if (req.Level is < 1 or > MaxLevel) return Fail("레벨은 1 ~ 255 이어야 합니다.");
                 if (repo.AdminUpdateAvatar(id, req.Gp, req.Fp, req.Level) is not { } now) return Fail("아바타를 찾지 못했습니다.");
                 var online = world.Sessions.Values.FirstOrDefault(s => s.Avatar?.Id == id);
                 string note = online is null ? "" : " 접속 중인 화면에는 다시 접속하면 반영됩니다.";
@@ -208,6 +234,92 @@ public static partial class Program
                 return Done($"'{req.Account}' 의 비밀번호를 바꿨습니다.");
             }
 
+            case "diceRanks":
+                string month = MonthOf(DateTimeOffset.UtcNow);
+                return new(true) { DiceRanks = (req.LastMonth ? repo.DiceRanksWithPrizes(AddMonths(month, -1)) : repo.DiceRanks(req.ThisMonth ? month : null)).Take(500).ToList() };
+
+            case "actions":
+                return new(true) { Actions = repo.ListActions(req.Kind) };
+
+            case "pointLog":
+                return req.AvatarId is { } logId && repo.GetPointLog(logId, req.BeforeId, req.Kind, 200, r => PointReasonText(r, world.Catalog)) is { } log
+                    ? new(true) { PointLog = log with { Level = repo.GetLevel(logId) is { } lv ? LevelText(lv.Level, lv.Exp, world.Tuning, left: false) : null } } : Fail("아바타를 찾지 못했습니다.");
+
+            case "bag" or "giveItem" or "takeItem":
+                return HandleBagAdmin(req, repo, world);
+
+            case "renameAvatar" or "deleteAvatar":
+                return HandleAvatarAdmin(req, repo, world);
+
+            case "suspend" or "unsuspend":
+            {
+                if (req.Account is null || !repo.AccountExists(req.Account)) return Fail("계정을 찾지 못했습니다.");
+                if (req.Cmd == "unsuspend")
+                {
+                    repo.SetSuspension(req.Account, null, null);
+                    Console.WriteLine($"[Admin] 계정 '{req.Account}' 이용 정지 해제");
+                    return Done($"'{req.Account}' 의 이용 정지를 풀었습니다.");
+                }
+                if (req.Days is < 1 or > AdminAccount.MaxSuspendDays) return Fail($"정지 기간은 1 ~ {AdminAccount.MaxSuspendDays:N0}일이어야 합니다.");
+                string reason = (req.Text ?? "").ReplaceLineEndings(" ").Trim();
+                if (reason.Length > AdminAccount.MaxSuspendReason) return Fail($"사유는 {AdminAccount.MaxSuspendReason}자까지 적을 수 있습니다.");
+                var until = req.Days is { } days ? DateTimeOffset.UtcNow.AddDays(days) : AdminAccount.Forever;
+                List<ClientSession> online;
+                lock (world.LoginGate)
+                {
+                    repo.SetSuspension(req.Account, until, reason);
+                    online = world.Sessions.Values.Where(s => string.Equals(s.AccountId, req.Account, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+                foreach (var s in online) await KickAsync(s, world, reason: 1);
+                Console.WriteLine($"[Admin] 계정 '{req.Account}' 이용 정지: {SuspensionText(until)}");
+                return Done($"'{req.Account}' 의 이용을 정지했습니다({SuspensionText(until)})." + (online.Count > 0 ? " 접속을 끊었습니다." : ""));
+            }
+
+            case "mute" or "unmute":
+            {
+                if (req.Account is null || !repo.AccountExists(req.Account)) return Fail("계정을 찾지 못했습니다.");
+                bool mute = req.Cmd == "mute";
+                if (mute && req.Minutes is < 1 or > AdminAccount.MaxSuspendDays * 1440) return Fail($"금지 기간은 1분 ~ {AdminAccount.MaxSuspendDays:N0}일이어야 합니다.");
+                DateTimeOffset? until = !mute ? null : req.Minutes is { } minutes ? DateTimeOffset.UtcNow.AddMinutes(minutes) : AdminAccount.Forever;
+                long unix = until?.ToUnixTimeSeconds() ?? 0;
+                List<ClientSession> online;
+                lock (world.LoginGate)
+                {
+                    repo.SetMute(req.Account, until);
+                    online = world.Sessions.Values.Where(s => string.Equals(s.AccountId, req.Account, StringComparison.OrdinalIgnoreCase)).ToList();
+                    foreach (var s in online) Volatile.Write(ref s.MutedUntil, unix);
+                }
+                foreach (var s in online.Where(s => s.Avatar is not null))
+                    try { await PushNoticeAsync(s, "대화 금지", mute ? MuteText(unix) : "대화 금지가 풀렸습니다.").WaitAsync(TimeSpan.FromSeconds(3)); }
+                    catch (Exception ex) when (ex is IOException or TimeoutException or ObjectDisposedException) { }
+                Console.WriteLine($"[Admin] 계정 '{req.Account}' 대화 금지{(mute ? ": " + SuspensionText(until!.Value) : " 해제")}");
+                return Done(mute ? $"'{req.Account}' 의 대화를 금지했습니다({SuspensionText(until!.Value)})." : $"'{req.Account}' 의 대화 금지를 풀었습니다.");
+            }
+
+            case "rewardEvents" or "addRewardEvent" or "deleteRewardEvent":
+                return HandleRewardEventAdmin(req, repo, world);
+
+            case "guilds" or "renameGuild" or "deleteGuild" or "setGuildLeader" or "removeGuildMember":
+                return HandleGuildAdmin(req, repo, world);
+
+            case "coupons" or "addCoupon" or "deleteCoupon":
+                return HandleCouponAdmin(req, repo);
+
+            case "plannedNotices" or "planNotice" or "deleteNotice":
+                return HandlePlannedNoticeAdmin(req, repo);
+
+            case "blocks" or "blockAddress" or "unblockAddress":
+                return await HandleBlockAdminAsync(req, repo, world);
+
+            case "closeReport" or "reopenReport":
+                return HandleReportAdmin(req, repo);
+
+            case "giveAll":
+                return HandleGiveAll(req, repo, world);
+
+            case "planStop" or "cancelStop":
+                return HandleStopPlan(req, world);
+
             case "deleteAccount":
             {
                 if (req.Account is null || !repo.AccountExists(req.Account)) return Fail("계정을 찾지 못했습니다.");
@@ -221,7 +333,14 @@ public static partial class Program
             case "applySettings":
                 ApplyLiveSettings(world, ServerConfig.From(req.Settings ?? new()));
                 Console.WriteLine("[Admin] 설정을 적용했습니다.");
-                return Done("설정을 적용했습니다.");
+                return Done("설정을 적용했습니다.") with { Count = world.Words.Terms.Length };
+
+            case "backup":
+            {
+                string made = await Task.Run(() => DbBackup.Create(config.DbPath, world.BackupDir, BackupFiles.Manual, DateTimeOffset.UtcNow));
+                Console.WriteLine($"[Admin] 백업: {made}");
+                return Done($"백업을 만들었습니다: {Path.GetFileName(made)}");
+            }
 
             case "setWeather":
                 return await SetAllWeatherAsync(world, repo, req.WeatherHours);
@@ -254,8 +373,12 @@ public static partial class Program
         world.StartFp = c.StartFp;
         world.AttendanceFp = c.AttendanceFp;
         world.D1WinFp = c.D1WinFp;
+        world.BackupDir = c.BackupFolder;
+        world.BackupKeep = c.BackupKeep;
         world.Monitoring.SetTerms(c.ModerationTerms);
+        if (!world.Words.Terms.SequenceEqual(c.BlockedWords)) world.Words = new WordFilter(c.BlockedWords);
         _logPackets = c.LogPackets;
+        if (_logFile is { } file) file.Keep = c.LogKeep;
     }
 
     /// <summary>모든 접속자에게 '운영자에 의해 접속 종료'를 알리고 정산이 끝날 때까지 잠시 기다린다.</summary>
@@ -274,6 +397,133 @@ public static partial class Program
             return world.D1.Rooms.TryGetValue(req.Town, out var rooms) && rooms.TryGetValue((byte)no, out var r) ? r.Members.ToList() : [];
         return ChatRoomMembers(world, req.Town, (ushort)no);
     }
+
+    /// <summary>아바타 이름 바꾸기와 삭제. 가방과 같은 이유로 접속하지 않은 계정만 바꾼다.</summary>
+    private static AdminResponse HandleAvatarAdmin(AdminRequest req, GameRepository repo, WorldState world)
+    {
+        static AdminResponse Fail(string m) => new(false) { Message = m };
+        lock (world.LoginGate)
+        {
+            if (req.Account is null || repo.GetAvatars(req.Account).FirstOrDefault(a => a.Id == req.AvatarId) is not { } av)
+                return Fail("아바타를 찾지 못했습니다.");
+            if (world.Sessions.Values.Any(s => string.Equals(s.AccountId, req.Account, StringComparison.OrdinalIgnoreCase)))
+                return Fail($"'{req.Account}' 계정이 접속 중입니다. 접속을 끊은 뒤에 바꿀 수 있습니다.");
+            string message;
+            if (req.Cmd == "deleteAvatar")
+            {
+                repo.DeleteAvatar(av);
+                message = $"'{req.Account}' 계정의 아바타 '{av.Name}' 을(를) 지웠습니다.";
+            }
+            else
+            {
+                string name = req.Text ?? "";
+                if (AvatarNameProblem(name) is { } problem) return Fail(problem);
+                if (name == av.Name) return Fail("지금 이름과 같습니다.");
+                if (!repo.RenameAvatar(av, name)) return Fail("다른 아바타가 쓰는 이름이거나, 앞 15바이트(한글 7자)가 같아 게임에서 구분할 수 없는 이름입니다.");
+                message = $"'{av.Name}' 의 이름을 '{name}' (으)로 바꿨습니다.";
+            }
+            Console.WriteLine($"[Admin] {message}");
+            return new(true) { Message = message };
+        }
+    }
+
+    /// <summary>
+    /// 가방 보기·넣기·빼기. 클라는 가방을 아바타를 고를 때 한 번만 받고 서버가 바꿔 줄 신호가 없으므로,
+    /// 로그인과 같은 잠금 안에서 접속하지 않은 계정인지 보고 바꾼다.
+    /// </summary>
+    private static AdminResponse HandleBagAdmin(AdminRequest req, GameRepository repo, WorldState world)
+    {
+        static AdminResponse Fail(string m) => new(false) { Message = m };
+        lock (world.LoginGate)
+        {
+            if (req.Account is null || repo.GetAvatars(req.Account).FirstOrDefault(a => a.Id == req.AvatarId) is not { } av)
+                return Fail("아바타를 찾지 못했습니다.");
+            bool online = world.Sessions.Values.Any(s => string.Equals(s.AccountId, req.Account, StringComparison.OrdinalIgnoreCase));
+            string? message = null;
+            if (req.Cmd != "bag")
+            {
+                if (online) return Fail($"'{req.Account}' 계정이 접속 중입니다. 접속을 끊은 뒤에 가방을 바꿀 수 있습니다.");
+                var now = LoadBag(av.Id, repo);
+                string name;
+                if (req.Cmd == "giveItem")
+                {
+                    uint key = req.ItemKey ?? 0;
+                    if (!world.Catalog.TryGetByKey(key, out var item, out var card)
+                        || !Enum.GetValues<ShopKind>().Any(k => k != ShopKind.None && ShopRules.ShopSells(k, world.Catalog, item, card)))
+                        return Fail("넣을 수 없는 상품입니다.");
+                    name = item?.Name ?? card!.Name;
+                    int slot = card is not null ? Array.FindLastIndex(now, b => b is null) : Array.FindIndex(now, b => b is null);
+                    if (slot < 0) return Fail($"가방 {BagSlots}칸이 가득 찼습니다.");
+                    int limit = world.Tuning.ShopSameCardLimit;
+                    if (card is not null && now.Count(b => b?.ItemId == key) >= limit) return Fail($"같은 카드는 {limit}장까지 가질 수 있습니다.");
+                    repo.AdminGiveItem(av.Id, key, slot);
+                    message = $"'{av.Name}' 의 가방에 '{name}' 을(를) 넣었습니다.";
+                }
+                else
+                {
+                    if (now.FirstOrDefault(b => b is not null && b.Id == req.ItemId) is not { } row || !repo.AdminTakeItem(row))
+                        return Fail("가방에서 물건을 찾지 못했습니다.");
+                    world.Catalog.TryGetByKey(row.ItemId, out var item, out var card);
+                    name = item?.Name ?? card?.Name ?? $"0x{row.ItemId:X}";
+                    message = $"'{av.Name}' 의 가방에서 '{name}' 을(를) 뺐습니다.";
+                }
+                SyncBagAndEquipBlobs(av, repo);
+                Console.WriteLine($"[Admin] 가방: {message}");
+            }
+            var items = LoadBag(av.Id, repo).OfType<AvatarItemRecord>().Select(b =>
+            {
+                world.Catalog.TryGetByKey(b.ItemId, out var item, out var card);
+                return new AdminBagItem(b.Id, b.Pos + 1, b.ItemId, item?.Name ?? card?.Name ?? "알 수 없는 상품", ShopRules.KindOf(item, card), ShopRules.GenderOf(item), b.IsEquipped);
+            }).ToList();
+            return new(true) { Message = message, Bag = new(av.Name, (av.CharId & 0x80) != 0 ? "여" : "남", online, BagSlots, items) };
+        }
+    }
+
+    /// <summary>point_logs 의 이유를 운영자가 읽을 문장으로 바꾼다. 모르는 이유는 그대로 보여 준다.</summary>
+    internal static string PointReasonText(string reason, ItemCatalog catalog)
+    {
+        string Goods(string hex)
+        {
+            uint key = Convert.ToUInt32(hex, 16);
+            catalog.TryGetByKey(key, out var item, out var card);
+            return item?.Name ?? card?.Name ?? $"0x{key:X}";
+        }
+        static string Span(string seconds) => long.Parse(seconds) is var s && s < 60 ? $"{s}초" : $"{s / 60:N0}분";
+        static string Shop(string kind) => Enum.TryParse<ShopKind>(kind, out var k) && ShopRules.NameOf(k) is { Length: > 0 } name ? name : kind;
+        if (reason == "Admin") return "운영자가 바꿈";
+        if (reason == "Admin gift") return "운영자의 전체 지급";
+        if (reason == "Initial Avatar Creation") return "아바타 생성 지급";
+        if (reason.StartsWith("Admin rename ", StringComparison.Ordinal)) return "운영자가 이름을 바꿈: " + reason["Admin rename ".Length..].Replace("\t", " → ");
+        if (reason == "Seminar event bonus") return "세미나 종료 보너스";
+        if (ReasonPattern().Match(reason) is not { Success: true } m) return reason;
+        string G(string name) => m.Groups[name].Value;
+        return m switch
+        {
+            _ when m.Groups["buy"].Success => $"구매: {G("buy")} ({Shop(G("buyAt"))})",
+            _ when m.Groups["sell"].Success => $"판매: {Goods(G("sell"))} ({Shop(G("sellAt"))})",
+            _ when m.Groups["give"].Success => $"운영자가 가방에 넣음: {Goods(G("give"))}",
+            _ when m.Groups["take"].Success => $"운영자가 가방에서 뺌: {Goods(G("take"))}",
+            _ when m.Groups["from"].Success => $"운영자가 레벨을 바꿈: {G("from")} → {G("to")}",
+            _ when m.Groups["up"].Success => "레벨업: " + G("up").Replace(" ", " → "),
+            _ when m.Groups["coupon"].Success => "쿠폰 " + G("coupon"),
+            _ when m.Groups["mission"].Success => "오늘의 임무: " + G("mission"),
+            _ when m.Groups["rank"].Success => $"주사위 월간 순위 {G("rank")}위 ({G("rankMonth")})",
+            _ when m.Groups["giftTo"].Success => $"{G("giftTo")} 님에게 선물함",
+            _ when m.Groups["giftFrom"].Success => $"{G("giftFrom")} 님의 선물",
+            _ when m.Groups["guild"].Success => "기사단 만들기: " + G("guild"),
+            _ when m.Groups["streak"].Success => $"연속 출석 {G("streak")}일 보너스",
+            _ when m.Groups["day"].Success => $"출석 ({G("day")})",
+            _ when m.Groups["time"].Success => $"접속 시간 보상 ({Span(G("time"))})",
+            _ when m.Groups["score"].Success => $"강연 합격 (점수 {G("score")})",
+            _ => $"주사위의 잔영 ({Span(G("secs"))} 경기)",
+        };
+    }
+
+    [GeneratedRegex(@"^(?:Buy (?<buy>.+) \((?<buyAt>\w+)\)|Sell 0x(?<sell>[0-9A-F]{1,8}) \((?<sellAt>\w+)\)|Admin give 0x(?<give>[0-9A-F]{1,8})|Admin take 0x(?<take>[0-9A-F]{1,8})|Admin level (?<from>\d+) (?<to>\d+)|Level up (?<up>\d+ \d+)|Attendance (?<day>\S+)|Streak (?<streak>\d+)|Coupon (?<coupon>\S+)|Guild (?<guild>\S+)|Mission (?<mission>.+)|Dice rank (?<rankMonth>\d{4}-\d\d) (?<rank>\d)|Gift to (?<giftTo>.+)|Gift from (?<giftFrom>.+)|SessionTime \((?<time>\d{1,12})s\)|Speech #\d+ score (?<score>\d+)|D1 game room #\d+ \((?<secs>\d{1,12})s, \d+p\))$")]
+    private static partial Regex ReasonPattern();
+
+    private static string SuspensionText(DateTimeOffset until)
+        => until == AdminAccount.Forever ? "무기한" : $"{until.ToOffset(TimeSpan.FromHours(9)):yyyy-MM-dd HH:mm}까지";
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
@@ -335,6 +585,7 @@ public static partial class Program
         halls.Add(new AdminHall("세미나홀", sm.Title, sm.IsOpen ? "열림" : "닫힘", sm.Seats.Count, sm.Capacity(world.Tuning),
             (sm.Password.Length > 0 ? "비밀번호 있음 · " : "") + $"홀 전체 {InHall(HallKind.Seminar)}명"));
 
+        var reports = repo.OpenReports();
         using var me = Process.GetCurrentProcess();
         return new AdminSnapshot
         {
@@ -347,6 +598,12 @@ public static partial class Program
             PacketsIn = Interlocked.Read(ref _packetsIn),
             PacketsOut = Interlocked.Read(ref _packetsOut),
             MemoryBytes = me.WorkingSet64,
+            BackupError = world.BackupError,
+            StopAt = world.StopPlan?.At,
+            StopRestarts = world.StopPlan?.Restart == true,
+            OpenReports = reports.Open,
+            LastReportId = reports.LastId,
+            OpenReport = reports.Last,
             AccountCount = repo.CountAccounts(),
             AvatarCount = repo.CountAvatars(),
             Sessions = world.Sessions.Values.OrderBy(s => s.SessionId).Select(s => new AdminSession(

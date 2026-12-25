@@ -35,17 +35,18 @@ public partial class SkinWindow : ManagerWindow
         ShowRoomTexts();
     }
 
-    private void ShowCaption() => Caption.Text = (Nav.SelectedItem as ListBoxItem)?.Content?.ToString() ?? "";
+    /// <summary>메뉴 글자에 신고 수처럼 바뀌는 것이 붙는 화면은 Tag 에 제목을 따로 둔다.</summary>
+    private void ShowCaption() => Caption.Text = Nav.SelectedItem is ListBoxItem item ? (item.Tag ?? item.Content)?.ToString() ?? "" : "";
 
     private static readonly string[] RegionNames = ["켈티카의 거리", "레코르다블", "북 하이아칸", "남 하이아칸", "주사위의 잔영", "상공"];
 
     private protected override void ShowServerState(ServerState state, AdminSnapshot? snap, string text, string detail, string color)
     {
         bool on = snap is not null;
-        bool busy = state is ServerState.Starting or ServerState.Building or ServerState.Stopping;
+        bool busy = state is ServerState.Starting or ServerState.Building or ServerState.Stopping or ServerState.Restoring;
         StateText.Text = text;
         StateText.ToolTip = detail;
-        StateGlyph.SetResourceReference(ForegroundProperty, on ? "StateOn" : busy ? "StateBusy" : state == ServerState.External ? "ErrorInk" : "StateOff");
+        StateGlyph.SetResourceReference(ForegroundProperty, on ? "StateOn" : busy ? "StateBusy" : state == ServerState.External || color == ErrorColor ? "ErrorInk" : "StateOff");
         SideAddress.Text = snap is null ? "" : $"{snap.Bind}:{snap.Port}";
         OffText.Text = on ? "" : detail.Length > 0 ? $"{text}\n{detail}" : text;
         OffText.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
@@ -100,6 +101,28 @@ public partial class SkinWindow : ManagerWindow
         => "서버가 실행 중입니다. 서버도 함께 끌까요?\n\n예: 서버를 끄고 종료\n아니요: 서버는 켜 두고 관리 프로그램만 종료";
 
     private protected override MessageBoxResult ShowQuestion(string text, MessageBoxButton buttons) => SkinDialog.Ask(this, text, buttons);
+    private protected override void ShowBag(string account, long avatarId, List<ShopProduct> goods, Func<AdminRequest, Task<AdminResponse>> send)
+        => new BagWindow(this, account, avatarId, goods, send).ShowDialog();
+    private protected override void ShowPointLog(string account, long avatarId, Func<AdminRequest, Task<AdminResponse>> send)
+        => new PointLogWindow(this, account, avatarId, send).ShowDialog();
+    private protected override bool EditAvatar(string account, long avatarId, string name, Func<AdminRequest, Task<AdminResponse>> send)
+    {
+        var window = new AvatarWindow(this, account, avatarId, name, send);
+        window.ShowDialog();
+        return window.Changed;
+    }
+    private protected override void ShowBlocks(string address, Func<AdminRequest, Task<AdminResponse>> send)
+        => new BlockWindow(this, address, send).ShowDialog();
+    private protected override void ShowPlannedNotices(Func<AdminRequest, Task<AdminResponse>> send) => new NoticeWindow(this, send).ShowDialog();
+    private protected override void ShowRewardEvents(Func<AdminRequest, Task<AdminResponse>> send) => new EventWindow(this, send).ShowDialog();
+    private protected override void ShowGuilds(Func<AdminRequest, Task<AdminResponse>> send) => new GuildWindow(this, send).ShowDialog();
+    private protected override void ShowCoupons(Func<AdminRequest, Task<AdminResponse>> send) => new CouponWindow(this, send).ShowDialog();
+    private protected override bool GiveAll(Func<AdminRequest, Task<AdminResponse>> send)
+    {
+        var window = new GiftWindow(this, send);
+        window.ShowDialog();
+        return window.Changed;
+    }
     private protected override string? AskMessage(string target) => SkinDialog.AskText(this, "받는 곳: " + target);
 
     private protected override void ShowBanner(string text, bool error = false)

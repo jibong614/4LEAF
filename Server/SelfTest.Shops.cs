@@ -46,6 +46,7 @@ public static partial class SelfTest
         await ExpectAsync(s, 10, 3, "dress member refresh");
         await SendFrameAsync(s, 10, [.. Req(11), 20]);
         Assert(U32At(await ExpectAsync(s, 10, 0, "dress invalid channel"), 4) == 13, "bad dress channel");
+        await ExpectMutedAsync(s, world, "newuser", 10, [.. Req(0), .. cp949.GetBytes("금지\0")]);
         await SendFrameAsync(s, 10, [.. Req(1), 8, 5]);
         Assert((await ExpectAsync(s, 10, 6, "modern series in classic store")).Length == 4, "classic excludes modern series");
 

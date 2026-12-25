@@ -249,8 +249,8 @@ public static partial class Program
         {
             string text = ReadText(p, 4);
             if (text.Length == 0) return;
-            if (kind == RegionKind.D1Region && await TryD1HelpAsync(session, text, (uint)ops.Chat)) return;
-            world.Monitoring.PublicChat(session, text);
+            if (kind == RegionKind.D1Region && await TryD1CommandAsync(session, text, (uint)ops.Chat, world)) return;
+            if (await RefuseTextAsync(session, text, world)) return;
             await SendAllAsync(members, 10, Pw((uint)ops.Chat).U32(session.SessionId).CStr(text).ToArray());
         }
         else if (kind == RegionKind.D1Region && op == 1)

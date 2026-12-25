@@ -25,23 +25,26 @@ C#(.NET Framework 4.8, WinForms)으로 만들어 Windows 10(1903 이상)과 11�
 
 파일을 고쳐 `main` 에 푸시하면, 사용자가 다음에 런처를 켤 때 적용됩니다. GitHub 이 새 내용을 내주기까지 몇 분 걸릴 수 있습니다.
 
-**서버 주소**: `servers.ini` 를 고쳐 푸시합니다. 첫 줄은 주소의 개수, 그다음 줄부터 주소입니다.
+[`update.ps1`](update.ps1) 이 만들고 점검해 줍니다. `updates.json` 말고는 아무것도 바꾸지 않으며 커밋과 푸시는 직접 합니다. .NET SDK 는 필요 없습니다.
 
-**DLL 수정**: `updates.json` 에서
+**DLL 수정**
 
-1. 해당 파일의 `patches` **맨 뒤에** 새 단계를 더합니다. 이미 배포한 단계는 고치지 않습니다. 무엇을 왜 고쳤는지는 [PATCHES.md](PATCHES.md) 에 적습니다.
-   ```json
-   { "id": "4leaf-0002", "title": "고친 내용", "result": "이 단계까지 적용한 파일의 SHA256",
-     "edits": [ ["파일 오프셋(16진수)", "원래 바이트", "새 바이트"] ] }
-   ```
-   원래 바이트가 `0` 만 이어지면 `"00*106"` 처럼 줄여 씁니다.
-2. 맨 위의 `revision` 을 1 올립니다.
-3. 게임 폴더 **사본**에서 확인한 뒤 푸시합니다. 원래 바이트나 결과 해시가 다르면 런처는 DLL 을 바꾸지 않습니다.
+1. 런처로 패치한 DLL 을 복사해 고칩니다. 원본이 아니라 **지금 배포된 단계까지 적용된 DLL** 에서 시작해야 하고, 파일 크기는 바꿀 수 없습니다.
+2. 고친 DLL 로 새 단계를 더합니다. 바뀐 바이트, SHA256, 단계 번호, `revision` 을 채우고 점검까지 합니다.
    ```powershell
-   dotnet build Launcher -c Debug
-   # updates.json 과 servers.ini 를 넣은 폴더를 GitHub 대신 쓴다 (Debug 빌드에서만 된다)
-   .\4Leaf.Launcher.exe --source <폴더>
+   powershell -ExecutionPolicy Bypass -File Launcher\update.ps1 -Modified D:\work\4Leaf.dll -Title "고친 내용"
    ```
+3. 무엇을 왜 고쳤는지 [PATCHES.md](PATCHES.md) 에 적고, 실제 게임으로 확인한 뒤 커밋하고 푸시합니다.
+
+배포한 단계는 고치지 않습니다. 잘못된 수정을 배포했으면 바로잡은 DLL 로 단계를 하나 더 더합니다. 원래 바이트로 되돌리는 단계라면 `-AllowRevert` 를 붙입니다.
+
+**서버 주소**: `servers.ini` 를 고칩니다. 첫 줄은 주소의 개수, 그다음 줄부터 주소입니다. 푸시하기 전에 점검합니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Launcher\update.ps1
+```
+
+점검은 임시 폴더에서 시험용 런처를 실제로 돌려, 새로 설치하는 사람과 이미 쓰는 사람이 모두 마지막 단계까지 가는지 봅니다. 이미 배포한 단계를 고쳤거나 `revision` 을 올리지 않은 것도 찾습니다. 게임은 켜지 않습니다. 문제가 하나라도 있으면 푸시하지 마세요.
 
 **추가 파일**: `downloads` 에 새 `id` 로 더합니다. 주소는 GitHub 만 되고 크기와 SHA256 이 맞아야 합니다.
 
@@ -77,5 +80,7 @@ powershell -ExecutionPolicy Bypass -File Launcher\build.ps1 -Out 4Leaf.Launcher.
 | `--install` | 창 없이 모두 적용하고 바탕화면 바로가기까지 바꾼 뒤 결과를 출력. 설치 프로그램이 부릅니다. `--graphics 0` 은 화면 보정을 끄고, `--no-shortcut` 은 바로가기를 건드리지 않습니다 |
 | `--check` | 바꾸지 않고 상태만 출력 |
 | `--restore` | DLL, `servers.ini`, 바로가기를 원래대로 되돌림 |
+
+`--check` 와 `--restore` 를 직접 실행하면 결과를 창으로 보여 줍니다.
 
 바로가기는 바탕화면에서 **이 폴더의 `4Leaf.exe` 를 가리키는 것만** 런처로 바꿉니다. 없으면 `4Leaf Browser 시작` 을 만듭니다.

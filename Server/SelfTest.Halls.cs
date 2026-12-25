@@ -191,6 +191,7 @@ public static partial class SelfTest
         Assert(p.Length == 5 + 42, "SpeechMap op2 contains self only");
         uint myId = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5));
 
+        await ExpectMutedAsync(s, world, "newuser", 11, [.. Ch11(1), .. cp949.GetBytes("금지\0")]);
         await SendFrameAsync(s, 11, [.. Ch11(1), .. cp949.GetBytes("안녕\0")]);
         p = await ExpectAsync(s, 11, 5, "SpeechMap chat op1 -> op5");
         Assert(BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)) == myId && ReadCString(p, 8, 64, cp949) == "안녕", "SpeechMap chat echo");
@@ -259,8 +260,13 @@ public static partial class SelfTest
         var originalRules = world.Tuning;
         world.Tuning = originalRules with { SpeechDurationSeconds = 90, SpeechPassAverage = 8, SpeechBaseGp = 80, SpeechGpPerPoint = 5 };
         await JoinHallRoomAsync(s, cp949, "SpeechHall", false);
+        world.Words = new WordFilter(["테스트 주제"]);
+        foreach (var x in world.Sessions.Values) x.WordNoticeAt = 0;
         await SendFrameAsync(s, 11, [.. Ch11(3, (byte)topic.Length), .. topic]);
+        await ExpectAsync(s, 1, 0, "blocked word in the topic -> notice");
         await HallFramesAsync(s, 8, 11);
+        world.Words = new WordFilter([]);
+        Assert(world.Halls.SpeechRooms.Any(r => r.Current?.Topic == "자유 주제"), "a blocked topic becomes the default topic");
         Assert(U16At(await ExpectAsync(s, 11, 10, "custom speech preparation"), 11) == 90, "custom speech duration in prepare packet");
         await HallFramesAsync(s, 11);
         world.Tuning = originalRules;
@@ -275,6 +281,8 @@ public static partial class SelfTest
         await HallFramesAsync(s, 10, 13);
         await JoinHallRoomAsync(guest, cp949, "SpeechHall", true);
         uint guestId = U32At(await ExpectAsync(s, 11, 2, "listener joined"), 4);
+        await ExpectMutedAsync(guest, world, "test", 11, [.. Ch11(0, 1), .. cp949.GetBytes("금지\0")], [.. Ch11(1), .. Pass16(cp949, "newuser"), .. cp949.GetBytes("금지\0")]);
+        await ExpectWhisperRefusedAsync(guest, world, "test", "newuser", 11, [.. Ch11(1), .. Pass16(cp949, "newuser"), .. cp949.GetBytes("거부\0")]);
         uint speakerGp = CurrentGp(repo, world, myId), listenerGp = CurrentGp(repo, world, guestId);
         var both = new[] { s, guest };
         foreach (byte score in new byte[] { 3, 8 })
@@ -319,6 +327,7 @@ public static partial class SelfTest
         p = await ExpectAsync(s, 11, 2, "SeminarMap op2 users");
         Assert(p.Length == 5 + 42, "SeminarMap op2 self only");
 
+        await ExpectMutedAsync(s, world, "newuser", 11, [.. Ch11(1), .. cp949.GetBytes("금지\0")]);
         await SendFrameAsync(s, 11, [.. Ch11(1), .. cp949.GetBytes("대기중\0")]);
         await ExpectAsync(s, 11, 6, "SeminarMap chat op1 -> op6");
 
@@ -334,6 +343,11 @@ public static partial class SelfTest
         p = await ExpectAsync(s, 11, 7, "SeminarRoom op7 host");
         Assert(p[4] == 5 && BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5)) == myId, "op7 [5][host]");
 
+        world.Words = new WordFilter(["나쁜 세미나"]);
+        foreach (var x in world.Sessions.Values) x.WordNoticeAt = 0;
+        await SendFrameAsync(s, 11, [.. Ch11(3, 3), .. cp949.GetBytes("나쁜 세미나\0")]);
+        await ExpectAsync(s, 1, 0, "blocked word in the seminar title -> notice");
+        world.Words = new WordFilter([]);
         var title = cp949.GetBytes("새 세미나\0");
         await SendFrameAsync(s, 11, [.. Ch11(3, 3), .. title]);
         p = await ExpectAsync(s, 11, 7, "host title change -> op7");
@@ -374,6 +388,10 @@ public static partial class SelfTest
 
         await JoinHallRoomAsync(guest, cp949, "SeminarHall", true);
         Assert(U32At(await ExpectAsync(s, 11, 2, "seminar guest"), 4) == guestId, "same guest");
+        world.Halls.Seminar.AllMuted = false; // 방의 전체 발언 금지가 먼저 막지 않게
+        await ExpectMutedAsync(guest, world, "test", 11, [.. Ch11(0, 1), .. cp949.GetBytes("금지\0")], [.. Ch11(1), .. Pass16(cp949, "newuser"), 1, .. cp949.GetBytes("금지\0")]);
+        await ExpectWhisperRefusedAsync(guest, world, "test", "newuser", 11, [.. Ch11(1), .. Pass16(cp949, "newuser"), 1, .. cp949.GetBytes("거부\0")]);
+        world.Halls.Seminar.AllMuted = true;
         await SendFrameAsync(s, 11, Ch11(7, 3));
         await SendFrameAsync(s, 11, Ch11(7, 3));
         foreach (var client in both)

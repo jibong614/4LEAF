@@ -1,0 +1,39 @@
+<Window x:Class="FourLeafManager.Skin.PointLogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GP·FP 기록" Width="820" Height="600" MinWidth="680" MinHeight="380" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Editor}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel Margin="18,14,18,16">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Content="닫기" Width="84" IsCancel="True" Margin="8,0,0,0" AutomationProperties.Name="기록 닫기" />
+      <Button x:Name="MoreButton" DockPanel.Dock="Right" Content="이전 기록 더 보기" Width="130" IsEnabled="False" Margin="12,0,0,0" Click="More_Click" />
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <HeaderedContentControl Style="{StaticResource Dialog}">
+      <HeaderedContentControl.Header><TextBlock x:Name="LogTitle" FontWeight="Bold" Text="GP·FP 기록" /></HeaderedContentControl.Header>
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" MinHeight="34" Margin="0,0,0,3">
+          <Button DockPanel.Dock="Right" Content="새로 고침" Width="84" Click="Refresh_Click" AutomationProperties.Name="기록 새로 고침" />
+          <TextBlock Text="종류" Style="{StaticResource Label}" VerticalAlignment="Center" />
+          <ComboBox x:Name="KindBox" Width="130" Margin="8,0" HorizontalAlignment="Left" SelectedIndex="0" SelectionChanged="Kind_SelectionChanged" AutomationProperties.Name="기록 종류">
+            <ComboBoxItem Content="전체" />
+            <ComboBoxItem Content="상점" Tag="shop" />
+            <ComboBoxItem Content="보상과 지급" Tag="reward" />
+            <ComboBoxItem Content="운영자" Tag="admin" />
+          </ComboBox>
+        </DockPanel>
+        <DataGrid x:Name="LogGrid" CanUserSortColumns="False" AutomationProperties.Name="GP·FP 기록" VirtualizingPanel.VirtualizationMode="Recycling">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="시각" Binding="{Binding Time, Converter={StaticResource LocalTime}, ConverterParameter='yyyy-MM-dd HH:mm:ss'}" Width="140" />
+            <DataGridTextColumn Header="내용" Binding="{Binding Text}" Width="*" MinWidth="180" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="GP 변화" Binding="{Binding Gp, StringFormat='+#,0;-#,0;—'}" Width="90" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+            <DataGridTextColumn Header="GP 잔액" Binding="{Binding GpAfter, StringFormat=N0}" Width="100" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+            <DataGridTextColumn Header="FP 변화" Binding="{Binding Fp, StringFormat='+#,0;-#,0;—'}" Width="70" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+            <DataGridTextColumn Header="FP 잔액" Binding="{Binding FpAfter, StringFormat=N0}" Width="74" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </HeaderedContentControl>
+  </DockPanel>
+</Window>

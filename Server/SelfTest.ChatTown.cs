@@ -66,6 +66,8 @@ public static partial class SelfTest
         Assert(users2.Length == 5 + 2 * 42, "c2 sees 2 map users");
         p = await ExpectAsync(s, 11, 1, "c1 gets map op1 (c2 entered)");
         uint sid2 = U32At(p, 4);
+        await ExpectMutedAsync(s2, world, "test", 11, [.. Req(4), .. Z("금지")]);
+        await ExpectMutedAsync(s2, world, "test", 10, [.. Req(8), .. Z("금지")]);
 
         // 빈 터 예약: 요청자는 [slot] 2바이트(방 만들기 창), 남은 사람은 [slot][이름]
         await SendFrameAsync(s, 11, [1, 0, 0, 0, 0x20, 0]);
@@ -126,6 +128,8 @@ public static partial class SelfTest
         }
 
         // 귓속말 op2 [ID16][1][text] → 대상 [2][보낸이 sid][1][text], 보낸이 [1][대상 sid][1][text], 없는 ID → [0][ID]
+        await ExpectMutedAsync(s2, world, "test", 11, [.. Req(1), 1, .. Z("금지")], [.. Req(2), .. Id16("newuser"), 1, .. Z("금지")]);
+        await ExpectWhisperRefusedAsync(s2, world, "test", "newuser", 11, [.. Req(2), .. Id16("newuser"), 1, .. Z("거부")]);
         await SendFrameAsync(s2, 11, [2, 0, 0, 0, .. Id16("newuser"), 1, .. Z("쉿")]);
         p = await ExpectAsync(s, 11, 7, "whisper to target");
         Assert(p[4] == 2 && U32At(p, 5) == sid2 && p[9] == 1 && ReadCString(p, 10, 16, cp949) == "쉿", "target gets op7 [2][sender sid][1][text]");

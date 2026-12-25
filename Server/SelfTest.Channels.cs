@@ -24,6 +24,7 @@ public static partial class SelfTest
         Assert((await ExpectAsync(guest, 10, 8, "guest channel"))[4] == 1, "channel 1");
         Assert((await ExpectAsync(guest, 10, 2, "guest list")).Length == 47, "only self visible");
         await ExpectAsync(host, 10, 9, "channel count update");
+        await ExpectMutedAsync(guest, world, "test", 10, [.. Req(0), .. cp949.GetBytes("금지\0")]);
         await SendFrameAsync(guest, 10, [.. Req(0), .. cp949.GetBytes("다른 채널\0")]);
         await ExpectAsync(guest, 10, 5, "guest chat echo");
         await SendFrameAsync(host, 10, [.. Req(3), 1]);

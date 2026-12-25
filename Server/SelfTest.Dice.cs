@@ -108,6 +108,7 @@ public static partial class SelfTest
         p = await ExpectAsync(s, 10, 202, "c1 gets 202 for c2");
         uint id2 = U32At(p, 4);
         Assert(ReadCString(p, 8, 17, cp949) == "test", "202 entry name");
+        await ExpectMutedAsync(s2, world, "test", 10, [.. Req(202), .. cp949.GetBytes("금지\0")]);
 
         // 두 사람 가방에 카드 넣기 (대기실 덱은 가방의 class 3 항목에서 고른다)
         var cardRec = world.Catalog.AllCards.First();
@@ -142,6 +143,8 @@ public static partial class SelfTest
         Assert(p[4] == 1 && p.Length == 5 + 2 * 44, "c2 mySlot=1, 2 slots");
         p = await ExpectAsync(s, 10, 301, "c1 gets 301");
         Assert(U32At(p, 4) == id2 && p[4 + 4 + 16 + 19] == 1, "301 [id][name16][col2 19][slot]");
+        await ExpectMutedAsync(s2, world, "test", 10, [.. Req(304), .. cp949.GetBytes("금지\0")], [.. Req(305), .. Pass16(cp949, "newuser"), .. cp949.GetBytes("금지\0")]);
+        await ExpectWhisperRefusedAsync(s2, world, "test", "newuser", 10, [.. Req(305), .. Pass16(cp949, "newuser"), .. cp949.GetBytes("거부\0")]);
 
         await SendFrameAsync(s, 10, Req(308));
         p = await ExpectAsync(s, 10, 313, "start with c2 not ready -> 313");
@@ -203,8 +206,38 @@ public static partial class SelfTest
         await SendFrameAsync(s, 10, Req(4011, 0x7D2, 0, 5));
         foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 4011, "relay 4011"); Assert(U32At(p, 12) == 5, "4011 payload intact"); }
 
+        await ExpectMutedAsync(s2, world, "test", 10, [.. Req(5003), .. cp949.GetBytes("금지\0")], [.. Req(5004), .. cp949.GetBytes("금지\0")]);
+        await Program.SendOwnLineAsync(world.Sessions[(int)id1], "[기사단] 단원", world); // 단원 대화. 본인에게만 간다
+        p = await ExpectAsync(s, 10, 5003, "guild line in game");
+        Assert(U32At(p, 4) == id1 && p[8] == 1 && ReadCString(p, 9, 64, cp949) == "[기사단] 단원", "guild line in game layout");
         await SendFrameAsync(s, 10, [0x8B, 0x13, 0, 0, .. cp949.GetBytes("주사위 굴려!\0")]);
         foreach (var rs in new[] { s, s2 }) { p = await ExpectAsync(rs, 10, 5003, "game chat 5003"); Assert(U32At(p, 4) == id1 && p[8] == 1 && ReadCString(p, 9, 64, cp949) == "주사위 굴려!", "5003 [sid][color 1][text]"); }
+        // 게임 창은 / 로 시작하는 글을 보내지 않으므로 ! 로 쓴다. 다른 사람에게는 가지 않는다
+        async Task<string> InGameAsync(string text, int lines)
+        {
+            await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes(text + "\0")]);
+            var said = new List<string>();
+            for (int i = 0; i < lines; i++) { var d = await ExpectAsync(s2, 10, 5003, text); said.Add(ReadCString(d, 9, 99, cp949)); }
+            return string.Join("\n", said);
+        }
+        Assert(await InGameAsync("!순위", 1) == "[순위] 아직 사람과 끝까지 한 판이 없습니다." && (await InGameAsync(" !도움말", 11)).Contains("\n!레벨 을 입력하면"), "! commands during a game");
+        await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes("!신고\0")]);
+        var (noticeCh, notice) = await RecvFrameAsync(s2);
+        Assert(noticeCh == 1 && U32At(notice, 4) == 3 && NoticeBody(notice, cp949).StartsWith("/신고 이름 내용"), "!신고 during a game");
+        await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes("!레벨\0")]);
+        (noticeCh, notice) = await RecvFrameAsync(s2);
+        Assert(noticeCh == 1 && U32At(notice, 4) == 3 && NoticeBody(notice, cp949).StartsWith("레벨 "), "!레벨 during a game");
+        await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes("!쿠폰 ABCD\0")]);
+        (noticeCh, notice) = await RecvFrameAsync(s2);
+        Assert(noticeCh == 1 && U32At(notice, 4) == 3 && NoticeBody(notice, cp949).StartsWith("없는 쿠폰"), "!쿠폰 during a game");
+        await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes("!기사단\0")]);
+        (noticeCh, notice) = await RecvFrameAsync(s2);
+        Assert(noticeCh == 1 && U32At(notice, 4) == 3 && NoticeBody(notice, cp949).StartsWith("기사단에 들어"), "!기사단 during a game");
+        await SendFrameAsync(s2, 10, [.. Req(5003), .. cp949.GetBytes("!운영자\0")]);
+        (noticeCh, notice) = await RecvFrameAsync(s2);
+        Assert(noticeCh == 1 && U32At(notice, 4) == 3 && NoticeBody(notice, cp949).StartsWith("운영자만"), "!운영자 during a game");
+        Assert(await InGameAsync("!안녕", 1) == "!안녕", "other words with ! are chat");
+        await ExpectAsync(s, 10, 5003, "only the chat line reaches the other player");
 
         await SendFrameAsync(s, 10, Req(3001));
         await SendFrameAsync(s2, 10, Req(3002));
@@ -294,6 +327,10 @@ public static partial class SelfTest
         var previousFp = world.D1WinFp;
         world.D1WinFp = 7;
         var before = room.Players.Select(player => repo.GetAvatars(player.AccountId!)[0]).ToArray();
+        // 이긴 사람은 이 판(경험치 40)으로 레벨이 오르게 맞춘다
+        long exp = repo.GetLevel(before[0].Id)!.Value.Exp;
+        Assert(before[0].Level == 1 && repo.AddExp(before[0].Id, (int)(70 - exp), world.Tuning) is null, "level 1 before the game");
+        long guestExp = repo.GetLevel(before[1].Id)!.Value.Exp;
         // 실제 대기 대신 테스트 방의 시작 시각만 조정한다.
         room.StartedAt = DateTimeOffset.UtcNow.AddSeconds(-181);
         await SendFrameAsync(host, 10, [.. Req(302), 0x60, 1, 0, 0]);
@@ -322,12 +359,22 @@ public static partial class SelfTest
             await SendFrameAsync(clients[i], 10, Req(3012));
             var totals = await ExpectAsync(clients[i], 10, 314, "team totals");
             var after = repo.GetAvatars(before[i].AccountId)[0];
-            Assert(after.Gp == before[i].Gp + (i == 0 ? 24 : 8) && after.Fp == before[i].Fp + (i == 0 ? 7 : 0),
+            uint levelGp = i == 0 ? 200u : 0;
+            Assert(repo.GetLevel(after.Id) == (i == 0 ? (2, 10) : (before[1].Level, guestExp + 20)), $"game exp and level: {repo.GetLevel(after.Id)}, guest had {before[1].Level}/{guestExp}");
+            Assert(after.Gp == before[i].Gp + (i == 0 ? 24 : 8) + levelGp && after.Fp == before[i].Fp + (i == 0 ? 7 : 0),
                 "team progress GP and win FP");
             Assert(U32At(totals, 4) == after.Gp && U16At(totals, 8) == after.Fp, "team balances match DB");
             var push = await ExpectAsync(clients[i], 1, 0, "game GP notification");
-            Assert(push.Length == 16 && U32At(push, 4) == 6 && U32At(push, 12) == after.Gp - before[i].Gp,
+            Assert(push.Length == 16 && U32At(push, 4) == 6 && U32At(push, 12) == after.Gp - before[i].Gp - levelGp,
                 "notification matches actual game GP");
+            if (i == 0)
+            {
+                push = await ExpectAsync(clients[i], 1, 0, "level notice");
+                Assert(U32At(push, 4) == 3 && ReadCString(push, 10 + push[8], 99, Encoding.GetEncoding(949)) == "2레벨이 되었습니다. 보상으로 200 GP를 받았습니다.", "level up told after the game");
+            }
+            await SendFrameAsync(clients[i], 10, [.. Req(304), .. Encoding.GetEncoding(949).GetBytes("/레벨\0")]);
+            push = await ExpectAsync(clients[i], 1, 0, "/레벨 answer");
+            Assert(U32At(push, 4) == 3 && ReadCString(push, 10 + push[8], 99, Encoding.GetEncoding(949)).StartsWith(i == 0 ? "레벨 2, 경험치 10 / 200." : $"레벨 {before[1].Level}, 경험치 {guestExp + 20} / "), "/레벨 in the waiting room");
             await SendFrameAsync(clients[i], 10, Req(3012));
             await SendFrameAsync(clients[i], 10, Req(309));
             await ExpectAsync(clients[i], 10, 308, "duplicate return ignored");
@@ -335,6 +382,12 @@ public static partial class SelfTest
             Assert(again.Gp == after.Gp && again.Fp == after.Fp, "return pays only once");
         }
         world.D1WinFp = previousFp;
+        // 앞의 짧은 판은 세지 않고 이 판만 한 번 센다. /전적 의 답은 본인에게만 간다
+        var ranks = repo.DiceRanks(null);
+        Assert(ranks is [{ Rank: 1, Wins: 1, Losses: 0, Leaves: 0 }, { Rank: 2, Wins: 0, Losses: 1 }] && ranks[0].AvatarId == before[0].Id && ranks[1].AvatarId == before[1].Id, "one counted game");
+        await SendFrameAsync(guest, 10, [.. Req(304), .. Encoding.GetEncoding(949).GetBytes("/전적\0")]);
+        Assert(ReadCString(await ExpectAsync(guest, 10, 308, "record"), 8, 99, Encoding.GetEncoding(949)) == $"[전적] {before[1].Name}: 0승 1패 (승률 0%), 2위", "/전적 in the waiting room");
+        await ExpectAsync(guest, 10, 308, "record this month");
         await Broadcast(host, [.. Req(302), 0x40, 0], 305);
         Console.WriteLine("[PASS] 20c. Team rematch: locked settings, GP/FP totals and duplicate return");
     }

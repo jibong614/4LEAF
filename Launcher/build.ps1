@@ -1,6 +1,7 @@
-# .NET SDK 없이 4Leaf.Launcher.exe 를 빌드한다. Windows 에 기본으로 있는 .NET Framework 컴파일러(C# 5)를 쓴다.
+﻿# .NET SDK 없이 4Leaf.Launcher.exe 를 빌드한다. Windows 에 기본으로 있는 .NET Framework 컴파일러(C# 5)를 쓴다.
 # 사용: powershell -ExecutionPolicy Bypass -File Launcher\build.ps1 -Out <만들 exe 경로>
-param([Parameter(Mandatory = $true)][string]$Out)
+#   -Test  시험용 옵션(--source, --desktop)이 들어간 판을 만든다. 배포하지 않는다
+param([Parameter(Mandatory = $true)][string]$Out, [switch]$Test)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
@@ -12,6 +13,7 @@ $options = @(
     "/resource:$(Join-Path $here 'updates.json'),updates.json", "/resource:$(Join-Path $root 'servers.ini'),servers.ini",
     '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll', '/r:System.IO.Compression.dll', '/r:Microsoft.CSharp.dll', '/r:System.Core.dll'
 )
+if ($Test) { $options += '/define:DEBUG' }
 $sources = Get-ChildItem -LiteralPath $here -Filter *.cs | ForEach-Object { $_.FullName }
 $output = & $csc @options $sources 2>&1
 if ($LASTEXITCODE -ne 0) { throw "Launcher build failed:`n$($output -join "`n")" }

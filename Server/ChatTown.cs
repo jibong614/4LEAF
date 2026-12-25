@@ -25,6 +25,13 @@ public static partial class Program
     [
         "[도움말] /이모티콘 입력 시 목록을 보여줍니다.",
         "내 캐릭터를 클릭하면 방향을 바꿉니다.",
+        LevelHelp,
+        MissionHelp,
+        GiftHelp,
+        CouponHelp,
+        GuildHelp,
+        FriendHelp,
+        ReportHelp,
         HelpPrivacyNotice
     ];
 
@@ -290,7 +297,8 @@ public static partial class Program
                 int max = Math.Clamp(p[5] == 0 ? seats : p[5], 2, seats);
                 int tLen = p[7];
                 string title = tLen > 0 && 8 + tLen <= p.Length ? TruncateCp949(ReadCString(p, 8, tLen), TownTitleBytes) : "";
-                if (string.IsNullOrWhiteSpace(title)) title = $"{session.Avatar!.Name}의 방";
+                bool badTitle = world.Words.Find(title) is not null;
+                if (badTitle || string.IsNullOrWhiteSpace(title)) title = $"{session.Avatar!.Name}의 방";
                 string pw = p.Length >= 8 + tLen + 16 ? ReadCString(p, 8 + tLen, 16) : "";
 
                 var rooms = world.GetTownRooms(agent);
@@ -314,6 +322,7 @@ public static partial class Program
                 session.CurrentChatRoomId = rm.RoomId;
                 await ToggleTownViewAsync(session);
                 await TownRoomPatchAsync(world, rm, 0x3F); // 공사중 → 열린 방
+                if (badTitle) await WordNoticeAsync(session, "제목에 쓸 수 없는 말이 있어 기본 제목으로 열었습니다.");
                 return;
             }
             case 4 when p.Length > 4: // 지도 채팅
@@ -324,7 +333,7 @@ public static partial class Program
                     foreach (string line in weather) await SendPacketAsync(session, 11, Pw(8).U32(session.SessionId).CStr(line).ToArray());
                     return;
                 }
-                world.Monitoring.PublicChat(session, text);
+                if (await RefuseTextAsync(session, text, world)) return;
                 var pkt = Pw(8).U32(session.SessionId).CStr(text).ToArray();
                 await SendAllAsync(TownLobbyMembers(world, agent), 11, pkt);
                 return;
@@ -383,12 +392,13 @@ public static partial class Program
                     foreach (string line in weather) await SendPacketAsync(session, 11, Pw(6).U32(sid).U8(1).CStr(line).ToArray());
                     return;
                 }
+                if (text is not null && await PersonalCommandAsync(session, text, world)) return; // 방장이 말을 막은 사람도 신고할 수 있게
                 if (rm is not null && rm.NoTalk.Contains(sid)) return;
+                if (text is not null && command is not ("/?" or "/물음표") && await RefuseTextAsync(session, text, world)) return;
                 var w = Pw(6).U32(sid);
                 if (command is "/?" or "/물음표") w.U8(2).U8(QuestionIcon).U8(0);
                 else if (text is not null)
                 {
-                    world.Monitoring.PublicChat(session, text);
                     w.U8(1).CStr(text);
                 }
                 else if (p[4] == 2) w.U8(2).U8(p[5]).U8(0);
@@ -407,6 +417,7 @@ public static partial class Program
                     case 1:
                     {
                         string text = ReadText(p, 21);
+                        if (await RefuseTextAsync(session, text, world, secret: true) || await WhisperRefusedAsync(session, t, world)) return;
                         await SendPacketAsync(t, 11, Pw(7).U8(2).U32(sid).U8(1).CStr(text).ToArray());
                         await SendPacketAsync(session, 11, Pw(7).U8(1).U32(t.SessionId).U8(1).CStr(text).ToArray());
                         break;
@@ -461,7 +472,7 @@ public static partial class Program
                     case 3 when p.Length >= 6: // 제목(39바이트면 NUL 없이 온다)
                     {
                         string title = ReadCString(p, 5, Math.Min(38, p.Length - 5));
-                        if (title.Length == 0 || title == rm.Title) return;
+                        if (title.Length == 0 || title == rm.Title || await RefuseTitleAsync(session, title, world)) return;
                         await SetTownRoomTitleAsync(world, rm, title);
                         return;
                     }

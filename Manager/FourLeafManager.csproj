@@ -25,6 +25,9 @@
     <!-- 서버와 함께 쓰는 설정·통신 자료형 -->
     <Compile Include="..\Server\AdminModels.cs" Link="Shared\AdminModels.cs" />
     <Compile Include="..\Server\ServerConfig.cs" Link="Shared\ServerConfig.cs" />
+    <Compile Include="..\Server\BackupFiles.cs" Link="Shared\BackupFiles.cs" />
+    <Compile Include="..\Server\LogFiles.cs" Link="Shared\LogFiles.cs" />
+    <Compile Include="..\Server\WordFilter.cs" Link="Shared\WordFilter.cs" />
     <!-- 상품 가격표: 품목표 읽기와 기본 가격 규칙 -->
     <Compile Include="..\Server\ItemCatalog.cs" Link="Shared\ItemCatalog.cs" />
     <Compile Include="..\Server\ShopRules.cs" Link="Shared\ShopRules.cs" />

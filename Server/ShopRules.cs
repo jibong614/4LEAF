@@ -30,6 +30,26 @@ public static class ShopRules
 
     public const uint ShopStock = 99;
 
+    // DSItemInfo 의 부위 번호
+    private static readonly string[] Parts = ["", "몸", "표정", "머리", "모자", "상의", "하의", "신발", "무기", "장식"];
+
+    /// <summary>관리 화면에 보이는 품목 종류. 품목표에 없으면 "—".</summary>
+    public static string KindOf(CatalogItem? item, CatalogCard? card)
+        => card is not null ? (card.SubType == 0 ? "일반 카드" : "고급 카드")
+            : item is null ? "—" : item.SubType < Parts.Length ? Parts[item.SubType] : $"부위 {item.SubType}";
+
+    public static string NameOf(ShopKind kind) => kind switch
+    {
+        ShopKind.Dress => "드레스샵 클래식",
+        ShopKind.Dress2 => "드레스샵 모던",
+        ShopKind.Accessory => "액세서리샵",
+        ShopKind.Hair => "헤어샵",
+        ShopKind.Card => "카드샵",
+        _ => "",
+    };
+
+    public static string GenderOf(CatalogItem? item) => item?.Gender switch { 1 => "남", 2 => "여", _ => "" };
+
     /// <summary>시리즈 코드 진열 순서 (클라 버튼 순). 의상은 클래식 8 + 모던 4 시리즈에 같은 부위 아이템을 돌려 나눈다.</summary>
     public static readonly int[] DressClassicSeries = [1, 2, 3, 4, 5, 6, 10, 12];
     public static readonly int[] DressModernSeries = [7, 8, 9, 11];

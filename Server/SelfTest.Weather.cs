@@ -153,6 +153,7 @@ public static partial class SelfTest
 
             // 두 사람이 같은 지도를 보고, 한 사람은 다른 마을에 있다
             await EnterTownMapAsync(boss, cp949, TownPath, Town);
+            await Code(boss, Query(Town)); // 앞사람의 입장을 알리는 일이 끝난 뒤에 들어간다. 겹치면 다음 사람이 지도를 열기 전에 그 소식을 먼저 받는다
             await EnterTownMapAsync(guest, cp949, TownPath, Town);
             await EnterTownMapAsync(other, cp949, "/WorldMap/KnightsRegion/KT_Sea01", "KT_Sea01");
             Assert(await Code(boss, Set(Town, 2, 48, snow)) == 0, "operator sets weather");

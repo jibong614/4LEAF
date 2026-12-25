@@ -12,6 +12,7 @@ internal sealed class ShopProduct
     public required string Name { get; init; }
     public required string Kind { get; init; }
     public required string Shop { get; init; }
+    public string Gender { get; init; } = "";
     public uint? DefaultGp { get; init; }
     public string PriceText { get; set; } = "";
     public string KeyText => $"0x{Key:X}";
@@ -37,14 +38,7 @@ internal static class ShopProducts
 {
     public const int MaxPrice = 2_000_000_000;
 
-    private static readonly (ShopKind Kind, string Name)[] Shops =
-    [
-        (ShopKind.Dress, "드레스샵 클래식"), (ShopKind.Dress2, "드레스샵 모던"), (ShopKind.Accessory, "액세서리샵"),
-        (ShopKind.Hair, "헤어샵"), (ShopKind.Card, "카드샵"),
-    ];
-
-    // DSItemInfo 의 부위 번호
-    private static readonly string[] Parts = ["", "몸", "표정", "머리", "모자", "상의", "하의", "신발", "무기", "장식"];
+    private static readonly ShopKind[] Shops = [ShopKind.Dress, ShopKind.Dress2, ShopKind.Accessory, ShopKind.Hair, ShopKind.Card];
 
     /// <summary>
     /// 상점에서 파는 모든 상품과 저장된 가격. 게임 폴더를 읽지 못하거나 품목표에 없는 상품이어도 저장된 가격은 줄로 남긴다.
@@ -57,7 +51,7 @@ internal static class ShopProducts
         foreach (uint key in keys.Union(saved?.Keys ?? []).OrderBy(k => k))
         {
             catalog.TryGetByKey(key, out var item, out var card);
-            string shops = string.Join(", ", Shops.Where(s => ShopRules.ShopSells(s.Kind, catalog, item, card)).Select(s => s.Name));
+            string shops = string.Join(", ", Shops.Where(s => ShopRules.ShopSells(s, catalog, item, card)).Select(ShopRules.NameOf));
             int price = 0;
             bool custom = saved is not null && saved.TryGetValue(key, out price);
             if (shops.Length == 0 && !custom) continue; // 몸·표정처럼 팔지 않는 품목
@@ -65,8 +59,8 @@ internal static class ShopProducts
             {
                 Key = key,
                 Name = item?.Name ?? card?.Name ?? "알 수 없는 상품",
-                Kind = card is not null ? (card.SubType == 0 ? "일반 카드" : "고급 카드")
-                    : item is null ? "—" : item.SubType < Parts.Length ? Parts[item.SubType] : $"부위 {item.SubType}",
+                Kind = ShopRules.KindOf(item, card),
+                Gender = ShopRules.GenderOf(item),
                 Shop = shops.Length > 0 ? shops : "—",
                 DefaultGp = item is not null ? ShopRules.PriceOf(item, tuning) : card is not null ? ShopRules.PriceOf(card, tuning) : null,
                 PriceText = custom ? price.ToString(CultureInfo.InvariantCulture) : "",

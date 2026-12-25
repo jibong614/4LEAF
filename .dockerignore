@@ -4,6 +4,8 @@
 !DBInfo.pak
 Server/bin
 Server/obj
-Server/4leaf.db*
+Server/**/*.db*
+Server/backups
+Server/logs
 Server/server-settings.json
 Server/*.key

@@ -23,6 +23,24 @@ public static partial class Program
         string to = ReadCString(payload, 8, 16);
         byte kind = payload[24];
         string text = ReadText(payload, 25, MemoBytes), sender = session.Avatar!.Name;
+        if (await MutedAsync(session, notify: false))
+        {
+            await SendCh3Async(session, reqPtr, 0);
+            if (kind is MemoNormal or MemoTalking) await PushMemoAsync(session, to, MemoInfo, "- 대화 금지 중이라 쪽지를 보낼 수 없습니다. -");
+            return;
+        }
+        if (world.Words.Find(text) is not null)
+        {
+            await SendCh3Async(session, reqPtr, 0);
+            if (kind is MemoNormal or MemoTalking) await PushMemoAsync(session, to, MemoInfo, "- 쓸 수 없는 말이 있어 못 보냈습니다. -");
+            return;
+        }
+        if (Refuses(repo.FindMemoReceiver(to), session, world)) // 자동 답장(2·3)은 조용히 버린다
+        {
+            await SendCh3Async(session, reqPtr, 0);
+            if (kind is MemoNormal or MemoTalking) await PushMemoAsync(session, to, MemoInfo, "- 상대가 쪽지를 받지 않습니다. -");
+            return;
+        }
         if (FindOnline(world, to) is { } t)
         {
             repo.SendMemo(sender, t.Avatar!.Name, text);

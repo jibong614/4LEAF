@@ -77,7 +77,7 @@ public sealed record MemoRecord(
     bool IsRead,
     string CreatedAt);
 
-public sealed class GameRepository
+public sealed partial class GameRepository
 {
     private readonly SqliteDb _db;
     private readonly FieldCipher _cipher;
@@ -121,18 +121,20 @@ public sealed class GameRepository
             if (!newKey)
                 throw new DataKeyException((cipher is null ? $"DB 가 암호화돼 있는데 키 파일이 없습니다: {keyPath}" : $"이 키 파일로는 DB 를 풀 수 없습니다: {keyPath}")
                     + "\nDB 를 옮겼다면 원래 PC 의 키 파일도 같은 자리에 복사해야 합니다."
-                    + "\n키를 영영 잃어버렸다면 서버를 --new-key 로 한 번 실행하세요. 계정·비밀번호·아바타는 남고, 실명·힌트·프로필·쪽지 내용은 지워집니다.");
+                    + "\n키를 영영 잃어버렸다면 서버를 --new-key 로 한 번 실행하세요. 계정·비밀번호·아바타는 남고, 실명·힌트·프로필·쪽지·신고 내용은 지워집니다.");
             cipher ??= FieldCipher.Create(keyPath);
             _db.Transaction(() =>
             {
                 _db.Exec("""
-                    UPDATE accounts SET real_name = '', hint_question = '', hint_answer = '', reg_info = NULL, profile_blob = NULL;
+                    UPDATE accounts SET real_name = '', hint_question = '', hint_answer = '', reg_info = NULL, profile_blob = NULL, suspend_reason = NULL;
+                    UPDATE blocked_addresses SET note = NULL;
+                    UPDATE reports SET body = '';
                     DELETE FROM memos;
                     DELETE FROM meta WHERE name = 'key_check';
                     """);
                 return true;
             });
-            Console.WriteLine("[DB] 풀 수 없는 실명·힌트·프로필·쪽지를 비우고 새 키로 시작합니다.");
+            Console.WriteLine("[DB] 풀 수 없는 실명·힌트·프로필·쪽지·신고 내용을 비우고 새 키로 시작합니다.");
             check = null;
         }
         if (check is null)
@@ -275,11 +277,170 @@ CREATE TABLE IF NOT EXISTS point_logs (
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ix_point_logs_created_at ON point_logs(created_at);
+CREATE INDEX IF NOT EXISTS ix_point_logs_avatar ON point_logs(avatar_id);
 
 CREATE TABLE IF NOT EXISTS meta (
     name  TEXT PRIMARY KEY,
     value BLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS daily_stats (
+    day      TEXT PRIMARY KEY,
+    visitors INTEGER NOT NULL DEFAULT 0,
+    logins   INTEGER NOT NULL DEFAULT 0,
+    peak     INTEGER NOT NULL DEFAULT 0,
+    peak_at  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS coupons (
+    code       TEXT PRIMARY KEY,
+    gp         INTEGER NOT NULL,
+    fp         INTEGER NOT NULL,
+    max_uses   INTEGER NOT NULL DEFAULT 0,
+    used       INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS coupon_uses (
+    code       TEXT NOT NULL,
+    account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    used_at    INTEGER NOT NULL,
+    PRIMARY KEY (code, account_id)
+);
+
+CREATE TABLE IF NOT EXISTS guilds (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS guild_members (
+    avatar_id  INTEGER PRIMARY KEY REFERENCES avatars(id) ON DELETE CASCADE,
+    guild_id   INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    leader     INTEGER NOT NULL DEFAULT 0,
+    joined_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS guild_requests (
+    guild_id   INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    avatar_id  INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
+    invited    INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mission_progress (
+    account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    day        TEXT NOT NULL,
+    kind       INTEGER NOT NULL,
+    amount     INTEGER NOT NULL,
+    places     TEXT NOT NULL DEFAULT '',
+    done       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, day, kind)
+);
+
+CREATE TABLE IF NOT EXISTS gp_gifts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day          TEXT NOT NULL,
+    from_account TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    from_name    TEXT NOT NULL,
+    to_account   TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    to_avatar    INTEGER NOT NULL,
+    gp           INTEGER NOT NULL,
+    told         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_gp_gifts_from ON gp_gifts (from_account, day);
+CREATE INDEX IF NOT EXISTS ix_gp_gifts_to ON gp_gifts (to_account, day);
+CREATE INDEX IF NOT EXISTS ix_gp_gifts_avatar ON gp_gifts (to_avatar, told);
+
+CREATE TABLE IF NOT EXISTS friends (
+    account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    avatar_id  INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (account_id, avatar_id)
+);
+CREATE INDEX IF NOT EXISTS ix_friends_avatar_id ON friends (avatar_id);
+
+CREATE TABLE IF NOT EXISTS refusals (
+    account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    refused    TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL COLLATE NOCASE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (account_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS operator_actions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    cmd        TEXT NOT NULL,
+    account    TEXT NOT NULL DEFAULT '',
+    actor      TEXT NOT NULL DEFAULT '',
+    body       BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reward_events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    name      TEXT NOT NULL,
+    start_at  INTEGER NOT NULL,
+    end_at    INTEGER NOT NULL,
+    exp_times INTEGER NOT NULL DEFAULT 1,
+    gp_times  INTEGER NOT NULL DEFAULT 1,
+    fp_times  INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS planned_notices (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         INTEGER NOT NULL,
+    every      INTEGER NOT NULL DEFAULT 0,
+    text       TEXT NOT NULL,
+    last_at    INTEGER,
+    last_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS blocked_addresses (
+    address    TEXT PRIMARY KEY,
+    until      INTEGER NOT NULL,
+    note       BLOB,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at      INTEGER NOT NULL,
+    reporter        TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    reporter_avatar TEXT NOT NULL,
+    target          TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    target_avatar   TEXT NOT NULL,
+    place           TEXT NOT NULL,
+    body            BLOB NOT NULL,
+    handled_at      INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS dice_records (
+    avatar_id  INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
+    month      TEXT NOT NULL,
+    wins       INTEGER NOT NULL DEFAULT 0,
+    losses     INTEGER NOT NULL DEFAULT 0,
+    leaves     INTEGER NOT NULL DEFAULT 0,
+    bot_wins   INTEGER NOT NULL DEFAULT 0,
+    bot_losses INTEGER NOT NULL DEFAULT 0,
+    last_at    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (avatar_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS dice_month_ends (
+    month TEXT PRIMARY KEY
+);
+
+CREATE TABLE IF NOT EXISTS dice_prizes (
+    month     TEXT NOT NULL,
+    avatar_id INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
+    place     INTEGER NOT NULL,
+    gp        INTEGER NOT NULL,
+    told      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (month, avatar_id)
+);
+CREATE INDEX IF NOT EXISTS ix_dice_prizes_avatar ON dice_prizes (avatar_id, told);
 
 CREATE TABLE IF NOT EXISTS town_weather (
     town       TEXT PRIMARY KEY COLLATE NOCASE,
@@ -303,6 +464,13 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "total_seconds", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "gender", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "last_attendance_kst", "TEXT");
+        EnsureColumn("accounts", "attendance_streak", "INTEGER NOT NULL DEFAULT 0"); // last_attendance_kst 까지 이어진 날수
+        EnsureColumn("accounts", "last_visit_kst", "TEXT");
+        // 이용 정지: 끝나는 시각(UTC 유닉스 초). NULL 이면 정지가 아니다
+        EnsureColumn("accounts", "suspended_until", "INTEGER");
+        EnsureColumn("accounts", "suspend_reason", "BLOB");
+        EnsureColumn("accounts", "muted_until", "INTEGER");
+        EnsureColumn("operator_actions", "actor", "TEXT NOT NULL DEFAULT ''");
         EnsureColumn("avatars", "uniform_granted", "INTEGER NOT NULL DEFAULT 0");
         // 보관 쪽지의 받는 계정. 바로 전한 쪽지와 이 기능이 없던 때의 쪽지는 NULL 이라 다시 전하지 않는다
         EnsureColumn("memos", "to_account", "TEXT COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE");
@@ -349,23 +517,31 @@ CREATE TABLE IF NOT EXISTS memos (
     /// <summary>관리 화면용 계정 목록(아바타 포함). 비밀번호·힌트·가입 정보는 읽지 않는다.</summary>
     public List<AdminAccount> ListAccounts(IReadOnlySet<string> online)
     {
+        var now = DateTimeOffset.UtcNow;
         static long L(object? v) => v is null ? 0 : Convert.ToInt64(v);
         static DateTimeOffset? T(object? v) => v is null ? null : DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(v));
         var avatars = _db.Query("SELECT id, account_id, name, level, gp, fp FROM avatars ORDER BY account_id, slot_index;")
             .ToLookup(r => (string)r["account_id"]!, r => new AdminAvatar(L(r["id"]), (string)(r["name"] ?? ""), (int)L(r["level"]), L(r["gp"]), (int)L(r["fp"])),
                       StringComparer.OrdinalIgnoreCase);
         return _db.Query(
-            @"SELECT id, real_name, gender, login_count, total_seconds,
+            @"SELECT id, real_name, gender, login_count, total_seconds, suspended_until, suspend_reason, muted_until, last_attendance_kst, attendance_streak,
                      CAST(strftime('%s', created_at) AS INTEGER) AS created_unix,
                      CAST(strftime('%s', last_login_at) AS INTEGER) AS last_login_unix
               FROM accounts ORDER BY id;")
             .Select(r =>
             {
                 string id = (string)r["id"]!;
+                var until = ActiveSuspension(r["suspended_until"], now);
                 return new AdminAccount(id, OpenText(r["real_name"], AccountContext("real_name", id)),
                     L(r["gender"]) switch { Gender.Male => "남", Gender.Female => "여", _ => "" },
                     L(r["login_count"]), L(r["total_seconds"]), T(r["created_unix"]), T(r["last_login_unix"]),
-                    online.Contains(id), avatars[id].ToList());
+                    online.Contains(id), avatars[id].ToList())
+                {
+                    SuspendedUntil = until,
+                    MutedUntil = ActiveSuspension(r["muted_until"], now),
+                    AttendanceStreak = CurrentStreak(r["last_attendance_kst"], r["attendance_streak"], now),
+                    SuspendReason = until is null ? null : OpenText(r["suspend_reason"], AccountContext("suspend_reason", id)),
+                };
             }).ToList();
     }
 
@@ -376,7 +552,7 @@ CREATE TABLE IF NOT EXISTS memos (
         return _db.Query("""
             WITH totals AS (
                 SELECT a.account_id, SUM(p.delta_gp) AS net_gp,
-                    SUM(CASE WHEN p.reason = 'Admin' THEN p.delta_gp ELSE 0 END) AS admin_gp,
+                    SUM(CASE WHEN p.reason IN ('Admin', 'Admin gift') OR p.reason LIKE 'Coupon %' THEN p.delta_gp ELSE 0 END) AS admin_gp,
                     SUM(CASE WHEN p.reason = 'Initial Avatar Creation' THEN p.delta_gp ELSE 0 END) AS initial_gp
                 FROM point_logs p
                 JOIN avatars a ON a.id = p.avatar_id
@@ -401,20 +577,119 @@ CREATE TABLE IF NOT EXISTS memos (
     }
 
     /// <summary>관리자가 아바타의 GP·FP·레벨을 바꾼다(null = 그대로). 포인트 변화는 point_logs 에 남긴다. 없는 아바타면 null.</summary>
-    public AdminAvatar? AdminUpdateAvatar(long avatarId, long? gp, int? fp, int? level)
+    public AdminAvatar? AdminUpdateAvatar(long avatarId, long? gp, int? fp, int? level) => _db.Transaction(() =>
     {
+        // 읽기와 쓰기 사이에 게임에서 번 포인트를 덮지 않도록 한 트랜잭션에서 한다
         var rows = _db.Query("SELECT name, level, gp, fp FROM avatars WHERE id = ? LIMIT 1;", avatarId);
         if (rows.Count == 0) return null;
         long oldGp = Convert.ToInt64(rows[0]["gp"]), oldFp = Convert.ToInt64(rows[0]["fp"]);
-        var now = new AdminAvatar(avatarId, (string)(rows[0]["name"] ?? ""), level ?? Convert.ToInt32(rows[0]["level"]), gp ?? oldGp, fp ?? (int)oldFp);
-        _db.Execute("UPDATE avatars SET gp = ?, fp = ?, level = ? WHERE id = ?;", now.Gp, now.Fp, now.Level, avatarId);
-        if (now.Gp != oldGp || now.Fp != oldFp)
-            _db.Execute("INSERT INTO point_logs (avatar_id, delta_gp, delta_fp, reason) VALUES (?, ?, ?, 'Admin');", avatarId, now.Gp - oldGp, now.Fp - oldFp);
+        int oldLevel = Convert.ToInt32(rows[0]["level"]);
+        var now = new AdminAvatar(avatarId, (string)(rows[0]["name"] ?? ""), level ?? oldLevel, gp ?? oldGp, fp ?? (int)oldFp);
+        _db.Execute("UPDATE avatars SET gp = ?, fp = ?, level = ?, exp = CASE WHEN level = ? THEN exp ELSE 0 END WHERE id = ?;", now.Gp, now.Fp, now.Level, now.Level, avatarId);
+        if (now.Gp != oldGp || now.Fp != oldFp) LogPoints(avatarId, now.Gp - oldGp, now.Fp - oldFp, "Admin");
+        if (now.Level != oldLevel) LogPoints(avatarId, 0, 0, $"Admin level {oldLevel} {now.Level}");
         return now;
-    }
+    });
+
+    /// <summary>
+    /// 아바타 이름을 바꾼다. 다른 아바타와 겹치면 false. 아직 전하지 못한 쪽지는 보낸 사람도 새 이름으로 고쳐 답장이 제대로 가게 한다.
+    /// 쪽지 암호문은 보낸 사람 이름에 묶여 있으므로 다시 암호화한다. 이미 전한 쪽지는 그때의 이름으로 둔다.
+    /// </summary>
+    public bool RenameAvatar(AvatarRecord av, string name) => _db.Transaction(() =>
+    {
+        string id = Program.TruncateCp949(name, 15);
+        if (_db.Query("SELECT name FROM avatars WHERE id <> ?;", av.Id).Select(r => (string)r["name"]!)
+            .Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase) || string.Equals(Program.TruncateCp949(n, 15), id, StringComparison.OrdinalIgnoreCase))) return false;
+        _db.Execute("UPDATE avatars SET name = ? WHERE id = ?;", name, av.Id);
+        _db.Execute("UPDATE gp_gifts SET from_name = ? WHERE from_account = ? AND from_name = ?;", name, av.AccountId, av.Name);
+        _db.Execute("UPDATE OR REPLACE refusals SET name = ? WHERE refused = ? AND name = ?;", name, av.AccountId, av.Name);
+        foreach (var r in _db.Query("SELECT id, sender_name, receiver_name, content FROM memos WHERE sender_name = ? AND to_account IS NOT NULL AND is_read = 0;", av.Name))
+        {
+            string to = (string)(r["receiver_name"] ?? ""), text = OpenText(r["content"], MemoContext((string)r["sender_name"]!, to));
+            if (text.Length > 0) _db.Execute("UPDATE memos SET sender_name = ?, content = ? WHERE id = ?;", name, SealText(text, MemoContext(name, to)), r["id"]);
+        }
+        LogPoints(av.Id, 0, 0, $"Admin rename {av.Name}\t{name}");
+        return true;
+    });
+
+    /// <summary>아바타와 가방·카드·기록을 지운다. 클라는 새 아바타가 목록 끝에 온다고 보므로 뒤 아바타의 순서를 당긴다.</summary>
+    public void DeleteAvatar(AvatarRecord av) => _db.Transaction(() =>
+    {
+        _db.Execute("DELETE FROM avatars WHERE id = ?;", av.Id);
+        FixGuilds();
+        foreach (var r in _db.Query("SELECT id FROM avatars WHERE account_id = ? AND slot_index > ? ORDER BY slot_index;", av.AccountId, av.SlotIndex))
+            _db.Execute("UPDATE avatars SET slot_index = slot_index - 1 WHERE id = ?;", r["id"]);
+        return true;
+    });
+
+    private void LogPoints(long avatarId, long gp, long fp, string reason)
+        => _db.Execute("INSERT INTO point_logs (avatar_id, delta_gp, delta_fp, reason) VALUES (?, ?, ?, ?);", avatarId, gp, fp, reason);
+
+    /// <summary>운영자가 가방에 물건을 넣는다. 기록도 함께 남긴다.</summary>
+    public void AdminGiveItem(long avatarId, uint key, int slot) => _db.Transaction(() =>
+    {
+        AddAvatarItem(avatarId, key, slot, (int)(key >> 16));
+        LogPoints(avatarId, 0, 0, $"Admin give 0x{key:X}");
+        return true;
+    });
+
+    /// <summary>운영자가 가방에서 물건을 뺀다. 이미 없으면 false.</summary>
+    public bool AdminTakeItem(AvatarItemRecord item) => _db.Transaction(() =>
+    {
+        if (_db.Query("SELECT id FROM avatar_items WHERE id = ? LIMIT 1;", item.Id).Count == 0) return false;
+        _db.Execute("DELETE FROM avatar_items WHERE id = ?;", item.Id);
+        LogPoints(item.AvatarId, 0, 0, $"Admin take 0x{item.ItemId:X}");
+        return true;
+    });
+
+    /// <summary>아바타의 GP·FP 기록을 최근 것부터 읽는다. 잔액은 지금 값에서 더 새로운 변화를 빼서 구한다. 없는 아바타면 null.</summary>
+    internal AdminPointLog? GetPointLog(long avatarId, long? beforeId, string? kind, int limit, Func<string, string> describe) => _db.Transaction(() =>
+    {
+        if (_db.Query("SELECT name, gp, fp FROM avatars WHERE id = ? LIMIT 1;", avatarId).FirstOrDefault() is not { } av) return null;
+        long gp = Convert.ToInt64(av["gp"]), fp = Convert.ToInt64(av["fp"]);
+        const string Shop = "(reason LIKE 'Buy %' OR reason LIKE 'Sell %')", Admin = "(reason = 'Admin' OR reason LIKE 'Admin %')";
+        string filter = kind switch { "shop" => Shop, "admin" => Admin, "reward" => $"NOT {Shop} AND NOT {Admin}", _ => "1" };
+        var rows = _db.Query($"""
+            SELECT * FROM (
+                SELECT id, delta_gp, delta_fp, reason, CAST(strftime('%s', created_at) AS INTEGER) AS at,
+                    SUM(delta_gp) OVER (ORDER BY id DESC) - delta_gp AS newer_gp,
+                    SUM(delta_fp) OVER (ORDER BY id DESC) - delta_fp AS newer_fp
+                FROM point_logs WHERE avatar_id = ?
+            ) WHERE id < ? AND {filter} ORDER BY id DESC LIMIT ?;
+            """, avatarId, beforeId ?? long.MaxValue, limit + 1);
+        var entries = rows.Take(limit).Select(r => new AdminPointEntry(Convert.ToInt64(r["id"]),
+            DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(r["at"] ?? 0L)), describe((string)(r["reason"] ?? "")),
+            Convert.ToInt64(r["delta_gp"]), Convert.ToInt32(r["delta_fp"]),
+            gp - Convert.ToInt64(r["newer_gp"]), (int)(fp - Convert.ToInt64(r["newer_fp"])))).ToList();
+        return new AdminPointLog((string)(av["name"] ?? ""), gp, (int)fp, rows.Count > limit, entries);
+    });
+
+    private static DateTimeOffset? ActiveSuspension(object? until, DateTimeOffset now)
+        => until is null || DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(until)) is var t && t <= now ? null : t;
+
+    /// <summary>계정을 이 시각까지 정지한다(null = 해제). 사유는 운영자만 보는 메모라 암호화해 둔다.</summary>
+    public void SetSuspension(string id, DateTimeOffset? until, string? reason)
+        => _db.Execute("UPDATE accounts SET suspended_until = ?, suspend_reason = ? WHERE id = ?;", until?.ToUnixTimeSeconds(),
+            until is null || string.IsNullOrEmpty(reason) ? null : SealText(reason, AccountContext("suspend_reason", id)), id);
+
+    /// <summary>정지가 끝나는 시각. 정지가 아니거나 이미 끝났으면 null.</summary>
+    public DateTimeOffset? SuspendedUntil(string id, DateTimeOffset now)
+        => ActiveSuspension(_db.Query("SELECT suspended_until FROM accounts WHERE id = ? LIMIT 1;", id).FirstOrDefault()?["suspended_until"], now);
+
+    /// <summary>계정의 대화를 이 시각까지 금지한다(null = 해제).</summary>
+    public void SetMute(string id, DateTimeOffset? until) => _db.Execute("UPDATE accounts SET muted_until = ? WHERE id = ?;", until?.ToUnixTimeSeconds(), id);
+
+    /// <summary>대화 금지가 끝나는 시각. 금지가 아니거나 이미 끝났으면 null.</summary>
+    public DateTimeOffset? MutedUntil(string id, DateTimeOffset now)
+        => ActiveSuspension(_db.Query("SELECT muted_until FROM accounts WHERE id = ? LIMIT 1;", id).FirstOrDefault()?["muted_until"], now);
 
     /// <summary>계정을 지운다. 아바타·가방·카드·포인트 기록은 외래 키로 함께 지워진다.</summary>
-    public void DeleteAccount(string id) => _db.Execute("DELETE FROM accounts WHERE id = ?;", id);
+    public void DeleteAccount(string id) => _db.Transaction(() =>
+    {
+        _db.Execute("DELETE FROM accounts WHERE id = ?;", id);
+        FixGuilds();
+        return true;
+    });
 
     public bool AccountExists(string id)
     {
@@ -470,9 +745,11 @@ CREATE TABLE IF NOT EXISTS memos (
         => _db.Query("SELECT password FROM accounts WHERE id = ? LIMIT 1;", id).SingleOrDefault()?["password"] is string stored
            && PasswordHash.Verify(password, stored);
 
-    public void TouchLogin(string id)
+    public void TouchLogin(string id, string day)
     {
         _db.Execute("UPDATE accounts SET last_login_at = CURRENT_TIMESTAMP, login_count = login_count + 1 WHERE id = ?;", id);
+        RecordVisit(id, day);
+        _db.Execute("UPDATE daily_stats SET logins = logins + 1 WHERE day = ?;", day);
     }
 
     /// <summary>계정을 만든다. 주민번호는 받지 않는다: 호출자가 <see cref="Gender.FromRegistration"/> 으로 성별만 뽑아 넘긴다.</summary>
@@ -735,29 +1012,41 @@ CREATE TABLE IF NOT EXISTS memos (
         else _db.Execute("UPDATE avatar_cards SET quantity = ? WHERE id = ?;", quantity, cardRowId);
     }
 
-    public AvatarRecord AwardPoints(AvatarRecord av, int gp, int fp, string reason)
-        => _db.Transaction(() => AwardPointsCore(av, gp, fp, reason, null).Avatar);
-
-    /// <summary>한국 날짜 day 의 출석 FP. 계정당 하루 한 번만 주고, 실제로 준 FP 를 함께 돌려준다(이미 받았으면 0).</summary>
-    public (AvatarRecord Avatar, int PaidFp) AwardAttendance(AvatarRecord av, int fp, string day)
-        => _db.Transaction(() => AwardPointsCore(av, 0, fp, $"Attendance {day}", day));
-
-    private (AvatarRecord Avatar, int PaidFp) AwardPointsCore(AvatarRecord av, int gp, int fp, string reason, string? attendanceDay)
+    /// <summary>
+    /// 아바타들에게(ids 가 null 이면 모두) GP·FP 를 한 번에 준다. 한도를 넘는 만큼은 주지 않고 실제로 준 값을 기록한다.
+    /// 모두 되거나 모두 안 된다. 받은 아바타와 받은 뒤 잔액을 돌려준다.
+    /// </summary>
+    internal Dictionary<long, (long Gp, int Fp, uint NewGp, ushort NewFp)> GiveAll(IReadOnlySet<long>? ids, long gp, int fp) => _db.Transaction(() =>
     {
-        var row = _db.Query(@"SELECT v.gp, v.fp, a.last_attendance_kst FROM avatars v
-            JOIN accounts a ON a.id = v.account_id WHERE v.id = ? AND a.id = ?", av.Id, av.AccountId).SingleOrDefault();
+        var paid = new Dictionary<long, (long, int, uint, ushort)>();
+        foreach (var row in _db.Query("SELECT id, gp, fp FROM avatars;"))
+        {
+            long id = Convert.ToInt64(row["id"]), oldGp = Convert.ToInt64(row["gp"]), oldFp = Convert.ToInt64(row["fp"]);
+            if (ids?.Contains(id) == false) continue;
+            long addGp = Math.Clamp(MaxGp - oldGp, 0, gp), addFp = Math.Clamp(ushort.MaxValue - oldFp, 0, fp);
+            if (addGp == 0 && addFp == 0) continue;
+            _db.Execute("UPDATE avatars SET gp = ?, fp = ? WHERE id = ?;", oldGp + addGp, oldFp + addFp, id);
+            LogPoints(id, addGp, addFp, "Admin gift");
+            paid[id] = (addGp, (int)addFp, (uint)(oldGp + addGp), (ushort)(oldFp + addFp));
+        }
+        return paid;
+    });
+
+    private const long MaxGp = 2_000_000_000;
+
+    public AvatarRecord AwardPoints(AvatarRecord av, int gp, int fp, string reason)
+        => _db.Transaction(() => AwardPointsCore(av, gp, fp, reason).Avatar);
+
+    private (AvatarRecord Avatar, int PaidFp) AwardPointsCore(AvatarRecord av, int gp, int fp, string reason)
+    {
+        var row = _db.Query("SELECT gp, fp FROM avatars WHERE id = ? AND account_id = ?;", av.Id, av.AccountId).SingleOrDefault();
         if (row is null) return (av, 0);
         var current = av with { Gp = Convert.ToUInt32(row["gp"]), Fp = Convert.ToUInt16(row["fp"]) };
-        if (attendanceDay != null && string.CompareOrdinal(row["last_attendance_kst"] as string, attendanceDay) >= 0)
-            return (current, 0);
         // FP가 상한에 가까워도 GP는 전액 지급하고 실제 지급분만 기록한다.
         int credit = Math.Clamp(fp, 0, ushort.MaxValue - current.Fp);
         if (gp == 0 && credit == 0) return (current, 0);
         var result = AdjustPointsCore(av.Id, gp, credit, reason);
-        if (!result.Ok) return (current, 0);
-        if (attendanceDay != null)
-            _db.Execute("UPDATE accounts SET last_attendance_kst = ? WHERE id = ?", attendanceDay, av.AccountId);
-        return (current with { Gp = result.NewGp, Fp = result.NewFp }, credit);
+        return result.Ok ? (current with { Gp = result.NewGp, Fp = result.NewFp }, credit) : (current, 0);
     }
 
     public (bool Ok, uint NewGp, ushort NewFp) AdjustPoints(long avatarId, int deltaGp, int deltaFp, string reason)

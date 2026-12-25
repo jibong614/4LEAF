@@ -17,7 +17,7 @@
           <ListBoxItem Content="채팅·이벤트홀" />
           <ListBoxItem Content="주사위의 잔영" />
           <ListBoxItem Content="계정" />
-          <ListBoxItem Content="운영 모니터링" />
+          <ListBoxItem x:Name="NavMonitor" Content="운영 모니터링" Tag="운영 모니터링" />
           <ListBoxItem Content="서버 로그" />
           <ListBoxItem Content="설정" />
         </ListBox>
@@ -99,7 +99,40 @@
                 <HeaderedContentControl Style="{StaticResource Dialog}" Header="전체 공지 보내기" Margin="0,0,0,24">
                   <StackPanel>
                     <TextBox x:Name="NoticeText" Style="{StaticResource Area}" Height="78" MaxLength="1000" AutomationProperties.Name="공지 내용" />
-                    <Button x:Name="NoticeButton" Content="접속자 모두에게 보내기" Style="{StaticResource Main}" Click="Notice_Click" HorizontalAlignment="Right" Margin="0,8,0,0" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                      <Button x:Name="PlanNoticeButton" Content="공지 예약" Margin="0,0,8,0" Click="PlanNotice_Click" ToolTip="정한 시각에 한 번, 또는 되풀이해서 보낼 공지를 예약합니다." />
+                      <Button x:Name="NoticeButton" Content="접속자 모두에게 보내기" Style="{StaticResource Main}" Click="Notice_Click" />
+                    </StackPanel>
+                  </StackPanel>
+                </HeaderedContentControl>
+                <HeaderedContentControl Style="{StaticResource Dialog}" Header="점검 예고" Margin="0,0,0,24">
+                  <StackPanel>
+                    <StackPanel x:Name="StopPlanForm">
+                      <StackPanel Orientation="Horizontal">
+                        <ComboBox x:Name="StopPlanMinutes" Width="82" SelectedIndex="1" AutomationProperties.Name="점검까지 남은 시간">
+                          <ComboBoxItem Content="1분" Tag="1" />
+                          <ComboBoxItem Content="5분" Tag="5" />
+                          <ComboBoxItem Content="10분" Tag="10" />
+                          <ComboBoxItem Content="30분" Tag="30" />
+                          <ComboBoxItem Content="1시간" Tag="60" />
+                        </ComboBox>
+                        <TextBlock Style="{StaticResource Label}" Text="뒤에 서버를" VerticalAlignment="Center" Margin="8,0" />
+                        <ComboBox x:Name="StopPlanAction" Width="104" SelectedIndex="0" AutomationProperties.Name="점검 방법">
+                          <ComboBoxItem Content="다시 시작" />
+                          <ComboBoxItem Content="중지" />
+                        </ComboBox>
+                      </StackPanel>
+                      <DockPanel Margin="0,8,0,0">
+                        <Button x:Name="StopPlanButton" DockPanel.Dock="Right" Content="예고하기" Width="84" Margin="8,0,0,0" Click="StopPlan_Click" />
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Text="안내 글" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox x:Name="StopPlanReason" MaxLength="80" AutomationProperties.Name="점검 안내 글" ToolTip="안내 창에 함께 보일 글입니다. 비워도 됩니다." />
+                      </DockPanel>
+                    </StackPanel>
+                    <DockPanel x:Name="StopPlanActive" Visibility="Collapsed">
+                      <Button DockPanel.Dock="Right" Content="예고 취소" Width="84" Margin="8,0,0,0" VerticalAlignment="Top" Click="StopPlanCancel_Click" />
+                      <TextBlock x:Name="StopPlanText" Style="{StaticResource Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="접속자에게 지금, 10분 전, 5분 전, 1분 전에 알리고 그 시각에 끕니다. 다시 시작하려면 이 프로그램을 켜 두어야 합니다." />
                   </StackPanel>
                 </HeaderedContentControl>
                 <HeaderedContentControl Style="{StaticResource Dialog}" Header="서버 정보">
@@ -130,12 +163,13 @@
           </Grid.ColumnDefinitions>
           <Border Style="{StaticResource FPanel}">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" MinHeight="34">
+              <DockPanel DockPanel.Dock="Top" MinHeight="34" LastChildFill="False">
+                <Button x:Name="UserBlockButton" DockPanel.Dock="Right" Content="주소 차단" Width="84" VerticalAlignment="Center" Click="UserBlock_Click" ToolTip="고른 접속자의 주소를 차단하거나, 차단한 주소를 보고 풉니다." />
                 <TextBlock Style="{StaticResource Label}" Text="접속자 목록" FontWeight="SemiBold" Foreground="{StaticResource Strong}" />
                 <Border Style="{StaticResource FInner}" Margin="8,0,0,0" VerticalAlignment="Center">
                   <TextBlock x:Name="UserCount" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
-              </StackPanel>
+              </DockPanel>
               <Border Style="{StaticResource FInner}">
                 <DataGrid x:Name="UserGrid" SelectionChanged="Selection_Changed">
                   <DataGrid.Columns>
@@ -272,6 +306,9 @@
               <Border Style="{StaticResource FRow}" Margin="0,0,0,5">
                 <DockPanel x:Name="AvatarEdit1">
                   <Button DockPanel.Dock="Right" Content="저장" Width="76" Tag="0" Click="AvatarSave_Click" />
+                  <Button DockPanel.Dock="Right" Content="가방" Width="66" Margin="0,0,8,0" Tag="0" Click="AvatarBag_Click" AutomationProperties.Name="슬롯 1 가방" ToolTip="가방을 보고 물건을 넣거나 뺍니다." />
+                  <Button DockPanel.Dock="Right" Content="기록" Width="66" Margin="0,0,8,0" Tag="0" Click="AvatarLog_Click" AutomationProperties.Name="슬롯 1 기록" ToolTip="GP·FP가 바뀐 기록을 봅니다." />
+                  <Button DockPanel.Dock="Right" Content="이름·삭제" Width="82" Margin="0,0,8,0" Tag="0" Click="AvatarEdit_Click" AutomationProperties.Name="슬롯 1 이름·삭제" ToolTip="아바타 이름을 바꾸거나 아바타를 지웁니다." />
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="AvatarName1" Style="{StaticResource Label}" Text="1. (비어 있음)" Width="125" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
                     <TextBlock Style="{StaticResource Label}" Text="레벨" />
@@ -286,6 +323,9 @@
               <Border Style="{StaticResource FRow}" Margin="0,0,0,5">
                 <DockPanel x:Name="AvatarEdit2">
                   <Button DockPanel.Dock="Right" Content="저장" Width="76" Tag="1" Click="AvatarSave_Click" />
+                  <Button DockPanel.Dock="Right" Content="가방" Width="66" Margin="0,0,8,0" Tag="1" Click="AvatarBag_Click" AutomationProperties.Name="슬롯 2 가방" ToolTip="가방을 보고 물건을 넣거나 뺍니다." />
+                  <Button DockPanel.Dock="Right" Content="기록" Width="66" Margin="0,0,8,0" Tag="1" Click="AvatarLog_Click" AutomationProperties.Name="슬롯 2 기록" ToolTip="GP·FP가 바뀐 기록을 봅니다." />
+                  <Button DockPanel.Dock="Right" Content="이름·삭제" Width="82" Margin="0,0,8,0" Tag="1" Click="AvatarEdit_Click" AutomationProperties.Name="슬롯 2 이름·삭제" ToolTip="아바타 이름을 바꾸거나 아바타를 지웁니다." />
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="AvatarName2" Style="{StaticResource Label}" Text="2. (비어 있음)" Width="125" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
                     <TextBlock Style="{StaticResource Label}" Text="레벨" />
@@ -300,6 +340,9 @@
               <Border Style="{StaticResource FRow}" Margin="0,0,0,5">
                 <DockPanel x:Name="AvatarEdit3">
                   <Button DockPanel.Dock="Right" Content="저장" Width="76" Tag="2" Click="AvatarSave_Click" />
+                  <Button DockPanel.Dock="Right" Content="가방" Width="66" Margin="0,0,8,0" Tag="2" Click="AvatarBag_Click" AutomationProperties.Name="슬롯 3 가방" ToolTip="가방을 보고 물건을 넣거나 뺍니다." />
+                  <Button DockPanel.Dock="Right" Content="기록" Width="66" Margin="0,0,8,0" Tag="2" Click="AvatarLog_Click" AutomationProperties.Name="슬롯 3 기록" ToolTip="GP·FP가 바뀐 기록을 봅니다." />
+                  <Button DockPanel.Dock="Right" Content="이름·삭제" Width="82" Margin="0,0,8,0" Tag="2" Click="AvatarEdit_Click" AutomationProperties.Name="슬롯 3 이름·삭제" ToolTip="아바타 이름을 바꾸거나 아바타를 지웁니다." />
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="AvatarName3" Style="{StaticResource Label}" Text="3. (비어 있음)" Width="125" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
                     <TextBlock Style="{StaticResource Label}" Text="레벨" />
@@ -309,6 +352,37 @@
                     <TextBlock Style="{StaticResource Label}" Text="FP" />
                     <TextBox x:Name="EditFp3" Width="64" Margin="6,0,0,0" AutomationProperties.Name="슬롯 3 FP" />
                   </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource FRow}" Margin="0,0,0,5">
+                <DockPanel>
+                  <Button x:Name="UnsuspendButton" DockPanel.Dock="Right" Content="정지 해제" Width="110" Margin="8,0,0,0" Click="Unsuspend_Click" />
+                  <Button x:Name="SuspendButton" DockPanel.Dock="Right" Content="이용 정지" Width="110" Click="Suspend_Click" ToolTip="접속을 끊고, 정한 기간 동안 로그인하지 못하게 합니다." />
+                  <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Text="정지 기간" VerticalAlignment="Center" />
+                  <ComboBox x:Name="SuspendDays" DockPanel.Dock="Left" Width="90" Margin="8,0,14,0" SelectedIndex="1" AutomationProperties.Name="정지 기간">
+                    <ComboBoxItem Content="1일" Tag="1" />
+                    <ComboBoxItem Content="3일" Tag="3" />
+                    <ComboBoxItem Content="7일" Tag="7" />
+                    <ComboBoxItem Content="30일" Tag="30" />
+                    <ComboBoxItem Content="무기한" Tag="" />
+                  </ComboBox>
+                  <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Text="사유" VerticalAlignment="Center" />
+                  <TextBox x:Name="SuspendReason" MaxLength="100" Margin="8,0,14,0" AutomationProperties.Name="정지 사유" ToolTip="운영자만 보는 메모입니다. 비워도 됩니다." />
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource FRow}" Margin="0,0,0,5">
+                <DockPanel>
+                  <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Content="금지 해제" Width="110" Margin="8,0,0,0" Click="Unmute_Click" />
+                  <Button x:Name="MuteButton" DockPanel.Dock="Right" Content="대화 금지" Width="110" Click="Mute_Click" />
+                  <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Text="금지 기간" VerticalAlignment="Center" />
+                  <ComboBox x:Name="MuteMinutes" DockPanel.Dock="Left" Width="90" Margin="8,0,14,0" SelectedIndex="1" AutomationProperties.Name="대화 금지 기간">
+                    <ComboBoxItem Content="10분" Tag="10" />
+                    <ComboBoxItem Content="1시간" Tag="60" />
+                    <ComboBoxItem Content="1일" Tag="1440" />
+                    <ComboBoxItem Content="7일" Tag="10080" />
+                    <ComboBoxItem Content="무기한" Tag="" />
+                  </ComboBox>
+                  <TextBlock Style="{StaticResource Label}" Text="채팅, 귓속말, 쪽지만 막고 게임은 계속할 수 있습니다." VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource FRow}">
@@ -327,6 +401,9 @@
             <DockPanel>
               <DockPanel DockPanel.Dock="Top" MinHeight="34" Margin="0,0,0,3">
                 <Button x:Name="AccountRefreshButton" DockPanel.Dock="Right" Content="새로 고침" Width="84" Click="AccountRefresh_Click" />
+                <Button x:Name="GuildButton" DockPanel.Dock="Right" Content="기사단" Width="64" Margin="0,0,8,0" Click="Guilds_Click" ToolTip="기사단과 단원을 보고 이름과 단장을 바꾸거나 해산합니다." />
+                <Button x:Name="CouponButton" DockPanel.Dock="Right" Content="쿠폰" Width="64" Margin="0,0,8,0" Click="Coupons_Click" ToolTip="이용자가 번호를 입력하면 GP·FP를 받는 쿠폰을 만들고 지웁니다." />
+                <Button x:Name="GiveAllButton" DockPanel.Dock="Right" Content="전체 지급" Width="84" Margin="0,0,8,0" Click="GiveAll_Click" ToolTip="여러 아바타에게 GP·FP를 한꺼번에 줍니다." />
                 <TextBox x:Name="AccountSearch" DockPanel.Dock="Right" Width="170" Margin="8,0" TextChanged="AccountSearch_TextChanged" AutomationProperties.Name="찾기" ToolTip="아이디·본명·아바타 이름으로 찾습니다." />
                 <TextBlock DockPanel.Dock="Right" Text="찾기" Foreground="{StaticResource BarInk}" VerticalAlignment="Center" />
                 <TextBlock x:Name="AccountsOff" Text="서버가 켜져 있어야 계정을 볼 수 있습니다." Foreground="{StaticResource BarInk}" VerticalAlignment="Center" />
@@ -337,7 +414,7 @@
                     <DataGridTextColumn Header="아이디" Binding="{Binding Account.Id}" Width="84" ElementStyle="{StaticResource Trim}" />
                     <DataGridTextColumn Header="본명" Binding="{Binding Account.RealName}" Width="62" ElementStyle="{StaticResource Trim}" />
                     <DataGridTextColumn Header="성별" Binding="{Binding Account.Gender}" Width="42" />
-                    <DataGridTextColumn Header="접속" Binding="{Binding Account.Online, Converter={StaticResource Yes}, ConverterParameter=접속 중}" Width="56" SortMemberPath="Account.Online" />
+                    <DataGridTextColumn Header="상태" Binding="{Binding StateText}" Width="124" ElementStyle="{StaticResource Trim}" />
                     <DataGridTextColumn Header="아바타" Binding="{Binding AvatarsText}" Width="*" ElementStyle="{StaticResource Trim}" MinWidth="140" />
                     <DataGridTextColumn Header="슬롯" Binding="{Binding AvatarCount}" Width="46" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
                     <DataGridTextColumn Header="접속 횟수" Binding="{Binding Account.LoginCount, StringFormat=N0}" Width="70" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
@@ -355,6 +432,7 @@
             <DockPanel DockPanel.Dock="Top" MinHeight="34" Margin="0,0,0,3">
               <Button DockPanel.Dock="Right" Content="파일로 저장" Width="96" Click="LogSave_Click" />
               <Button DockPanel.Dock="Right" Content="지우기" Width="66" Margin="0,0,6,0" Click="LogClear_Click" />
+              <Button x:Name="LogFolderButton" DockPanel.Dock="Right" Content="지난 로그" Width="84" Margin="0,0,6,0" Click="LogFolder_Click" ToolTip="날짜별 로그 파일이 있는 폴더를 엽니다." />
               <TextBox x:Name="LogSearch" DockPanel.Dock="Right" Width="170" Margin="8,0" TextChanged="LogFilter_Changed" AutomationProperties.Name="찾기" ToolTip="이 글자가 들어 있는 줄만 봅니다." />
               <TextBlock DockPanel.Dock="Right" Text="찾기" Foreground="{StaticResource BarInk}" VerticalAlignment="Center" />
               <CheckBox x:Name="LogPacketsBox" Content="패킷 보기" Click="LogFilter_Changed" VerticalAlignment="Center" Foreground="{StaticResource BarInk}" Margin="0,0,16,0" />
@@ -396,6 +474,39 @@
                       <DataGridTextColumn Header="게임 시간" Binding="{Binding StartedAt, Converter={StaticResource Duration}}" Width="84" SortMemberPath="StartedAt" />
                       <DataGridTextColumn Header="방식" Binding="{Binding TeamMode, Converter={StaticResource Yes}, ConverterParameter=팀전}" Width="48" SortMemberPath="TeamMode" />
                       <DataGridTextColumn Header="참여자" Binding="{Binding Members}" Width="*" ElementStyle="{StaticResource Trim}" MinWidth="120" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                </DockPanel>
+              </HeaderedContentControl>
+            </TabItem>
+            <TabItem x:Name="DiceRankTab" Header="전적·순위">
+              <HeaderedContentControl Style="{StaticResource Dialog}" Header="전적과 순위">
+                <DockPanel>
+                  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button x:Name="DiceRankRefresh" DockPanel.Dock="Right" Content="새로 고침" Click="DiceRankRefresh_Click" />
+                    <WrapPanel VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource Label}" Text="기간" Margin="0,0,7,0" />
+                      <ComboBox x:Name="DiceRankPeriod" Width="100" SelectedIndex="0" SelectionChanged="DiceRankPeriod_SelectionChanged" AutomationProperties.Name="전적 기간">
+                        <ComboBoxItem Content="전체" />
+                        <ComboBoxItem Content="이번 달" />
+                        <ComboBoxItem Content="지난달" />
+                      </ComboBox>
+                      <TextBlock x:Name="DiceRankStatus" Style="{StaticResource Label}" Margin="14,0,0,0" />
+                    </WrapPanel>
+                  </DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Text="순위는 사람과 한 판의 승수로 정합니다. 승리 FP처럼 최소 시간을 넘긴 판만 세고, 도중에 나가면 패배입니다. 게임에서는 /전적 과 /순위 로 봅니다." />
+                  <DataGrid x:Name="DiceRankGrid" AutomationProperties.Name="전적 목록">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="순위" Binding="{Binding Rank, TargetNullValue=–}" Width="50" />
+                      <DataGridTextColumn Header="아바타" Binding="{Binding Avatar}" Width="*" MinWidth="110" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="계정" Binding="{Binding Account}" Width="*" MinWidth="80" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="승" Binding="{Binding Wins, StringFormat=N0}" Width="50" />
+                      <DataGridTextColumn Header="패" Binding="{Binding Losses, StringFormat=N0}" Width="50" />
+                      <DataGridTextColumn Header="승률" Binding="{Binding RateText}" SortMemberPath="Rate" Width="84" />
+                      <DataGridTextColumn Header="도중 퇴장" Binding="{Binding Leaves, StringFormat=N0}" Width="76" />
+                      <DataGridTextColumn Header="컴퓨터 상대" Binding="{Binding BotText}" SortMemberPath="BotWins" Width="96" />
+                      <DataGridTextColumn Header="마지막 게임" Binding="{Binding LastAt, Converter={StaticResource LocalTime}, ConverterParameter=MM-dd HH:mm}" SortMemberPath="LastAt" Width="96" />
+                      <DataGridTextColumn Header="순위 보상" Binding="{Binding PrizeText}" SortMemberPath="PrizeGp" Width="86" Visibility="Collapsed" />
                     </DataGrid.Columns>
                   </DataGrid>
                 </DockPanel>
@@ -504,16 +615,17 @@
             <TabItem Header="공개 채팅 감시">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="28" /><ColumnDefinition Width="228" /></Grid.ColumnDefinitions>
-                <HeaderedContentControl Style="{StaticResource Dialog}" Header="감시 단어가 포함된 채팅">
+                <HeaderedContentControl Style="{StaticResource Dialog}" Header="감시 단어가 포함된 채팅과 막은 채팅">
                   <DockPanel>
-                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Text="공개 채팅의 일치 구절만 최근 200건까지 보관합니다. 서버를 다시 시작하면 목록이 비워집니다." />
-                    <DataGrid x:Name="MonitorChatGrid" AutomationProperties.Name="공개 채팅 감시 목록">
+                    <Button x:Name="WatchAccountButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Content="계정 보기" Width="84" Margin="0,8,0,0" IsEnabled="False" Click="WatchAccount_Click" ToolTip="고른 채팅을 쓴 계정을 계정 화면에서 엽니다. 대화 금지나 이용 정지를 할 수 있습니다." />
+                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Text="공개 채팅의 일치 구절만 최근 200건까지 보관합니다. 금칙어로 막은 채팅은 단어 앞에 막음이라고 나옵니다. 서버를 다시 시작하면 목록이 비워집니다." />
+                    <DataGrid x:Name="MonitorChatGrid" SelectionChanged="MonitorChatGrid_SelectionChanged" AutomationProperties.Name="공개 채팅 감시 목록">
                       <DataGrid.Columns>
                         <DataGridTextColumn Header="시각" Binding="{Binding Time, Converter={StaticResource LocalTime}, ConverterParameter=HH:mm:ss}" Width="76" />
-                        <DataGridTextColumn Header="계정" Binding="{Binding Account}" Width="85" ElementStyle="{StaticResource Trim}" />
-                        <DataGridTextColumn Header="아바타" Binding="{Binding Avatar}" Width="86" ElementStyle="{StaticResource Trim}" />
-                        <DataGridTextColumn Header="장소" Binding="{Binding Place, Converter={StaticResource PlaceName}}" Width="86" ElementStyle="{StaticResource Trim}" />
-                        <DataGridTextColumn Header="일치 단어" Binding="{Binding Reason}" Width="78" ElementStyle="{StaticResource Trim}" />
+                        <DataGridTextColumn Header="계정" Binding="{Binding Account}" Width="74" ElementStyle="{StaticResource Trim}" />
+                        <DataGridTextColumn Header="아바타" Binding="{Binding Avatar}" Width="76" ElementStyle="{StaticResource Trim}" />
+                        <DataGridTextColumn Header="장소" Binding="{Binding Place, Converter={StaticResource PlaceName}}" Width="80" ElementStyle="{StaticResource Trim}" />
+                        <DataGridTextColumn Header="일치 단어" Binding="{Binding Reason}" Width="112" ElementStyle="{StaticResource Trim}" />
                         <DataGridTextColumn Header="채팅 발췌" Binding="{Binding Detail}" Width="*" MinWidth="106" ElementStyle="{StaticResource Trim}" />
                       </DataGrid.Columns>
                     </DataGrid>
@@ -528,6 +640,62 @@
                   </StackPanel>
                 </HeaderedContentControl>
               </Grid>
+            </TabItem>
+            <TabItem x:Name="ReportTab" Header="신고">
+              <HeaderedContentControl Style="{StaticResource Dialog}" Header="게임에서 들어온 신고">
+                <DockPanel>
+                  <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <CheckBox x:Name="ReportHandledBox" DockPanel.Dock="Right" Content="처리한 신고도 보기" VerticalAlignment="Center" Checked="ReportHandled_Changed" Unchecked="ReportHandled_Changed" />
+                    <StackPanel Orientation="Horizontal">
+                      <Button x:Name="ReportAccountButton" Content="신고당한 계정 보기" IsEnabled="False" Click="ReportAccount_Click" ToolTip="계정 화면에서 엽니다. 대화 금지나 이용 정지를 할 수 있습니다." />
+                      <Button x:Name="ReportHandleButton" Content="처리함으로 표시" Margin="8,0,0,0" IsEnabled="False" Click="ReportHandle_Click" />
+                    </StackPanel>
+                  </DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" x:Name="ReportHint" Style="{StaticResource Hint}" Text="게임 채팅 칸에 /신고 이름 내용 을 입력하면 여기에 들어옵니다. 처리한 신고는 90일 뒤에 지웁니다." />
+                  <DataGrid x:Name="ReportGrid" SelectionChanged="ReportGrid_SelectionChanged" AutomationProperties.Name="신고 목록">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="시각" Binding="{Binding Time, Converter={StaticResource LocalTime}, ConverterParameter=MM-dd HH:mm}" SortMemberPath="Time" Width="92" />
+                      <DataGridTextColumn Header="신고당한 사람" Binding="{Binding TargetAvatar}" Width="110" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="계정" Binding="{Binding Target}" Width="88" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="내용" Binding="{Binding Text}" Width="*" MinWidth="150" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="신고한 사람" Binding="{Binding ReporterAvatar}" Width="110" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="장소" Binding="{Binding Place, Converter={StaticResource PlaceName}}" Width="96" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="상태" Binding="{Binding Status}" Width="66" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                </DockPanel>
+              </HeaderedContentControl>
+            </TabItem>
+            <TabItem Header="금칙어">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="300" /><ColumnDefinition Width="28" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <HeaderedContentControl Style="{StaticResource Dialog}" Header="쓸 수 없는 말" VerticalAlignment="Top">
+                    <StackPanel>
+                      <TextBox x:Name="BlockedWords" Style="{StaticResource Area}" Height="245" TextWrapping="NoWrap"
+                               HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="금칙어" TextChanged="WordTry_TextChanged" />
+                      <TextBlock Style="{StaticResource Hint}" Text="한 줄에 하나씩 2~32자로 적습니다. 목록을 비우고 저장하면 아무것도 막지 않습니다." />
+                      <Button Content="금칙어 저장" Click="SaveBlockedWords_Click" HorizontalAlignment="Right" Margin="0,10,0,0" />
+                    </StackPanel>
+                  </HeaderedContentControl>
+                  <StackPanel Grid.Column="2">
+                    <HeaderedContentControl Style="{StaticResource Dialog}" Header="확인해 보기" VerticalAlignment="Top" Margin="0,0,0,24">
+                      <StackPanel>
+                        <TextBox x:Name="WordTry" MaxLength="200" TextChanged="WordTry_TextChanged" AutomationProperties.Name="확인할 글" />
+                        <TextBlock x:Name="WordTryResult" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" Header="막는 방법" VerticalAlignment="Top">
+                      <StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Text="채팅, 귓속말, 쪽지, 방 제목, 발표 주제, 새 아바타 이름에 이 말이 들어 있으면 보내지 않고 쓴 사람에게만 알립니다." />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="글자 사이에 넣은 기호는 무시하고, 한 글자씩 띄어 쓴 것도 찾습니다." />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="다른 말의 일부여도 막습니다. 짧은 말은 위에서 확인해 보고 넣으세요." />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="막지 않고 보기만 하려면 공개 채팅 감시의 감시 단어에 적으세요." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                  </StackPanel>
+                </Grid>
+              </ScrollViewer>
             </TabItem>
             <TabItem Header="접속 부하">
               <HeaderedContentControl Style="{StaticResource Dialog}" Header="접속별 수신량">
@@ -592,6 +760,58 @@
                       <DataGridTextColumn Header="활동 GP" Binding="{Binding GameplayGp, StringFormat=N0}" Width="120" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
                       <DataGridTextColumn Header="생성 지급 GP" Binding="{Binding InitialGp, StringFormat=N0}" Width="126" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
                       <DataGridTextColumn Header="관리자 변경 GP" Binding="{Binding AdminGp, StringFormat=N0}" Width="135" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                </DockPanel>
+              </HeaderedContentControl>
+            </TabItem>
+            <TabItem Header="조치 기록">
+              <HeaderedContentControl Style="{StaticResource Dialog}" Header="운영자가 한 일">
+                <DockPanel>
+                  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBox x:Name="ActionSearch" DockPanel.Dock="Right" Width="170" Margin="8,0,0,0" TextChanged="ActionSearch_TextChanged" AutomationProperties.Name="조치 기록 찾기" ToolTip="종류·계정·내용·한 사람·날짜(예: 12-25)로 찾습니다." />
+                    <TextBlock DockPanel.Dock="Right" Text="찾기" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="ActionGroup" Width="130" SelectionChanged="ActionGroup_SelectionChanged" AutomationProperties.Name="조치 분류" />
+                    <TextBlock x:Name="ActionStatus" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                  </DockPanel>
+                  <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Button x:Name="ActionAccountButton" DockPanel.Dock="Left" Content="계정 보기" Width="84" Margin="0,0,14,0" VerticalAlignment="Top" IsEnabled="False" Click="ActionAccount_Click" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0" Text="서버가 켜져 있을 때 한 일만 남으며 1년이 지나면 지웁니다. 비밀번호와 신고 내용은 남기지 않습니다. 줄에 마우스를 올리면 내용을 모두 볼 수 있습니다." />
+                  </DockPanel>
+                  <DataGrid x:Name="ActionGrid" SelectionChanged="ActionGrid_SelectionChanged" AutomationProperties.Name="조치 기록 목록">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="시각" Binding="{Binding Time, Converter={StaticResource LocalTime}, ConverterParameter=yyyy-MM-dd HH:mm}" SortMemberPath="Id" Width="126" />
+                      <DataGridTextColumn Header="종류" Binding="{Binding Label}" Width="112" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="계정" Binding="{Binding Account}" Width="100" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="내용" Binding="{Binding Line}" Width="*" MinWidth="200" ElementStyle="{StaticResource Trim}" />
+                      <DataGridTextColumn Header="한 사람" Binding="{Binding By}" Width="100" ElementStyle="{StaticResource Trim}" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                </DockPanel>
+              </HeaderedContentControl>
+            </TabItem>
+            <TabItem Header="이용 통계">
+              <HeaderedContentControl Style="{StaticResource Dialog}" Header="날짜별 이용">
+                <DockPanel>
+                  <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Style="{StaticResource Label}" Text="기간" Margin="0,0,7,0" />
+                    <ComboBox x:Name="DaysBox" Width="90" SelectedIndex="1" SelectionChanged="Days_SelectionChanged" AutomationProperties.Name="통계 기간">
+                      <ComboBoxItem Content="7일" Tag="7" />
+                      <ComboBoxItem Content="30일" Tag="30" />
+                      <ComboBoxItem Content="90일" Tag="90" />
+                    </ComboBox>
+                    <TextBlock x:Name="DaysStatus" Style="{StaticResource Label}" Margin="14,0,0,0" />
+                  </WrapPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Text="한국 날짜 기준입니다. 방문 계정은 하루에 한 번만 세고, 통계를 세기 전의 날짜는 –로 표시합니다. 얻은 GP에서는 운영자 지급과 아바타 생성 지급을 빼고, 상점에서 쓴 GP에서는 판매로 돌려받은 만큼 뺍니다." />
+                  <DataGrid x:Name="DaysGrid" AutomationProperties.Name="날짜별 이용 목록">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="날짜" Binding="{Binding Label}" SortMemberPath="Day" Width="*" MinWidth="116" />
+                      <DataGridTextColumn Header="방문 계정" Binding="{Binding Visitors, StringFormat=N0, TargetNullValue=–}" Width="90" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+                      <DataGridTextColumn Header="접속 횟수" Binding="{Binding Logins, StringFormat=N0, TargetNullValue=–}" Width="90" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+                      <DataGridTextColumn Header="최대 동시 접속" Binding="{Binding PeakText}" SortMemberPath="Peak" Width="126" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+                      <DataGridTextColumn Header="새 계정" Binding="{Binding NewAccounts, StringFormat=N0}" Width="80" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+                      <DataGridTextColumn Header="얻은 GP" Binding="{Binding EarnedGp, StringFormat=N0}" Width="100" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
+                      <DataGridTextColumn Header="상점에서 쓴 GP" Binding="{Binding ShopGp, StringFormat=N0}" Width="124" ElementStyle="{StaticResource Num}" HeaderStyle="{StaticResource NumHead}" />
                     </DataGrid.Columns>
                   </DataGrid>
                 </DockPanel>
@@ -682,6 +902,11 @@
                           <TextBlock Style="{StaticResource Hint}" Text="아이디를 쉼표로 구분합니다. 다음 로그인부터 적용됩니다." />
                         </StackPanel>
                         <CheckBox x:Name="SetLogPackets" Content="패킷 내용을 서버 로그에 기록" />
+                        <StackPanel Margin="0,12,0,0">
+                          <TextBlock Style="{StaticResource Label}" Text="로그 파일 보관 일수" Margin="0,0,0,5" />
+                          <TextBox x:Name="SetLogKeep" AutomationProperties.Name="로그 파일 보관 일수" Width="88" HorizontalAlignment="Left" />
+                          <TextBlock Style="{StaticResource Hint}" Text="서버 로그를 하루 한 파일로 남기고, 이 날 수가 지난 파일은 지웁니다. 패킷 내용은 파일에 남기지 않습니다. 0으로 두면 파일을 만들지 않습니다." />
+                        </StackPanel>
                       </StackPanel>
                     </HeaderedContentControl>
                     <HeaderedContentControl Style="{StaticResource Dialog}" Header="서버 실행 파일" Margin="0,0,0,24">
@@ -689,6 +914,51 @@
                               ToolTip="서버 중지 상태에서 실행 파일을 다시 빌드합니다." />
                     </HeaderedContentControl>
                   </StackPanel>
+                </Grid>
+              </ScrollViewer>
+            </TabItem>
+            <TabItem Header="백업">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition />
+                  </Grid.ColumnDefinitions>
+                  <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="자동 백업" Margin="0,0,0,24">
+                    <StackPanel>
+                      <StackPanel Margin="0,0,0,12">
+                        <TextBlock Style="{StaticResource Label}" Text="남겨 둘 자동 백업 수" Margin="0,0,0,5" />
+                        <TextBox x:Name="SetBackupKeep" AutomationProperties.Name="남겨 둘 자동 백업 수" Width="88" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource Hint}" Text="서버가 켜져 있으면 하루 한 번 백업하고, 이 수를 넘으면 오래된 자동 백업부터 지웁니다. 0으로 두면 자동 백업을 하지 않습니다." />
+                      </StackPanel>
+                      <StackPanel Margin="0,0,0,12">
+                        <TextBlock Style="{StaticResource Label}" Text="백업 폴더" Margin="0,0,0,5" />
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="찾기" Margin="8,0,0,0" Click="BrowseBackup_Click" AutomationProperties.Name="백업 폴더 찾기" />
+                          <TextBox x:Name="SetBackupDir" AutomationProperties.Name="백업 폴더" />
+                        </DockPanel>
+                      </StackPanel>
+                      <TextBlock Style="{StaticResource Hint}" Text="백업에는 암호화 키가 들어 있지 않습니다. 다른 PC로 옮기려면 사용자 폴더의 .4leaf\db.key 파일도 따로 보관하세요." />
+                    </StackPanel>
+                  </HeaderedContentControl>
+                  <HeaderedContentControl Grid.Column="2" Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="백업 목록" Margin="0,0,0,24">
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button x:Name="BackupNowButton" Content="지금 백업" Click="BackupNow_Click" />
+                        <Button x:Name="BackupRestoreButton" Content="백업으로 되돌리기" Margin="8,0,0,0" Click="BackupRestore_Click" ToolTip="DB를 고른 백업의 내용으로 바꿉니다." />
+                        <Button Content="폴더 열기" Margin="8,0,0,0" Click="BackupFolder_Click" />
+                      </StackPanel>
+                      <TextBlock x:Name="BackupStatus" DockPanel.Dock="Bottom" Style="{StaticResource Hint}" />
+                      <DataGrid x:Name="BackupGrid" Height="300" SelectionChanged="Selection_Changed" AutomationProperties.Name="백업 목록">
+                        <DataGrid.Columns>
+                          <DataGridTextColumn Header="만든 시각" Binding="{Binding TimeText}" Width="*" MinWidth="130" />
+                          <DataGridTextColumn Header="종류" Binding="{Binding Kind}" Width="90" />
+                          <DataGridTextColumn Header="크기" Binding="{Binding SizeText}" SortMemberPath="Size" Width="76" />
+                        </DataGrid.Columns>
+                      </DataGrid>
+                    </DockPanel>
+                  </HeaderedContentControl>
                 </Grid>
               </ScrollViewer>
             </TabItem>
@@ -755,6 +1025,20 @@
                           <TextBox x:Name="SetAttendanceFp" AutomationProperties.Name="일일 출석 FP" Width="92" HorizontalAlignment="Left" />
                           <TextBlock Style="{StaticResource Hint}" Text="계정당 하루 한 번 지급합니다. 0으로 설정하면 보상을 끕니다." />
                         </StackPanel>
+                        <StackPanel x:Name="SetStreakRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="하루도 빠지지 않고 이 날수를 채울 때마다 보너스를 줍니다. 7일이면 7일째, 14일째에 줍니다. GP와 FP를 모두 0으로 두면 보너스를 끕니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="보상 이벤트" Margin="0,0,0,24">
+                      <DockPanel>
+                        <Button x:Name="RewardEventButton" DockPanel.Dock="Right" Content="이벤트 정하기" Width="120" Margin="14,0,0,0" VerticalAlignment="Top" Click="RewardEvents_Click" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0" Text="정한 기간에만 경험치, 접속 GP, 출석 FP를 2~5배로 줍니다. 서버가 켜져 있을 때 정할 수 있습니다." />
+                      </DockPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="오늘의 임무" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetMissionRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="접속하기부터 서로 다른 곳 가기까지 여섯 가지 가운데 하루 임무 수만큼 날마다 뽑습니다. 0으로 둔 임무는 뽑지 않습니다. 하루 임무 수를 0으로 두면 임무를 끕니다. 낮에 바꾸면 그날 임무도 바뀔 수 있습니다." />
                       </StackPanel>
                     </HeaderedContentControl>
                   </StackPanel>
@@ -763,6 +1047,30 @@
                       <StackPanel>
                         <StackPanel x:Name="SetSessionRules" />
                         <TextBlock Style="{StaticResource Hint}" Text="접속 종료 시 정산합니다. 간격당 GP와 최소 지급 GP를 모두 0으로 두면 보상을 끕니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="경험치와 레벨" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetLevelRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="지금 레벨 × 레벨당 필요 경험치를 모으면 레벨이 오르고, 새 레벨 × 레벨당 보상 GP를 줍니다. 컴퓨터만 상대한 판은 경험치가 절반입니다. 위의 네 가지를 모두 0으로 두면 레벨이 오르지 않습니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="주사위 월간 순위" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetDicePrizeRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="매달 1일에 지난달 1~3위에게 GP를 줍니다. 그때 서버가 꺼져 있었으면 다음에 켤 때 줍니다. 사람과 한 판만 세고, 한 계정은 한 번만 받습니다. GP를 모두 0으로 두면 보상을 끕니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="GP 선물" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetGiftRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="이용자끼리 /송금 으로 GP를 보냅니다. 한도는 계정마다 셉니다. 보낼 수 있는 GP를 0으로 두면 선물을 끄고, 받을 수 있는 GP를 0으로 두면 받는 양에 제한이 없습니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="기사단" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetGuildRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="비용을 0으로 두면 무료로 만듭니다. 정원을 줄여도 이미 들어온 단원은 그대로 두고 새 단원만 받지 않습니다." />
                       </StackPanel>
                     </HeaderedContentControl>
                   </StackPanel>
@@ -854,6 +1162,8 @@
                           <ComboBox x:Name="SetTheme" Width="150" HorizontalAlignment="Left" AutomationProperties.Name="색상 모드" />
                         </StackPanel>
                         <CheckBox x:Name="SetAutoStart" Content="매니저를 열 때 서버도 시작" />
+                        <CheckBox x:Name="SetRecover" Content="서버가 갑자기 꺼지면 다시 시작" Margin="0,8,0,0" ToolTip="매니저가 켜져 있는 동안에만 됩니다. 10분에 세 번까지 다시 시작합니다." />
+                        <CheckBox x:Name="SetNotifyReports" Content="새 신고를 Windows 알림으로 알리기" Margin="0,8,0,0" ToolTip="매니저가 켜져 있는 동안에만 됩니다. 알림을 누르면 신고 목록이 열립니다." />
                       </StackPanel>
                     </HeaderedContentControl>
                   </StackPanel>
