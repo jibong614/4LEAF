@@ -66,6 +66,15 @@ public sealed record CouponRow(AdminCoupon Coupon, DateTimeOffset Now)
     public override string ToString() => $"{Coupon.Code} {GiftText} {StateText}"; // 화면 낭독기가 읽는 이름
 }
 
+public sealed record AchievementRow(AdminAchievement Goal)
+{
+    public string GiftText => string.Join(", ", new[] { Goal.Gp > 0 ? $"{Goal.Gp:N0} GP" : "", Goal.Fp > 0 ? $"{Goal.Fp:N0} FP" : "" }.Where(x => x.Length > 0)) is { Length: > 0 } gift ? gift : "없음";
+    public string DoneText => $"{Goal.Done:N0}명";
+    public string StateText => Goal.On ? "사용" : "쉼";
+    public long SortKey => (long)Goal.Kind * 1_000_000 + Goal.Target;
+    public override string ToString() => $"{Goal.Name} {Goal.GoalText} {GiftText} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
 public sealed record GuildRow(AdminGuild Guild)
 {
     public string LeaderName => Guild.Members.Find(m => m.Leader)?.Name ?? "";

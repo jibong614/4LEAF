@@ -117,6 +117,7 @@ public partial class SkinWindow : ManagerWindow
     private protected override void ShowRewardEvents(Func<AdminRequest, Task<AdminResponse>> send) => new EventWindow(this, send).ShowDialog();
     private protected override void ShowGuilds(Func<AdminRequest, Task<AdminResponse>> send) => new GuildWindow(this, send).ShowDialog();
     private protected override void ShowCoupons(Func<AdminRequest, Task<AdminResponse>> send) => new CouponWindow(this, send).ShowDialog();
+    private protected override void ShowAchievements(Func<AdminRequest, Task<AdminResponse>> send) => new AchievementWindow(this, send).ShowDialog();
     private protected override bool GiveAll(Func<AdminRequest, Task<AdminResponse>> send)
     {
         var window = new GiftWindow(this, send);

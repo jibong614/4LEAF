@@ -962,6 +962,12 @@
                         <TextBlock Style="{StaticResource Hint}" Text="매달 1일에 지난달 1~3위에게 GP를 줍니다. 그때 서버가 꺼져 있었으면 다음에 켤 때 줍니다. 사람과 한 판만 세고, 한 계정은 한 번만 받습니다. GP를 모두 0으로 두면 보상을 끕니다." />
                       </StackPanel>
                     </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="도전 과제" Margin="0,0,0,24">
+                      <DockPanel>
+                        <Button x:Name="AchievementButton" DockPanel.Dock="Right" Content="목록 관리" Width="96" Margin="16,0,0,0" VerticalAlignment="Top" Click="Achievements_Click" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0" Text="'주사위 10승'처럼 오래 걸리는 목표를 이루면 GP·FP를 한 번 줍니다. 목록과 보상은 서버가 켜져 있을 때 바꾸며, [설정 저장] 없이 바로 적용됩니다." />
+                      </DockPanel>
+                    </HeaderedContentControl>
                   </StackPanel>
                 </Grid>
               </ScrollViewer>

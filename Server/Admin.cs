@@ -72,6 +72,7 @@ public sealed class LogBuffer(TextWriter inner, int capacity = 4000) : TextWrite
 ///   planStop minutes restart [text], cancelStop,
 ///   rewardEvents, addRewardEvent text [at] endAt [expTimes] [gpTimes] [fpTimes], deleteRewardEvent eventId (진행 중이면 끝낸다),
 ///   coupons, addCoupon text gp fp [maxUses] [days], deleteCoupon text,
+///   achievements, saveAchievement achievement (Id 가 0 이면 추가), deleteAchievement achievement,
 ///   plannedNotices, planNotice at [minutes = 되풀이 간격] text, deleteNotice noticeId,
 ///   deleteAccount account, suspend account [days] [text], unsuspend account, applySettings settings, backup, stop
 /// </summary>
@@ -305,6 +306,9 @@ public static partial class Program
             case "coupons" or "addCoupon" or "deleteCoupon":
                 return HandleCouponAdmin(req, repo);
 
+            case "achievements" or "saveAchievement" or "deleteAchievement":
+                return HandleAchievementAdmin(req, repo);
+
             case "plannedNotices" or "planNotice" or "deleteNotice":
                 return HandlePlannedNoticeAdmin(req, repo);
 
@@ -358,6 +362,7 @@ public static partial class Program
     internal static void ApplyLiveSettings(WorldState world, ServerConfig c)
     {
         world.Tuning = c.Tuning;
+        world.AchievementsOn = true;
         world.ShopPrices = c.ShopPrices;
         world.Operators = c.Operators;
         world.News = c.News;
@@ -507,6 +512,7 @@ public static partial class Program
             _ when m.Groups["up"].Success => "레벨업: " + G("up").Replace(" ", " → "),
             _ when m.Groups["coupon"].Success => "쿠폰 " + G("coupon"),
             _ when m.Groups["mission"].Success => "오늘의 임무: " + G("mission"),
+            _ when m.Groups["achievement"].Success => "도전 과제: " + G("achievement"),
             _ when m.Groups["rank"].Success => $"주사위 월간 순위 {G("rank")}위 ({G("rankMonth")})",
             _ when m.Groups["giftTo"].Success => $"{G("giftTo")} 님에게 선물함",
             _ when m.Groups["itemTo"].Success => $"{G("itemTo")} 님에게 아이템 선물: {Goods(G("itemToKey"))}",
@@ -521,7 +527,7 @@ public static partial class Program
         };
     }
 
-    [GeneratedRegex(@"^(?:Buy (?<buy>.+) \((?<buyAt>\w+)\)|Sell 0x(?<sell>[0-9A-F]{1,8}) \((?<sellAt>\w+)\)|Admin give 0x(?<give>[0-9A-F]{1,8})|Admin take 0x(?<take>[0-9A-F]{1,8})|Admin level (?<from>\d+) (?<to>\d+)|Level up (?<up>\d+ \d+)|Attendance (?<day>\S+)|Streak (?<streak>\d+)|Coupon (?<coupon>\S+)|Guild (?<guild>\S+)|Mission (?<mission>.+)|Dice rank (?<rankMonth>\d{4}-\d\d) (?<rank>\d)|Gift to (?<giftTo>.+)|Gift from (?<giftFrom>.+)|Item to (?<itemTo>.+) 0x(?<itemToKey>[0-9A-F]{1,8})|Item from (?<itemFrom>.+) 0x(?<itemFromKey>[0-9A-F]{1,8})|SessionTime \((?<time>\d{1,12})s\)|Speech #\d+ score (?<score>\d+)|D1 game room #\d+ \((?<secs>\d{1,12})s, \d+p\))$")]
+    [GeneratedRegex(@"^(?:Buy (?<buy>.+) \((?<buyAt>\w+)\)|Sell 0x(?<sell>[0-9A-F]{1,8}) \((?<sellAt>\w+)\)|Admin give 0x(?<give>[0-9A-F]{1,8})|Admin take 0x(?<take>[0-9A-F]{1,8})|Admin level (?<from>\d+) (?<to>\d+)|Level up (?<up>\d+ \d+)|Attendance (?<day>\S+)|Streak (?<streak>\d+)|Coupon (?<coupon>\S+)|Guild (?<guild>\S+)|Mission (?<mission>.+)|Achievement (?<achievement>.+)|Dice rank (?<rankMonth>\d{4}-\d\d) (?<rank>\d)|Gift to (?<giftTo>.+)|Gift from (?<giftFrom>.+)|Item to (?<itemTo>.+) 0x(?<itemToKey>[0-9A-F]{1,8})|Item from (?<itemFrom>.+) 0x(?<itemFromKey>[0-9A-F]{1,8})|SessionTime \((?<time>\d{1,12})s\)|Speech #\d+ score (?<score>\d+)|D1 game room #\d+ \((?<secs>\d{1,12})s, \d+p\))$")]
     private static partial Regex ReasonPattern();
 
     private static string SuspensionText(DateTimeOffset until)

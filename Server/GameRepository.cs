@@ -347,6 +347,24 @@ CREATE TABLE IF NOT EXISTS mission_progress (
     PRIMARY KEY (account_id, day, kind)
 );
 
+CREATE TABLE IF NOT EXISTS achievements (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind   INTEGER NOT NULL,
+    target INTEGER NOT NULL,
+    name   TEXT NOT NULL,
+    gp     INTEGER NOT NULL DEFAULT 0,
+    fp     INTEGER NOT NULL DEFAULT 0,
+    is_on  INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS achievement_done (
+    achievement_id INTEGER NOT NULL REFERENCES achievements(id) ON DELETE CASCADE,
+    account_id     TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    done_at        INTEGER NOT NULL,
+    PRIMARY KEY (achievement_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS ix_achievement_done_account ON achievement_done (account_id);
+
 CREATE TABLE IF NOT EXISTS gp_gifts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     day          TEXT NOT NULL,
@@ -485,6 +503,8 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "gender", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "last_attendance_kst", "TEXT");
         EnsureColumn("accounts", "attendance_streak", "INTEGER NOT NULL DEFAULT 0"); // last_attendance_kst 까지 이어진 날수
+        EnsureColumn("accounts", "attendance_days", "INTEGER NOT NULL DEFAULT 0"); // 지금까지 출석한 날수와 상점에서 산 수(도전 과제)
+        EnsureColumn("accounts", "purchases", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "last_visit_kst", "TEXT");
         // 이용 정지: 끝나는 시각(UTC 유닉스 초). NULL 이면 정지가 아니다
         EnsureColumn("accounts", "suspended_until", "INTEGER");
@@ -495,6 +515,7 @@ CREATE TABLE IF NOT EXISTS memos (
         // 보관 쪽지의 받는 계정. 바로 전한 쪽지와 이 기능이 없던 때의 쪽지는 NULL 이라 다시 전하지 않는다
         EnsureColumn("memos", "to_account", "TEXT COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE");
         EraseStoredSsn();
+        SeedAchievements();
     }
 
     /// <summary>

@@ -598,7 +598,7 @@ public static partial class Program
     private static List<string> D1HelpLines(uint chatOp)
     {
         if (chatOp == 5003)
-            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Append(LevelHelp).Append(MissionHelp).Append(GiftHelp).Append(ItemGiftHelp).Append(CouponHelp).Append(GuildHelp).Append(FriendHelp).Append(ReportHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
+            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Append(LevelHelp).Append(MissionHelp).Append(AchievementHelp).Append(GiftHelp).Append(ItemGiftHelp).Append(CouponHelp).Append(GuildHelp).Append(FriendHelp).Append(ReportHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
         List<string> lines =
         [
             "[도움말] 컴퓨터와 대전하는 방법",
@@ -611,6 +611,7 @@ public static partial class Program
         lines.AddRange(RecordHelp);
         lines.Add(LevelHelp);
         lines.Add(MissionHelp);
+        lines.Add(AchievementHelp);
         lines.Add(GiftHelp);
         lines.Add(ItemGiftHelp);
         lines.Add(CouponHelp);
@@ -1232,6 +1233,7 @@ public static partial class Program
             if (r.ExpAwards.Remove(session.SessionId, out int exp) && world.Repo is { } store)
                 session.Avatar = GiveExp(session, session.Avatar!, store, exp, world.Tuning); // 314 의 총 GP 에 레벨업 보상도 들어가게 먼저 준다
             if (r.MissionGames.Remove(session.SessionId, out var played)) StepDiceMissions(session, played, world);
+            CheckAchievements(session, world, DateTimeOffset.UtcNow);
             int slot = r.SlotOf(session.SessionId);
             if (slot >= 0 && r.Slots[slot] is { } sl) sl.Ready = false;
             var av = session.Avatar!;

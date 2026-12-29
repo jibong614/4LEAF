@@ -27,6 +27,7 @@ public static partial class Program
         "내 캐릭터를 클릭하면 방향을 바꿉니다.",
         LevelHelp,
         MissionHelp,
+        AchievementHelp,
         GiftHelp,
         ItemGiftHelp,
         CouponHelp,

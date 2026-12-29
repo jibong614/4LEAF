@@ -249,6 +249,8 @@ public sealed record AdminRequest(string Cmd)
     public long? EventId { get; init; }
     /// <summary>addCoupon: 받을 수 있는 인원. 없으면 제한이 없다.</summary>
     public int? MaxUses { get; init; }
+    /// <summary>saveAchievement: 저장할 값. deleteAchievement: 번호(Id)만 본다.</summary>
+    public AdminAchievement? Achievement { get; init; }
     /// <summary>planNotice: 처음 보낼 시각.</summary>
     public DateTimeOffset? At { get; init; }
     /// <summary>deleteNotice: 공지 예약 번호(AdminPlannedNotice.Id).</summary>
@@ -280,6 +282,7 @@ public sealed record AdminResponse(bool Ok)
     public List<AdminBlock>? Blocks { get; init; }
     public List<AdminPlannedNotice>? PlannedNotices { get; init; }
     public List<AdminCoupon>? Coupons { get; init; }
+    public List<AdminAchievement>? Achievements { get; init; }
     public List<AdminAction>? Actions { get; init; }
     public List<AdminGuild>? Guilds { get; init; }
     public List<AdminRewardEvent>? RewardEvents { get; init; }
@@ -437,7 +440,7 @@ public sealed record AdminAction(long Id, DateTimeOffset Time, string Cmd, strin
         ("kick", "접속 끊기", "sanction"), ("suspend", "이용 정지", "sanction"), ("unsuspend", "정지 해제", "sanction"), ("mute", "대화 금지", "sanction"), ("unmute", "금지 해제", "sanction"),
         ("blockAddress", "주소 차단", "sanction"), ("unblockAddress", "차단 해제", "sanction"), ("closeReport", "신고 처리", "sanction"), ("reopenReport", "신고 다시 열기", "sanction"),
         ("renameRoom", "방 제목 변경", "sanction"), ("clearRoomPassword", "방 비밀번호 풀기", "sanction"),
-        ("giveAll", "전체 지급", "reward"), ("addCoupon", "쿠폰 만들기", "reward"), ("deleteCoupon", "쿠폰 삭제", "reward"), ("addRewardEvent", "이벤트 정하기", "reward"), ("deleteRewardEvent", "이벤트 종료·삭제", "reward"),
+        ("giveAll", "전체 지급", "reward"), ("addCoupon", "쿠폰 만들기", "reward"), ("deleteCoupon", "쿠폰 삭제", "reward"), ("saveAchievement", "도전 과제 저장", "reward"), ("deleteAchievement", "도전 과제 삭제", "reward"), ("addRewardEvent", "이벤트 정하기", "reward"), ("deleteRewardEvent", "이벤트 종료·삭제", "reward"),
         ("notice", "공지", "notice"), ("planNotice", "공지 예약", "notice"), ("deleteNotice", "공지 예약 삭제", "notice"),
         ("applySettings", "설정 변경", "server"), ("planStop", "점검 예고", "server"), ("cancelStop", "예고 취소", "server"), ("backup", "백업", "server"), ("stop", "서버 중지", "server"),
     ];
@@ -475,6 +478,26 @@ public sealed record AdminCoupon(string Code, long Gp, int Fp, int MaxUses, int 
     public static string Normalize(string code) => string.Concat(code.Where(c => !char.IsWhiteSpace(c) && c != '-')).ToUpperInvariant();
 
     public CouponState State(DateTimeOffset now) => ExpiresAt <= now ? CouponState.Expired : MaxUses > 0 && Used >= MaxUses ? CouponState.UsedUp : CouponState.Open;
+}
+
+/// <summary>도전 과제의 종류. 값은 DB 에 남으므로 바꾸지 않는다. 나오는 차례이기도 하다.</summary>
+public enum AchievementKind { DiceWin = 1, DicePeopleWin = 2, DiceGame = 3, Attend = 4, PlayHours = 5, Level = 6, Buy = 7 }
+
+/// <summary>도전 과제. On 이 false 면 쉬는 중이라 이용자에게 보이지 않는다. Done 은 이룬 계정 수다.</summary>
+public sealed record AdminAchievement(long Id, AchievementKind Kind, int Target, string Name, long Gp, int Fp, bool On = true, int Done = 0)
+{
+    public const int MaxName = 20, MaxCount = 60;
+
+    public static readonly (AchievementKind Kind, string Label, string Unit)[] Kinds =
+    [
+        (AchievementKind.DiceWin, "주사위 이기기", "번"), (AchievementKind.DicePeopleWin, "사람에게 주사위 이기기", "번"), (AchievementKind.DiceGame, "주사위 하기", "판"),
+        (AchievementKind.Attend, "출석", "일"), (AchievementKind.PlayHours, "접속", "시간"), (AchievementKind.Level, "레벨", ""), (AchievementKind.Buy, "상점에서 사기", "개"),
+    ];
+
+    private (AchievementKind Kind, string Label, string Unit) Info => Kinds.FirstOrDefault(k => k.Kind == Kind);
+    [JsonIgnore] public int MaxTarget => Kind == AchievementKind.Level ? 255 : 100_000;
+    [JsonIgnore] public string GoalText => $"{Info.Label} {Target:N0}{Info.Unit}";
+    public string ProgressText(long amount) => $"{Info.Label} {Math.Min(amount, Target):N0}/{Target:N0}{Info.Unit}";
 }
 
 public enum PlannedNoticeState { Waiting, Sent, Missed }

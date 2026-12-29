@@ -227,13 +227,14 @@ public static partial class Program
         session.Avatar = SyncBagAndEquipBlobs(av with { Gp = newGp, Fp = newFp }, repo);
         Console.WriteLine($"    -> {k} Buy OK: key=0x{key:X} '{name}' {price}GP slot={slot} newGP={newGp}");
 
-        bool mission = StepMission(session, world, MissionKind.Buy, DateTimeOffset.UtcNow);
-        newGp = session.Avatar.Gp; // 임무로 받은 GP 까지 상점 화면에 보이게
+        repo.AddPurchase(av.AccountId);
+        bool told = StepMission(session, world, MissionKind.Buy, DateTimeOffset.UtcNow) | CheckAchievements(session, world, DateTimeOffset.UtcNow);
+        newGp = session.Avatar.Gp; // 임무와 도전 과제로 받은 GP 까지 상점 화면에 보이게
         byte[] pkt = IsDressLayout(k)
             ? Pw(9).U32(key).U32(price).U32(newGp).U8(slot).ToArray()
             : Pw(10).U32(newGp).U32(key).U32(price).U8(slot).ToArray();
         await SendPacketAsync(session, 10, pkt);
-        if (mission) await ShowRewardsAsync(session, world);
+        if (told) await ShowRewardsAsync(session, world);
     }
 
     private static async Task ShopSellAsync(ClientSession session, ShopKind k, byte slot, GameRepository repo, WorldState world, Func<ShopErr, Task> err)

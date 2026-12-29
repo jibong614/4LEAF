@@ -35,6 +35,7 @@
 - [Gifts.cs](Gifts.cs): GP 선물하기 `/송금`
 - [ItemGifts.cs](ItemGifts.cs): 가방의 옷과 카드 선물하기 `/아이템선물`
 - [Missions.cs](Missions.cs): 오늘의 임무와 `/임무`
+- [Achievements.cs](Achievements.cs): 도전 과제와 `/도전`
 - [Friends.cs](Friends.cs): 친구 목록과 접속 알림 `/친구…`, 쪽지·귓속말 `/수신거부`
 - [Guilds.cs](Guilds.cs): 기사단과 채팅 명령 `/기사단…`, 단원 대화 `/단`
 - [GuildRanks.cs](GuildRanks.cs): 기사단 순위 `/기사단순위`

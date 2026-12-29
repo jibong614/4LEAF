@@ -74,7 +74,7 @@ public sealed partial class GameRepository
         // 이 기능이 없을 때 어제 출석한 계정은 0 으로 남아 있으므로 어제를 1일로 본다
         int streak = last == DayBefore(day) ? Math.Max(1, Convert.ToInt32(account["attendance_streak"])) + 1 : 1;
         // FP 를 주지 않거나 상한이라 못 주는 날도 출석으로 적는다(출석 경험치를 두 번 주지 않게)
-        _db.Execute("UPDATE accounts SET last_attendance_kst = ?, attendance_streak = ? WHERE id = ?;", day, streak, av.AccountId);
+        _db.Execute("UPDATE accounts SET last_attendance_kst = ?, attendance_streak = ?, attendance_days = attendance_days + 1 WHERE id = ?;", day, streak, av.AccountId);
         (now, int paid) = AwardPointsCore(now, 0, fp, $"Attendance {day}");
         if (!tuning.HasStreakBonus || streak % tuning.StreakDays != 0) return new(now, paid, streak);
         uint before = now.Gp;

@@ -59,6 +59,7 @@ public sealed class ClientSession
     internal int UnseenLevel;                     // 올랐지만 아직 알리지 않은 레벨(0 = 없음)과 그 보상 GP
     internal long UnseenLevelGp;
     internal ConcurrentQueue<string> UnseenMissions { get; } = new(); // 마쳤지만 아직 알리지 않은 임무
+    internal ConcurrentQueue<string> UnseenAchievements { get; } = new(); // 이뤘지만 아직 알리지 않은 도전 과제
     internal int ExpMinutes;                      // 이번 접속에서 경험치를 준 시간(분)
     internal string? WeatherTown { get; set; }    // 운영자 날씨 창이 마지막으로 조회한 마을 = 창에서 고른 마을
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
@@ -120,6 +121,7 @@ public sealed class WorldState
     // 관리 프로그램에서 실행 중에 바꿀 수 있는 값 (ApplyLiveSettings)
     internal volatile WordFilter Words = new([]);
     public volatile ServerTuning Tuning = ServerTuning.Defaults with { StreakGp = 0, StreakFp = 0, MissionCount = 0 }; // 출석 FP 처럼 설정을 적용해야 켜진다
+    internal volatile bool AchievementsOn;       // 설정을 적용해야 켜진다. 목록은 DB 에 있다
     public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; set; } = ServerConfig.DefaultNews;
     public string MapNotice { get; set; } = ServerConfig.DefaultMapNotice;
@@ -353,6 +355,7 @@ public static partial class Program
                         // Region 계열(WorldMap/MainStreet/EventHall/Office/ChatRegion*/D1Region): 서버가 초기 상태를 먼저 보낸다
                         if (arg == 10 && GetRegionKind(session.CurrentAgent) != RegionKind.None)
                         {
+                            CheckAchievements(session, world, DateTimeOffset.UtcNow);
                             await RegionOnCh10OpenAsync(session, world);
                             if (!session.MemosDelivered) TellFriendsOnline(session, world);
                             await DeliverKeptMemosAsync(session, repo);

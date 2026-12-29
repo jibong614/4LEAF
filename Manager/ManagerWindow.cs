@@ -56,6 +56,7 @@ public abstract class ManagerWindow : Window
     private Button RestartButton => Part<Button>();
     private Button GiveAllButton => Part<Button>();
     private Button CouponButton => Part<Button>();
+    private Button AchievementButton => Part<Button>();
     private Button GuildButton => Part<Button>();
     private Button RewardEventButton => Part<Button>();
     private FrameworkElement StopPlanForm => Part<FrameworkElement>();
@@ -478,6 +479,7 @@ public abstract class ManagerWindow : Window
     private protected abstract void ShowRewardEvents(Func<AdminRequest, Task<AdminResponse>> send);
     private protected abstract void ShowGuilds(Func<AdminRequest, Task<AdminResponse>> send);
     private protected abstract void ShowCoupons(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowAchievements(Func<AdminRequest, Task<AdminResponse>> send);
     private protected abstract bool GiveAll(Func<AdminRequest, Task<AdminResponse>> send);
 
     /// <summary>아바타의 가방 창을 연다.</summary>
@@ -511,7 +513,7 @@ public abstract class ManagerWindow : Window
         StopButton.IsEnabled = running || _server.RecoveryPending;
         RestartButton.IsEnabled = running;
         GameButton.IsEnabled = !_server.Busy;
-        StopPlanButton.IsEnabled = GiveAllButton.IsEnabled = CouponButton.IsEnabled = GuildButton.IsEnabled = RewardEventButton.IsEnabled = UserBlockButton.IsEnabled = running;
+        StopPlanButton.IsEnabled = GiveAllButton.IsEnabled = CouponButton.IsEnabled = AchievementButton.IsEnabled = GuildButton.IsEnabled = RewardEventButton.IsEnabled = UserBlockButton.IsEnabled = running;
         StopPlanForm.Visibility = snap?.StopAt is null ? Visibility.Visible : Visibility.Collapsed;
         StopPlanActive.Visibility = snap?.StopAt is null ? Visibility.Collapsed : Visibility.Visible;
         if (snap?.StopAt is { } stopAt)
@@ -1042,6 +1044,7 @@ public abstract class ManagerWindow : Window
     protected void RewardEvents_Click(object sender, RoutedEventArgs e) => ShowRewardEvents(r => _server.SendAsync(r));
     protected void Guilds_Click(object sender, RoutedEventArgs e) => ShowGuilds(r => _server.SendAsync(r));
     protected void Coupons_Click(object sender, RoutedEventArgs e) => ShowCoupons(r => _server.SendAsync(r));
+    protected void Achievements_Click(object sender, RoutedEventArgs e) => ShowAchievements(r => _server.SendAsync(r));
 
     protected async void GiveAll_Click(object sender, RoutedEventArgs e)
     {
