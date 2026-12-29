@@ -186,7 +186,8 @@ public static partial class SelfTest
         await b.Say("/정답은 뭘까");
         Assert(await b.Line("/정답은") == "/정답은 뭘까", "quiz: other words are chat");
         await b.Say("/정답 가 나");
-        Assert(await b.Line("[퀴즈]") == "[퀴즈] 정답입니다! 500 GP를 받았습니다." && world.Quiz is null, "quiz: /정답");
+        // 앞에서 보낸 "보리 님이 맞혔습니다"가 늦게 올 수 있어 머리말만으로 기다리지 않는다
+        Assert(await b.Line("[퀴즈] 정답") == "[퀴즈] 정답입니다! 500 GP를 받았습니다." && world.Quiz is null, "quiz: /정답");
         Assert((await rig.Do(new("askQuiz") { Quiz = first })) is { Ok: true, Message: "2명에게 문제를 냈습니다: 대한민국의 수도는?" } && world.Quiz!.Id == first.Id, "quiz: the operator asks now");
         Assert((await rig.Do(new("deleteQuiz") { Quiz = first })).Ok && (await rig.Do(new("quizzes"))).Quizzes!.Count == 2 && Answer(b, "부산", 0) == "[퀴즈] 정답이 아닙니다.", "quiz: deleting does not stop a running one");
         Console.WriteLine("[PASS] 67. Quiz: schedule, order, first answer wins, daily limit, time over, chat command, admin");
