@@ -8,7 +8,6 @@ public static partial class Program
 {
     internal const int MaxReportsPerHour = 5; // 한 계정이 한 시간에 할 수 있는 신고
     private const string ReportCommand = "/신고";
-    private const string ReportHelp = "/신고 이름 내용 을 입력하면 운영자에게 알립니다.";
 
     /// <summary>
     /// 신고 명령이면 처리하고 true. RefuseTextAsync 가 부르므로 대부분의 채팅 칸에서 저절로 된다.

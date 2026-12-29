@@ -14,7 +14,6 @@ internal sealed record GuildReply(string Answer, long Guild = 0, string? Say = n
 /// </summary>
 public static partial class Program
 {
-    private const string GuildHelp = "/기사단 을 입력하면 기사단과 명령을 봅니다.";
     internal const string GuildUsage = "/기사단목록 , /기사단순위\n/기사단신청 기사단 , /기사단만들기 이름\n/기사단초대 이름 , /기사단추방 이름\n/기사단수락 이름 , /기사단거절 이름\n/기사단위임 이름 , /기사단탈퇴\n/기사단해산 기사단\n/단 글 : 단원끼리 대화";
     internal const int MaxGuildNameBytes = 20;
 

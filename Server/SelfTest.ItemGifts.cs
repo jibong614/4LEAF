@@ -130,7 +130,7 @@ public static partial class SelfTest
             for (int i = 1; i < Program.BagSlots; i++) Give("narae", shared, i);
             (narae, _) = await Enter("narae");
             await Go(narae, "/WorldMap");
-            Assert((await Notice(narae)).StartsWith("아이템 선물|가방에 자리가 없어 선물 1개를"), "item gifts: no room");
+            Assert((await Notice(narae)).StartsWith("아이템 선물|가방에 자리가 없어 받을 아이템 1개를"), "item gifts: no room");
             await Leave("narae", narae);
             repo.RemoveAvatarItemById(Program.LoadBag(Av("narae").Id, repo)[7]!.Id);
             repo.DeleteAccount("sol");

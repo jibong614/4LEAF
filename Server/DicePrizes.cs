@@ -52,7 +52,7 @@ public static partial class Program
     {
         if (!session.PrizesWaiting || session.Avatar is not { } av || world.Repo is not { } repo) return [];
         session.PrizesWaiting = false;
-        return repo.TakeUntoldDicePrizes(av.Id).ConvertAll(p => PrizeText(p.Month, p.Rank, p.Gp));
+        return [.. repo.TakeUntoldDicePrizes(av.Id).Select(p => PrizeText(p.Month, p.Rank, p.Gp)), .. repo.TakeUntoldTournamentPrizes(av.Id).Select(p => TournamentPrizeText(p.Name, p.Place, p.Gp))];
     }
 
     /// <summary>"/순위 이번달" 아래에 붙이는 보상 안내. 보상을 쓰지 않으면 비어 있다.</summary>

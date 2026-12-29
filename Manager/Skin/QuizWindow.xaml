@@ -1,0 +1,43 @@
+<Window x:Class="FourLeafManager.Skin.QuizWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="퀴즈 문제" Width="780" Height="600" MinWidth="700" MinHeight="460" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Editor}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel Margin="18,14,18,16">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Content="닫기" Width="84" IsCancel="True" Margin="8,0,0,0" AutomationProperties.Name="퀴즈 창 닫기" />
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" MinHeight="34" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <HeaderedContentControl x:Name="FormPanel" DockPanel.Dock="Bottom" Style="{StaticResource Dialog}" Header="새 문제" Margin="0,18,0,0">
+      <StackPanel>
+        <DockPanel>
+          <TextBlock Text="문제" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <TextBox x:Name="QuestionBox" MaxLength="100" TextChanged="Input_TextChanged" AutomationProperties.Name="퀴즈 문제" />
+        </DockPanel>
+        <DockPanel Margin="0,8,0,0">
+          <TextBlock Text="답" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <CheckBox x:Name="OnBox" DockPanel.Dock="Right" Content="사용" IsChecked="True" VerticalAlignment="Center" Margin="20,0,0,0" ToolTip="끄면 저절로 내지 않습니다." />
+          <TextBox x:Name="AnswersBox" MaxLength="100" TextChanged="Input_TextChanged" AutomationProperties.Name="퀴즈 답" ToolTip="답이 여럿이면 쉼표로 나눕니다. 예: 서울, 서울시" />
+        </DockPanel>
+        <DockPanel Margin="0,10,0,0">
+          <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="추가" Style="{StaticResource Main}" Width="84" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Save_Click" />
+          <Button x:Name="DeleteButton" DockPanel.Dock="Right" Content="삭제" Width="84" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Delete_Click" />
+          <Button x:Name="AskButton" DockPanel.Dock="Right" Content="지금 내기" Width="84" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Ask_Click" ToolTip="고른 문제를 접속자의 채팅 칸에 바로 냅니다." />
+          <Button x:Name="NewButton" DockPanel.Dock="Right" Content="새로 쓰기" Width="84" Margin="14,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="New_Click" ToolTip="고른 줄을 풀고 새로 씁니다." />
+          <TextBlock Style="{StaticResource Hint}" Margin="0" Text="답이 여럿이면 쉼표로 나눕니다. 첫 답을 정답으로 알립니다. 빈칸과 대소문자는 가리지 않습니다." />
+        </DockPanel>
+      </StackPanel>
+    </HeaderedContentControl>
+    <HeaderedContentControl Style="{StaticResource Dialog}" Header="문제 목록">
+      <DataGrid x:Name="QuizGrid" SelectionChanged="Grid_SelectionChanged" AutomationProperties.Name="퀴즈 문제 목록">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="문제" Binding="{Binding Quiz.Question}" Width="*" MinWidth="200" ElementStyle="{StaticResource Trim}" />
+          <DataGridTextColumn Header="답" Binding="{Binding Quiz.Answers}" Width="180" ElementStyle="{StaticResource Trim}" />
+          <DataGridTextColumn Header="마지막으로 낸 때" Binding="{Binding LastText}" SortMemberPath="Quiz.LastAt" Width="120" />
+          <DataGridTextColumn Header="상태" Binding="{Binding StateText}" Width="92" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </HeaderedContentControl>
+  </DockPanel>
+</Window>

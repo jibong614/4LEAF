@@ -7,6 +7,9 @@
 !.dockerignore
 !README.md
 !docs/
+!.github/
+.github/*
+!.github/workflows/
 !Installer/
 !Launcher/
 !Manager/

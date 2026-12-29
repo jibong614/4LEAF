@@ -51,7 +51,7 @@ public static partial class Program
     /// <summary>출석 안내에 붙일 한 줄. 오늘의 임무 안내와 하루씩 번갈아 나온다. 알릴 것이 없으면 null.</summary>
     private static string? DailyHint(ClientSession session, WorldState world, DateTimeOffset now)
     {
-        string? mission = MissionsOf(KstDay(now), world.Tuning).Count > 0 ? "오늘의 임무는 채팅 칸에 /임무 를 입력하면 봅니다." : null;
+        string? mission = MissionsOf(KstDay(now), world.Tuning).Count > 0 ? "채팅 칸에 /임무 나 /도움말 을 입력해 보세요." : null;
         bool turn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(9)).Date).DayNumber % 2 == 0;
         if (mission is not null && !turn) return mission;
         if (!world.AchievementsOn || session.AccountId is not { } account || world.Repo is not { } repo) return mission;

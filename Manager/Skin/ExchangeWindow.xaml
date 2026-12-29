@@ -1,0 +1,56 @@
+<Window x:Class="FourLeafManager.Skin.ExchangeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FP 교환소" Width="780" Height="620" MinWidth="700" MinHeight="480" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Editor}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel Margin="18,14,18,16">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Content="닫기" Width="84" IsCancel="True" Margin="8,0,0,0" AutomationProperties.Name="교환소 창 닫기" />
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" MinHeight="34" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <HeaderedContentControl x:Name="FormPanel" DockPanel.Dock="Bottom" Style="{StaticResource Dialog}" Header="새 상품" Margin="0,18,0,0">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="줄 것" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <ComboBox x:Name="KindBox" Width="90" SelectedIndex="0" SelectionChanged="Kind_SelectionChanged" AutomationProperties.Name="상품 종류">
+            <ComboBoxItem Content="GP" />
+            <ComboBoxItem Content="아이템" />
+          </ComboBox>
+          <TextBox x:Name="GpBox" Width="110" Margin="8,0,0,0" MaxLength="10" TextChanged="Input_TextChanged" AutomationProperties.Name="줄 GP" />
+          <StackPanel x:Name="ItemPanel" Orientation="Horizontal" Visibility="Collapsed">
+            <TextBlock Text="찾기" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="20,0,8,0" />
+            <TextBox x:Name="Search" Width="110" TextChanged="Search_TextChanged" AutomationProperties.Name="아이템 찾기" ToolTip="이름, 종류, 상점으로 찾습니다." />
+            <ComboBox x:Name="ItemBox" Width="270" Margin="8,0,0,0" DisplayMemberPath="Label" SelectionChanged="Item_SelectionChanged" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="줄 아이템" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+          <TextBlock Text="값" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <TextBox x:Name="FpBox" Width="90" MaxLength="6" TextChanged="Input_TextChanged" AutomationProperties.Name="상품 값 FP" />
+          <TextBlock Text="FP" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock Text="하루" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="24,0,8,0" />
+          <TextBox x:Name="DailyBox" Width="56" Text="1" MaxLength="3" TextChanged="Input_TextChanged" AutomationProperties.Name="하루 횟수" ToolTip="한 계정이 하루에 바꿀 수 있는 횟수입니다. 0이면 제한이 없습니다." />
+          <TextBlock Text="번까지" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <CheckBox x:Name="OnBox" Content="사용" IsChecked="True" VerticalAlignment="Center" Margin="24,0,0,0" ToolTip="끄면 이용자에게 보이지 않습니다." />
+        </StackPanel>
+        <DockPanel Margin="0,10,0,0">
+          <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="추가" Style="{StaticResource Main}" Width="84" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Save_Click" />
+          <Button x:Name="DeleteButton" DockPanel.Dock="Right" Content="삭제" Width="84" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Delete_Click" />
+          <Button x:Name="NewButton" DockPanel.Dock="Right" Content="새로 쓰기" Width="84" Margin="14,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="New_Click" ToolTip="고른 줄을 풀고 새로 씁니다." />
+          <TextBlock Style="{StaticResource Hint}" Margin="0" Text="이용자가 채팅 칸에 /교환 을 입력하면 목록이 나오고, 번호를 두 번 입력하면 바꿉니다. 아이템은 다음에 접속할 때 가방에 들어갑니다. 하루 횟수를 0으로 두면 제한이 없습니다." />
+        </DockPanel>
+      </StackPanel>
+    </HeaderedContentControl>
+    <HeaderedContentControl Style="{StaticResource Dialog}" Header="상품 목록">
+      <DataGrid x:Name="GoodsGrid" SelectionChanged="Grid_SelectionChanged" AutomationProperties.Name="교환소 상품 목록">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="상품" Binding="{Binding Goods.Name}" Width="*" MinWidth="160" ElementStyle="{StaticResource Trim}" />
+          <DataGridTextColumn Header="값" Binding="{Binding FpText}" SortMemberPath="Goods.Fp" Width="100" />
+          <DataGridTextColumn Header="하루 횟수" Binding="{Binding DailyText}" SortMemberPath="Goods.Daily" Width="96" />
+          <DataGridTextColumn Header="바꾼 횟수" Binding="{Binding TradedText}" SortMemberPath="Goods.Traded" Width="96" />
+          <DataGridTextColumn Header="상태" Binding="{Binding StateText}" Width="70" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </HeaderedContentControl>
+  </DockPanel>
+</Window>

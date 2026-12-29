@@ -89,6 +89,10 @@ public static partial class Program
         => world.ShopPrices.TryGetValue(key, out var price) ? price :
             item is not null ? PriceOf(item, tuning) : card is not null ? PriceOf(card, tuning) : 0;
 
+    /// <summary>할인을 넣은 사는 값.</summary>
+    private static uint ShopBuyPrice(WorldState world, ServerTuning tuning, ShopKind shop, uint key, CatalogItem? item, CatalogCard? card)
+        => SalePrice(ShopPrice(world, tuning, key, item, card), SalePercent(world, shop, DateTimeOffset.UtcNow), tuning);
+
     /// <summary>Ch10 OpenAck 후: 사용자 목록, 입장 알림, 채널 정보.</summary>
     internal static async Task ShopOnCh10OpenAsync(ClientSession session, WorldState world)
     {
@@ -103,6 +107,7 @@ public static partial class Program
         await SendPacketAsync(session, 10, Pw(dress ? 13u : 12u).U8(session.LocalChannel).ToArray());
         await SendPacketAsync(session, 10, ChannelCounts(world, session.CurrentAgent));
         await UpdateCountsAsync(world, session.CurrentAgent, session.SessionId);
+        TellSale(session, k, world);
     }
 
     private static async Task HandleShopPacketAsync(ClientSession session, byte[] p, GameRepository repo, WorldState world)
@@ -164,7 +169,7 @@ public static partial class Program
                 uint key = Key();
                 if (!world.Catalog.TryGetByKey(key, out var item, out var card)) { await Err(ShopErr.NotExist); break; }
                 if (!ShopSells(k, world.Catalog, item, card)) { await Err(ShopErr.NotHandled); break; }
-                uint price = ShopPrice(world, world.Tuning, key, item, card);
+                uint price = ShopBuyPrice(world, world.Tuning, k, key, item, card);
                 var w = Pw(dress ? 7u : 8u).U32(key).U32(price).U32(ShopStock);
                 if (dress) w.U8(0); // soldOut
                 await SendPacketAsync(session, 10, w.ToArray());
@@ -218,7 +223,7 @@ public static partial class Program
         var rules = world.Tuning;
         if (card is not null && bag.Count(b => b?.ItemId == key) >= rules.ShopSameCardLimit) { await err(ShopErr.TooMany); return; }
 
-        uint price = ShopPrice(world, rules, key, item, card);
+        uint price = ShopBuyPrice(world, rules, k, key, item, card);
         string name = item?.Name ?? card!.Name;
         var (ok, newGp, newFp) = repo.BuyItem(av, key, slot, price, $"Buy {name} ({k})");
         if (!ok) { await err(ShopErr.NoGp); return; }

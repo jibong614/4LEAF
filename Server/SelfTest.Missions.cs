@@ -87,7 +87,7 @@ public static partial class SelfTest
             }
             var me = world.Sessions.Values.Single(x => x.AccountId == "sol");
             await Go("/WorldMap");
-            Assert(await Notice() is ("출석 보상", var hello) && hello.EndsWith("/임무 를 입력하면 봅니다."), "missions: mentioned with the attendance notice");
+            Assert(await Notice() is ("출석 보상", var hello) && hello.EndsWith("/임무 나 /도움말 을 입력해 보세요."), "missions: mentioned with the attendance notice");
             await Go("/WorldMap/MainStreet");
             Assert(await Ask() is var text && text.Contains("\n30분 접속하기 : 0/30\n주사위의 잔영 2판 하기 : 0/2\n주사위의 잔영 1번 이기기 : 0/1\n사람과 주사위 1판 하기 : 0/1\n상점에서 1개 사기 : 0/1\n서로 다른 곳 3곳 가기 : 1/3\n하나 마칠 때마다 200 GP, 경험치 50\n모두 마치면 300 GP를"), $"missions: /임무 ({text})");
 

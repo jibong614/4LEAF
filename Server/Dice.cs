@@ -11,6 +11,7 @@ public sealed class D1Slot
     public byte Team { get; set; }
     public byte[] Cards { get; } = new byte[4];
     public ushort Cost { get; set; }
+    public int Stage { get; set; }                           // 봇: 단계별 도전의 상대면 그 단계
     public int MatchedCost { get; set; }                     // 봇: 자동 난이도로 맞춘 사람들의 평균 소환 수치(0 = 아직 안 맞춤)
     public bool ChatBanned { get; set; }
 }
@@ -50,6 +51,7 @@ public sealed class D1Room
     public Dictionary<int, (uint Gp, int Fp)> Awards { get; } = new(); // 3013 시점에 확정
     public Dictionary<int, int> ExpAwards { get; } = new(); // 전적에 넣는 판의 경험치
     internal Dictionary<int, DiceResult> MissionGames { get; } = new(); // 대기실로 돌아올 때 임무에 셀 결과
+    public int LadderStage { get; set; }                      // 이 판이 단계별 도전이면 그 단계
     public byte[] TeamAtStart { get; set; } = [];             // gameIdx → 팀
     public DateTimeOffset? InputDeadline { get; set; }       // 이때까지 입력이 없으면 3006(자동 진행)
     public int TurnIdx { get; set; } = -1;                   // 마지막 3004 val = 그때 차례인 참가자의 gameIdx (Dice.dll 410271F0)
@@ -397,6 +399,7 @@ public static partial class Program
                     break;
                 }
                 // 클라는 모르는 슬래시 명령을 일반 채팅으로 보낸다(4Leaf.dll 400A7240) → /봇 은 서버 명령
+                if (LadderJoin(text)) { await LadderJoinAsync(session, r, isHost, world); break; }
                 if (D1BotCommand(text) is { } add) { await D1BotCommandAsync(session, r, add, isHost, world); break; }
                 if (await PersonalCommandAsync(session, text, world)) break;
                 if (me.ChatBanned) { await Err(10); break; }
@@ -533,8 +536,8 @@ public static partial class Program
         {
             for (int i = 0; i < r.Slots.Length; i++)
             {
-                if (r.Slots[i] is not { S.IsBot: true }) continue;
-                if (D1PickBotDeck(world, limit) is not { } deck)
+                if (r.Slots[i] is not { S.IsBot: true } bot) continue;
+                if ((bot.Stage > 0 ? D1PickBotDeck(world, limit, LadderCost(bot.Stage, world.Tuning), full: true) : D1PickBotDeck(world, limit)) is not { } deck)
                 {
                     await D1NoticeAsync(session, NoBotDeck);
                     return;
@@ -599,26 +602,19 @@ public static partial class Program
     private static List<string> D1HelpLines(uint chatOp)
     {
         if (chatOp == 5003)
-            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Append(LevelHelp).Append(MissionHelp).Append(AchievementHelp).Append(GiftHelp).Append(ItemGiftHelp).Append(CouponHelp).Append(GuildHelp).Append(FriendHelp).Append(ReportHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
+            return ["[도움말] 게임 중에는 / 대신 !를 씁니다.", .. RecordHelp.Concat(CommonHelp).Select(line => line.Replace('/', '!')), HelpPrivacyNotice];
         List<string> lines =
         [
             "[도움말] 컴퓨터와 대전하는 방법",
             "방장이 대기실 채팅에 /봇 추가를 입력하면 컴퓨터가 참가합니다.",
             "대기실에서 방장이 /랜덤맵을 입력하면 같은 난이도의 다른 맵을 고릅니다.",
             "게임을 시작하려면 START를 누르세요.",
-            "/봇 빼기로 마지막에 추가한 컴퓨터를 내보냅니다."
+            "/봇 빼기로 마지막에 추가한 컴퓨터를 내보냅니다.",
+            LadderHelp
         ];
         if (chatOp == 308) lines.Add("/재산 입력 시 보유 GP와 FP를 확인합니다.");
         lines.AddRange(RecordHelp);
-        lines.Add(LevelHelp);
-        lines.Add(MissionHelp);
-        lines.Add(AchievementHelp);
-        lines.Add(GiftHelp);
-        lines.Add(ItemGiftHelp);
-        lines.Add(CouponHelp);
-        lines.Add(GuildHelp);
-        lines.Add(FriendHelp);
-        lines.Add(ReportHelp);
+        lines.AddRange(CommonHelp);
         lines.Add("게임 중에는 / 대신 !를 씁니다. 예: !순위");
         lines.Add(HelpPrivacyNotice);
         return lines;
@@ -687,7 +683,7 @@ public static partial class Program
             if (r.Playing || D1HumanDeckCost(r) is not { } match) return;
             for (int i = 0; i < r.Slots.Length; i++)
             {
-                if (r.Slots[i] is not { S.IsBot: true } sl || sl.MatchedCost == match) continue;
+                if (r.Slots[i] is not { S.IsBot: true, Stage: 0 } sl || sl.MatchedCost == match) continue;
                 if (D1PickBotDeck(world, r.Limit, match) is not { } deck) continue;
                 Array.Clear(sl.Cards);
                 deck.Cards.CopyTo(sl.Cards, 0);
@@ -699,7 +695,7 @@ public static partial class Program
         finally { r.Lock.Release(); }
     }
 
-    private static (byte[] Cards, ushort Cost)? D1PickBotDeck(WorldState world, byte limit, int? match = null)
+    private static (byte[] Cards, ushort Cost)? D1PickBotDeck(WorldState world, byte limit, int? match = null, bool full = false)
     {
         var pool = world.Catalog.AllCards.Where(c => c.ChrId != 0 && c.Summon > 0)
             .OrderBy(c => c.Summon).DistinctBy(c => c.ChrId).ToArray();
@@ -708,7 +704,7 @@ public static partial class Program
         // 자동 난이도는 사람들의 평균을 목표로 삼는다. 아직 아무도 카드를 고르지 않았으면 설정한 목표를 쓴다.
         int target = match ?? world.D1BotTargetCost;
         int cap = limit >= 9 ? target : Math.Min(limit * 50, target);
-        int percent = world.D1BotDifficulty switch { 0 => 60, 1 => 80, _ => 100 };
+        int percent = full ? 100 : world.D1BotDifficulty switch { 0 => 60, 1 => 80, _ => 100 };
         // 낮은 난이도에서 가장 저렴한 카드도 못 고르면 방 한도 안에서 한 장은 허용한다.
         int max = Math.Min(cap, Math.Max(pool.Min(c => (int)c.Summon), cap * percent / 100));
         if (max <= 0) return null;
@@ -724,7 +720,7 @@ public static partial class Program
                 if (decks[n, cost] is null && decks[n - 1, cost - card.Summon] is { } prev)
                     decks[n, cost] = [.. prev, card.ChrId];
             }
-            if (decks[4, max] is { } full) return (full, (ushort)max);
+            if (decks[4, max] is { } exact) return (exact, (ushort)max);
         }
         // 목표 합계에 가장 가까운 조합을 고르고, 동점이면 카드 수가 많은 쪽을 쓴다.
         for (int cost = max; cost > 0; cost--)
@@ -756,7 +752,11 @@ public static partial class Program
         }
         int n = 1;
         while (r.Slots.Any(x => x is not null && x.S.Avatar?.Name == $"컴퓨터{n}")) n++;
-        string name = $"컴퓨터{n}";
+        await D1AddBotAsync(r, slot, $"컴퓨터{n}", deck, match ?? 0, 0, world);
+    }
+
+    private static async Task D1AddBotAsync(D1Room r, int slot, string name, (byte[] Cards, ushort Cost) deck, int matched, int stage, WorldState world)
+    {
         var (botCharId, botEquipBlob) = D1RandomBotAppearance(world.Catalog);
         var bot = new ClientSession
         {
@@ -768,7 +768,7 @@ public static partial class Program
             Avatar = new AvatarRecord(0, name, 0, name, botCharId, 1, 0, 0, 0, "", botEquipBlob, []),
         };
         bot.D1Room = r;
-        var sl = new D1Slot { S = bot, Ready = true, Team = D1BotTeam(r), Cost = deck.Cost, MatchedCost = match ?? 0 };
+        var sl = new D1Slot { S = bot, Ready = true, Team = D1BotTeam(r), Cost = deck.Cost, MatchedCost = matched, Stage = stage };
         deck.Cards.CopyTo(sl.Cards, 0);
         r.Slots[slot] = sl;
         Console.WriteLine($"    -> D1 room #{r.No} bot '{name}' added at slot {slot} (team {sl.Team})");
@@ -902,6 +902,7 @@ public static partial class Program
             r.BotActAt = null;
             r.LastTurnStart = -1;
             r.TurnPassed = false;
+            r.LadderStage = LadderStageOf(r, world);
             r.TeamAtStart = slots.Select(x => x.sl!.Team).ToArray();
             var w = Pw(312).U32(r.Seed);
             foreach (var (sl, _) in slots)
@@ -1233,7 +1234,12 @@ public static partial class Program
                     $"D1 game room #{r.No} ({r.ElapsedAtEnd}s, {r.Players.Count}p)");
             if (r.ExpAwards.Remove(session.SessionId, out int exp) && world.Repo is { } store)
                 session.Avatar = GiveExp(session, session.Avatar!, store, exp, world.Tuning); // 314 의 총 GP 에 레벨업 보상도 들어가게 먼저 준다
-            if (r.MissionGames.Remove(session.SessionId, out var played)) StepDiceMissions(session, played, world);
+            string? climbed = null;
+            if (r.MissionGames.Remove(session.SessionId, out var played))
+            {
+                StepDiceMissions(session, played, world);
+                climbed = LadderWon(session, r, played, world); // 314 의 총 GP 에 단계 보상도 들어가게 먼저 준다
+            }
             CheckAchievements(session, world, DateTimeOffset.UtcNow);
             int slot = r.SlotOf(session.SessionId);
             if (slot >= 0 && r.Slots[slot] is { } sl) sl.Ready = false;
@@ -1243,6 +1249,7 @@ public static partial class Program
                 await NotifyGpAsync(session, Math.Min(award.Gp, av.Gp - previousGp));
             await ShowRewardsAsync(session, world);
             await D1MaybeEndPlayingAsync(r, world);
+            if (climbed is not null) await LadderNextAsync(session, r, climbed, world);
         }
         finally { r.Lock.Release(); }
     }

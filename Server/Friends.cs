@@ -10,7 +10,6 @@ internal sealed record FriendReply(string Answer, long Tell = 0, string Line = "
 /// </summary>
 public static partial class Program
 {
-    private const string FriendHelp = "/친구 를 입력하면 친구 목록과 명령을 봅니다.";
     internal const string FriendUsage = "/친구추가 이름 , /친구삭제 이름\n/수신거부 이름 , /수신거부해제 이름\n/수신거부 : 거부한 사람 보기";
     private const string FriendHead = "[친구] ";
     private const int FriendLines = 12; // 접속 중인 친구를 한 줄씩 보일 수. 창이 화면보다 길어지지 않게 한다

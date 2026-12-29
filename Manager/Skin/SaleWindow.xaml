@@ -1,0 +1,58 @@
+<Window x:Class="FourLeafManager.Skin.SaleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="상점 할인" Width="760" Height="560" MinWidth="700" MinHeight="460" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Editor}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel Margin="18,14,18,16">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Content="닫기" Width="84" IsCancel="True" Margin="8,0,0,0" AutomationProperties.Name="할인 창 닫기" />
+      <Button x:Name="DeleteButton" DockPanel.Dock="Right" Content="삭제" Width="84" Margin="12,0,0,0" IsEnabled="False" Click="Delete_Click" />
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" MinHeight="34" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <HeaderedContentControl DockPanel.Dock="Top" Style="{StaticResource Dialog}" Header="할인 정하기">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="상점" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <ComboBox x:Name="ShopBox" Width="150" DisplayMemberPath="Label" AutomationProperties.Name="할인할 상점" />
+          <TextBlock Text="할인" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="24,0,8,0" />
+          <TextBox x:Name="PercentBox" Width="56" Text="10" MaxLength="2" TextChanged="Input_TextChanged" AutomationProperties.Name="할인율" />
+          <TextBlock Text="%" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </StackPanel>
+        <StackPanel x:Name="DayPanel" Orientation="Horizontal" Margin="0,10,0,0">
+          <TextBlock Text="요일" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <CheckBox Content="월" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="월요일" />
+          <CheckBox Content="화" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="화요일" />
+          <CheckBox Content="수" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="수요일" />
+          <CheckBox Content="목" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="목요일" />
+          <CheckBox Content="금" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="금요일" />
+          <CheckBox Content="토" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="토요일" />
+          <CheckBox Content="일" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="Day_Changed" Unchecked="Day_Changed" AutomationProperties.Name="일요일" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+          <TextBlock Text="기간" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <ComboBox x:Name="StartDay" Width="140" SelectionChanged="Span_SelectionChanged" AutomationProperties.Name="시작 날짜" />
+          <TextBox x:Name="StartTime" Width="64" Margin="8,0,0,0" MaxLength="5" Text="00:00" Visibility="Collapsed" AutomationProperties.Name="시작 시각" ToolTip="24시간으로 적습니다. 예: 20:00" />
+          <TextBlock Text="부터" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,16,0" />
+          <ComboBox x:Name="EndDay" Width="140" SelectionChanged="Span_SelectionChanged" AutomationProperties.Name="끝나는 날짜" />
+          <TextBox x:Name="EndTime" Width="64" Margin="8,0,0,0" MaxLength="5" Text="24:00" Visibility="Collapsed" AutomationProperties.Name="끝나는 시각" ToolTip="24시간으로 적습니다. 그날 밤 12시까지면 24:00" />
+          <TextBlock x:Name="EndLabel" Text="까지" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </StackPanel>
+        <DockPanel Margin="0,10,0,0">
+          <Button x:Name="AddButton" DockPanel.Dock="Right" Content="정하기" Style="{StaticResource Main}" Width="84" Margin="14,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Add_Click" />
+          <TextBlock Style="{StaticResource Hint}" Margin="0" Text="기간 안에서 고른 요일에만 싸게 팝니다. 할인이 겹치면 가장 많이 내리는 것 하나만 적용합니다. 사서 바로 되팔아 이득을 볼 수 없도록 상점이 되사는 값보다는 싸지지 않습니다. 요일은 한국 시간으로 봅니다." />
+        </DockPanel>
+      </StackPanel>
+    </HeaderedContentControl>
+    <HeaderedContentControl Style="{StaticResource Dialog}" Header="정한 할인" Margin="0,18,0,0">
+      <DataGrid x:Name="SaleGrid" SelectionChanged="Grid_SelectionChanged" AutomationProperties.Name="정한 할인">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="상점" Binding="{Binding ShopName}" Width="130" />
+          <DataGridTextColumn Header="할인" Binding="{Binding PercentText}" SortMemberPath="Sale.Percent" Width="70" />
+          <DataGridTextColumn Header="언제" Binding="{Binding Sale.WhenText}" Width="*" MinWidth="200" ElementStyle="{StaticResource Trim}" />
+          <DataGridTextColumn Header="상태" Binding="{Binding StateText}" Width="80" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </HeaderedContentControl>
+  </DockPanel>
+</Window>

@@ -13,7 +13,6 @@ internal sealed record ItemGiftReply(string Answer, bool Ready = false, bool Sen
 public static partial class Program
 {
     private const string ItemGiftCommand = "/아이템선물";
-    private const string ItemGiftHelp = "/아이템선물 로 가방의 아이템을 선물합니다.";
     private const int ItemGiftPage = 24;
     internal const int MaxWaitingItems = 20; // 한 아바타에 쌓아 둘 수 있는 선물
 
@@ -89,12 +88,15 @@ public static partial class Program
         {
             var (placed, left) = repo.PlaceItemGifts(av.Id, LoadBag(av.Id, repo), world.Tuning.ShopSameCardLimit);
             var lines = new List<string>();
+            if (placed.Where(p => p.From.Length == 0).Select(p => GoodsName(p.Key, world.Catalog)).ToList() is { Count: > 0 } mine) // FP 교환소에서 바꾼 것
+                lines.Add($"FP로 바꾼 {mine[0]}" + (mine.Count > 1 ? $" 외 {mine.Count - 1}개를" : Particle(mine[0])) + " 가방에 넣었습니다.");
+            placed.RemoveAll(p => p.From.Length == 0);
             if (placed.Count > 0)
             {
                 var (from, key) = placed[0];
                 lines.Add($"{from} 님이 선물한 {GoodsName(key, world.Catalog)}" + (placed.Count > 1 ? $" 외 {placed.Count - 1}개를" : Particle(GoodsName(key, world.Catalog))) + " 가방에 넣었습니다.");
             }
-            if (left > 0) lines.Add($"가방에 자리가 없어 선물 {left}개를 넣지 못했습니다.\n자리를 비우고 다시 접속하면 받습니다.");
+            if (left > 0) lines.Add($"가방에 자리가 없어 받을 아이템 {left}개를 넣지 못했습니다.\n자리를 비우고 다시 접속하면 받습니다.");
             session.UnseenItems = lines.Count > 0 ? string.Join('\n', lines) : null;
         }
         catch (Exception ex) { Console.WriteLine($"[아이템 선물] 가방에 넣지 못했습니다: {ex.Message}"); } // 선물 때문에 접속하지 못하는 일이 없게
@@ -144,7 +146,7 @@ public sealed partial class GameRepository
             long row = AddAvatarItem(avatarId, key, slot, (int)(key >> 16));
             bag[slot] = new(row, avatarId, key, slot, (int)(key >> 16), false);
             _db.Execute("UPDATE item_gifts SET placed = 1 WHERE id = ?;", r["id"]);
-            LogPoints(avatarId, 0, 0, $"Item from {from} 0x{key:X}");
+            if (from.Length > 0) LogPoints(avatarId, 0, 0, $"Item from {from} 0x{key:X}");
             placed.Add((from, key));
         }
         return (placed, left);

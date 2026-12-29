@@ -14,7 +14,6 @@ internal sealed record GiftReply(string Answer, long Id = 0, long ToAvatar = 0, 
 public static partial class Program
 {
     private const string GiftCommand = "/송금";
-    private const string GiftHelp = "/송금 이름 1000 을 입력하면 GP를 선물합니다.";
     internal const int MinGift = 100; // 1 GP 씩 보내 알림으로 괴롭히지 못하게 한다
 
     [GeneratedRegex(@"^(?<name>.+?)\s+(?<gp>[0-9][0-9,]{0,14})\s*(?:GP)?$", RegexOptions.IgnoreCase)]

@@ -6,7 +6,7 @@
 - 원클릭 실행: [Start_4LEAF.bat](../Start_4LEAF.bat)
 - 창에서 켜고 관리하기: [Manager](../Manager/README.md) (WPF)
 - 서버 단독 실행: `bin/Release/net10.0/FourLeafServer.exe` (Windows 로컬 빌드)
-- 셀프 테스트 실행: `FourLeafServer.exe --test` (45개 통합 테스트, Docker 실행은 아래 참고)
+- 셀프 테스트 실행: `FourLeafServer.exe --test` (84개 통합 테스트, Docker 실행은 아래 참고). 게임 파일이 필요 없는 시험만: `FourLeafServer.exe --test-basic`
 - 인수인계 및 작업 내역: [HANDOFF.md](HANDOFF.md)
 
 ## 구성 파일
@@ -34,7 +34,14 @@
 - [ActionLog.cs](ActionLog.cs): 관리 프로그램과 게임 안 운영자 명령으로 한 일을 남기는 조치 기록
 - [Gifts.cs](Gifts.cs): GP 선물하기 `/송금`
 - [ItemGifts.cs](ItemGifts.cs): 가방의 옷과 카드 선물하기 `/아이템선물`
-- [Missions.cs](Missions.cs): 오늘의 임무와 `/임무`
+- [Missions.cs](Missions.cs): 오늘의 임무, 이번 주 임무와 `/임무`
+- [Help.cs](Help.cs): 모든 화면에서 함께 쓰는 `/도움말`, 채팅 칸 안내 줄
+- [Exchange.cs](Exchange.cs): FP 교환소 `/교환`
+- [ShopSales.cs](ShopSales.cs): 상점 할인 요일과 기간
+- [BotLadder.cs](BotLadder.cs): 컴퓨터 단계별 도전 `/단계`
+- [RoomGames.cs](RoomGames.cs): 채팅방 놀이 `/굴림`, `/대결`
+- [Quiz.cs](Quiz.cs): 퀴즈와 `/정답`
+- [Tournaments.cs](Tournaments.cs): 주사위 대회 `/대회`
 - [Achievements.cs](Achievements.cs): 도전 과제와 `/도전`
 - [Friends.cs](Friends.cs): 친구 목록과 접속 알림 `/친구…`, 쪽지·귓속말 `/수신거부`
 - [Guilds.cs](Guilds.cs): 기사단과 채팅 명령 `/기사단…`, 단원 대화 `/단`
@@ -52,7 +59,7 @@
 - [Accepting.cs](Accepting.cs): 접속 받기, 접속 수와 재접속 제한
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
-- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 73개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
+- [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 84개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
 
 ## 지원 기능
 - **로그인 / 회원가입 / 아바타**: 중복 확인, 가입, 로그인(계정 ID·실명 헤더), 아바타 생성·선택, 종료 시 연결 끊기
@@ -70,6 +77,8 @@
 
 `/도움말`을 입력하면 본인에게만 안내가 보입니다.
 
+- 할 일, 선물, 기사단, 대회처럼 쓸 수 있는 명령을 묶어 한 창에 보여 줍니다. 주사위 게임 중에는 채팅 줄로 나옵니다.
+- 채팅방에서 `/주사위`를 입력하면 게임이 1~6 주사위 그림을, `/가위`·`/바위`·`/보`를 입력하면 손 그림을 바로 띄웁니다. 원래 게임에 있던 기능입니다. 1~100에서 뽑으려면 `/굴림`, 낸 것을 숨겼다가 함께 보여 주는 가위바위보는 `/대결 바위`를 씁니다.
 - 채팅방에서 `/이모티콘`으로 목록을 보고 `/땀`, `/하트`처럼 입력하세요. `/?`, `/물음표` 또는 메뉴의 물음표 아이콘으로 물음표를 보낼 수 있습니다.
 - 주사위의 잔영에서는 지역, 로비, 대기실에서 도움말을 볼 수 있습니다. 게임 중에는 `!도움말`로 입력합니다. 방장은 게임 시작 전 대기실에서 `/봇 추가`로 컴퓨터를 넣고 `/봇 빼기`로 뺄 수 있습니다.
 
@@ -110,6 +119,20 @@ Docker 에서는 `docker compose stop server` 뒤에 `docker compose run --rm se
 저장소 루트에서 `dotnet run --project Server/FourLeafServer.csproj -c Release -- --test`를 실행합니다. 클라이언트의 `DBInfo.pak`이 필요합니다. 테스트는 임시 SQLite DB와 루프백 임의 포트를 사용합니다. 실제 게임 계정은 변경하지 않습니다.
 
 두 TCP 접속으로 채팅방 권한, 주사위 개인전과 팀전 재경기, 강연 평점과 세미나 보상을 검사합니다. 게임 화면과 Dice.dll 진행 동기화는 별도 PC 또는 가상 머신으로 확인해야 합니다.
+
+GitHub에 올리면 [check.yml](../.github/workflows/check.yml)이 전체 빌드, `--test-basic`, 완성본 만들기를 확인합니다. 게임 파일은 저장소에 없으므로 `--test`는 각자 컴퓨터에서 합니다.
+
+## 완성본 만들기
+
+.NET이나 Docker 없이 압축만 풀어 켜는 `4LEAF-Server.zip`을 만듭니다(약 93MB, .NET 10 SDK 필요).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Server\package.ps1 -Out 4LEAF-Server.zip
+```
+
+- 관리 프로그램, 서버, 안내문([package-readme.txt](package-readme.txt)), .NET 사용 조건만 들어갑니다. 다른 파일이 섞이면 만들기를 멈춥니다. **게임 파일은 넣지 않습니다.**
+- 관리 프로그램은 게임 폴더(`DBInfo.pak`이 있는 곳)를 먼저 찾아보고, 없으면 고르게 합니다.
+- 계정 DB와 설정은 압축을 푼 폴더의 `Server`에 생깁니다. 새 완성본을 덮어써도 남습니다.
 
 ## Docker로 실행/테스트 (권장)
 저장소 루트(`E:\4LEAF`)의 `DBInfo.pak`을 이미지에 넣으므로, 빌드 컨텍스트는 저장소 루트입니다. `Server` 폴더에서:

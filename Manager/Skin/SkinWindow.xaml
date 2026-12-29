@@ -954,6 +954,12 @@
                         <TextBlock Style="{StaticResource Hint}" Text="접속하기부터 서로 다른 곳 가기까지 여섯 가지 가운데 하루 임무 수만큼 날마다 뽑습니다. 0으로 둔 임무는 뽑지 않습니다. 하루 임무 수를 0으로 두면 임무를 끕니다. 낮에 바꾸면 그날 임무도 바뀔 수 있습니다." />
                       </StackPanel>
                     </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="이번 주 임무" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetWeeklyRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="월요일마다 한 주 임무 수만큼 새로 뽑습니다. 오늘의 임무와 따로 셉니다. 0으로 둔 임무는 뽑지 않습니다. 한 주 임무 수를 0으로 두면 끕니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
                   </StackPanel>
                   <StackPanel Grid.Column="2">
                     <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="주사위 월간 순위" Margin="0,0,0,24">
@@ -967,6 +973,12 @@
                         <Button x:Name="AchievementButton" DockPanel.Dock="Right" Content="목록 관리" Width="96" Margin="16,0,0,0" VerticalAlignment="Top" Click="Achievements_Click" />
                         <TextBlock Style="{StaticResource Hint}" Margin="0" Text="'주사위 10승'처럼 오래 걸리는 목표를 이루면 GP·FP를 한 번 줍니다. 목록과 보상은 서버가 켜져 있을 때 바꾸며, [설정 저장] 없이 바로 적용됩니다." />
                       </DockPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="컴퓨터 단계별 도전" Margin="0,0,0,24">
+                      <StackPanel>
+                        <StackPanel x:Name="SetLadderRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="이용자가 혼자 있는 주사위 방에서 /단계 도전 을 입력하면 컴퓨터가 들어오고, 이기면 더 강한 상대로 바뀝니다. 보상은 계정마다 단계에서 처음 이겼을 때 한 번 줍니다. 단계 수를 0으로 두면 끕니다." />
+                      </StackPanel>
                     </HeaderedContentControl>
                   </StackPanel>
                 </Grid>
@@ -994,6 +1006,37 @@
                         <StackPanel x:Name="SetGuildRules" />
                         <TextBlock Style="{StaticResource Hint}" Text="비용을 0으로 두면 무료로 만듭니다. 정원을 줄여도 이미 들어온 단원은 그대로 두고 새 단원만 받지 않습니다." />
                       </StackPanel>
+                    </HeaderedContentControl>
+                  </StackPanel>
+                </Grid>
+              </ScrollViewer>
+            </TabItem>
+            <TabItem Header="퀴즈·대회">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="퀴즈" Margin="0,0,0,24">
+                      <StackPanel>
+                        <DockPanel Margin="0,0,0,14">
+                          <Button x:Name="QuizButton" DockPanel.Dock="Right" Content="문제 관리" Width="96" Margin="16,0,0,0" VerticalAlignment="Top" Click="Quizzes_Click" />
+                          <TextBlock Style="{StaticResource Hint}" Margin="0" Text="적어 둔 문제를 정한 시간대에 채팅 칸에 냅니다. /정답 으로 먼저 맞힌 사람이 GP를 받습니다. 문제가 없으면 나오지 않습니다." />
+                        </DockPanel>
+                        <StackPanel x:Name="SetQuizRules" />
+                        <TextBlock Style="{StaticResource Hint}" Text="시작 시각부터 간격마다 하나씩 냅니다. 시작과 끝이 같으면 하루 종일 냅니다. 간격을 0으로 두면 저절로 내지 않습니다. 한 번 낸 문제는 7일 동안 다시 내지 않습니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="주사위 대회" Margin="0,0,0,24">
+                      <DockPanel>
+                        <Button x:Name="TournamentButton" DockPanel.Dock="Right" Content="대회 관리" Width="96" Margin="16,0,0,0" VerticalAlignment="Top" Click="Tournaments_Click" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0" Text="이용자가 /대회 참가 로 신청하면 시작 시각에 대진을 짭니다. 상대와 주사위를 한 판 하면 결과가 저절로 적히고, 우승자와 준우승자에게 GP를 줍니다. 서버가 켜져 있을 때 바꾸며, [설정 저장] 없이 바로 적용됩니다." />
+                      </DockPanel>
                     </HeaderedContentControl>
                   </StackPanel>
                 </Grid>
@@ -1040,6 +1083,18 @@
                         <StackPanel x:Name="SetShopRules" />
                         <TextBlock Style="{StaticResource Hint}" Text="다음 가격 조회와 거래부터 적용됩니다. 품목별 가산은 아이템·카드 번호를 5로 나눈 나머지에 단위 GP를 곱한 값입니다." />
                       </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="상점 할인" Margin="0,0,0,24">
+                      <DockPanel>
+                        <Button x:Name="SaleButton" DockPanel.Dock="Right" Content="할인 정하기" Width="96" Margin="12,0,0,0" VerticalAlignment="Top" Click="Sales_Click" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0" Text="정한 요일이나 기간에만 상점에서 싸게 팝니다." />
+                      </DockPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="FP 교환소" Margin="0,0,0,24">
+                      <DockPanel>
+                        <Button x:Name="ExchangeButton" DockPanel.Dock="Right" Content="상품 관리" Width="96" Margin="12,0,0,0" VerticalAlignment="Top" Click="FpGoods_Click" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0" Text="이용자가 /교환 으로 FP를 GP나 옷, 카드로 바꿉니다." />
+                      </DockPanel>
                     </HeaderedContentControl>
                   </StackPanel>
                   <HeaderedContentControl Grid.Column="2" Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="상품별 가격" Margin="0,0,0,24">
@@ -1185,7 +1240,7 @@
                         </StackPanel>
                       </StackPanel>
                     </HeaderedContentControl>
-                    <HeaderedContentControl Style="{StaticResource Dialog}" Header="서버 실행 파일" Margin="0,0,0,24">
+                    <HeaderedContentControl x:Name="BuildSection" Style="{StaticResource Dialog}" Header="서버 실행 파일" Margin="0,0,0,24">
                       <Button x:Name="BuildButton" Content="서버 다시 빌드" HorizontalAlignment="Left" Click="Build_Click"
                               ToolTip="서버 중지 상태에서 실행 파일을 다시 빌드합니다." />
                     </HeaderedContentControl>
@@ -1256,6 +1311,20 @@
                         <CheckBox x:Name="SetAutoStart" Content="매니저를 열 때 서버도 시작" />
                         <CheckBox x:Name="SetRecover" Content="서버가 갑자기 꺼지면 다시 시작" Margin="0,8,0,0" ToolTip="매니저가 켜져 있는 동안에만 됩니다. 10분에 세 번까지 다시 시작합니다." />
                         <CheckBox x:Name="SetNotifyReports" Content="새 신고를 Windows 알림으로 알리기" Margin="0,8,0,0" ToolTip="매니저가 켜져 있는 동안에만 됩니다. 알림을 누르면 신고 목록이 열립니다." />
+                      </StackPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Dialog}" VerticalAlignment="Top" Header="휴대폰 알림" Margin="0,0,0,24">
+                      <StackPanel>
+                        <CheckBox x:Name="SetPhoneReports" Content="새 신고가 들어오면 알리기" />
+                        <CheckBox x:Name="SetPhoneCrashes" Content="서버가 갑자기 꺼지면 알리기" Margin="0,8,0,0" />
+                        <TextBlock Style="{StaticResource Label}" Text="디스코드 웹후크나 ntfy 주소" Margin="0,12,0,5" />
+                        <PasswordBox x:Name="SetPhoneAddress" MaxLength="400" AutomationProperties.Name="휴대폰 알림 주소" ToolTip="디스코드: 채널 설정의 [연동] - [웹후크]에서 만든 주소&#10;ntfy: https://ntfy.sh/ 뒤에 남이 알기 어려운 주제를 붙인 주소" />
+                        <TextBlock x:Name="PhoneStatus" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                          <Button x:Name="PhoneTestButton" Content="시험 보내기" Click="PhoneTest_Click" />
+                          <Button x:Name="PhoneForgetButton" Content="주소 지우기" Margin="8,0,0,0" Click="PhoneForget_Click" ToolTip="저장한 주소를 지우고 휴대폰 알림을 끕니다." />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Text="매니저가 켜져 있는 동안에만 보냅니다. 이용자의 이름이나 신고 내용은 보내지 않습니다. 저장한 주소는 다시 보여 주지 않습니다." />
                       </StackPanel>
                     </HeaderedContentControl>
                   </StackPanel>

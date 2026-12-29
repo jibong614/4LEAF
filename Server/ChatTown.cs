@@ -25,15 +25,8 @@ public static partial class Program
     [
         "[도움말] /이모티콘 입력 시 목록을 보여줍니다.",
         "내 캐릭터를 클릭하면 방향을 바꿉니다.",
-        LevelHelp,
-        MissionHelp,
-        AchievementHelp,
-        GiftHelp,
-        ItemGiftHelp,
-        CouponHelp,
-        GuildHelp,
-        FriendHelp,
-        ReportHelp,
+        RoomGameHelp,
+        .. CommonHelp,
         HelpPrivacyNotice
     ];
 
@@ -49,7 +42,7 @@ public static partial class Program
         "/방송중 /윈앰프방송 /게임 /게임중 /시험중",
         "/돈 /크리스마스 /성탄절 /가위 /바위 /보",
         "/찌 /묵 /빠 /오 /엑스 /? /물음표 /! /!!",
-        "/0 /1 /2 /3 /4 /5 /6 /7 /8 /9"
+        "/0 ~ /9 , /주사위 는 1~6 가운데 하나"
     ];
 
     /// <summary>방 종류별 자리 수(클라 내장 표). 자리 번호는 이 값 미만이고 방 안에서 겹치면 안 된다.</summary>
@@ -396,6 +389,7 @@ public static partial class Program
                 }
                 if (text is not null && await PersonalCommandAsync(session, text, world)) return; // 방장이 말을 막은 사람도 신고할 수 있게
                 if (rm is not null && rm.NoTalk.Contains(sid)) return;
+                if (text is not null && await RoomGameAsync(session, text, rm, members, world)) return;
                 if (text is not null && command is not ("/?" or "/물음표") && await RefuseTextAsync(session, text, world)) return;
                 var w = Pw(6).U32(sid);
                 if (command is "/?" or "/물음표") w.U8(2).U8(QuestionIcon).U8(0);

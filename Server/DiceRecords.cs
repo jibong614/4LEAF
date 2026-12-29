@@ -45,6 +45,7 @@ public static partial class Program
             r.ExpAwards[result.Player.SessionId] = EventExp(world, DiceExp(result, world.Tuning), DateTimeOffset.UtcNow);
             r.MissionGames[result.Player.SessionId] = result;
         }
+        SettleTournamentGame(r, results, world);
         try { repo.AddDiceResults(results, DateTimeOffset.UtcNow); }
         catch (Exception ex) { Console.WriteLine($"[전적] 남기지 못했습니다: {ex.Message}"); } // 전적 때문에 게임이 끊기지 않게
     }

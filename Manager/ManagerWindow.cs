@@ -38,7 +38,7 @@ public abstract class ManagerWindow : Window
     private readonly ObservableCollection<AccountRow> _accounts = [];
     private readonly ObservableCollection<AdminLogLine> _log = [];
     private Action? _balloonClick;
-    private ReportAlert _reportAlert = new();
+    private ReportAlert _reportAlert = new(), _phoneReports = new();
     private Forms.ToolStripMenuItem _trayStart = null!, _trayStop = null!;
     private bool _allowClose, _tookOver, _retired;
     private bool _weatherBusy;
@@ -57,6 +57,10 @@ public abstract class ManagerWindow : Window
     private Button GiveAllButton => Part<Button>();
     private Button CouponButton => Part<Button>();
     private Button AchievementButton => Part<Button>();
+    private Button ExchangeButton => Part<Button>();
+    private Button SaleButton => Part<Button>();
+    private Button QuizButton => Part<Button>();
+    private Button TournamentButton => Part<Button>();
     private Button GuildButton => Part<Button>();
     private Button RewardEventButton => Part<Button>();
     private FrameworkElement StopPlanForm => Part<FrameworkElement>();
@@ -199,6 +203,7 @@ public abstract class ManagerWindow : Window
     private DataGrid DiceMapBonuses => Part<DataGrid>();
     private IEnumerable<DiceMapReward> DiceMapRows => DiceMapBonuses.Items.Cast<DiceMapReward>();
     private Button BuildButton => Part<Button>();
+    private FrameworkElement BuildSection => Part<FrameworkElement>();
     private ComboBox SetBind => Part<ComboBox>();
     private TextBox SetPort => Part<TextBox>();
     private TextBox SetChannelCount => Part<TextBox>();
@@ -227,6 +232,9 @@ public abstract class ManagerWindow : Window
     private StackPanel SetDicePrizeRules => Part<StackPanel>();
     private StackPanel SetGiftRules => Part<StackPanel>();
     private StackPanel SetMissionRules => Part<StackPanel>();
+    private StackPanel SetWeeklyRules => Part<StackPanel>();
+    private StackPanel SetLadderRules => Part<StackPanel>();
+    private StackPanel SetQuizRules => Part<StackPanel>();
     private StackPanel SetLevelRules => Part<StackPanel>();
     private StackPanel SetSpeechRules => Part<StackPanel>();
     private StackPanel SetSeminarRules => Part<StackPanel>();
@@ -246,6 +254,12 @@ public abstract class ManagerWindow : Window
     private CheckBox SetAutoStart => Part<CheckBox>();
     private CheckBox SetRecover => Part<CheckBox>();
     private CheckBox SetNotifyReports => Part<CheckBox>();
+    private CheckBox SetPhoneReports => Part<CheckBox>();
+    private CheckBox SetPhoneCrashes => Part<CheckBox>();
+    private PasswordBox SetPhoneAddress => Part<PasswordBox>();
+    private Button PhoneTestButton => Part<Button>();
+    private Button PhoneForgetButton => Part<Button>();
+    private TextBlock PhoneStatus => Part<TextBlock>();
     private CheckBox SetSeoulWeather => Part<CheckBox>();
     private Button WeatherNowButton => Part<Button>();
     private TextBlock WeatherStatus => Part<TextBlock>();
@@ -288,6 +302,7 @@ public abstract class ManagerWindow : Window
 
         BackupGrid.IsVisibleChanged += (_, _) => { if (BackupGrid.IsVisible) ShowBackups(); };
         SetupTray();
+        if (_server.Packaged) BuildSection.Visibility = Visibility.Collapsed;
         _server.Changed += ShowState;
         _server.LogReceived += AppendLog;
         _server.PlannedRestart += ShowPlannedRestart;
@@ -324,7 +339,7 @@ public abstract class ManagerWindow : Window
         (Left, Top, Width, Height) = (r.Left, r.Top, r.Width, r.Height);
         WindowState = old.WindowState;
 
-        _reportAlert = old._reportAlert;
+        (_reportAlert, _phoneReports) = (old._reportAlert, old._phoneReports);
         foreach (var line in old._log) _log.Add(line);
         LogPacketsBox.IsChecked = old.LogPacketsBox.IsChecked;
         LogFollowBox.IsChecked = old.LogFollowBox.IsChecked;
@@ -378,8 +393,30 @@ public abstract class ManagerWindow : Window
     private async Task<bool> StartServerAsync()
     {
         HideBanner();
+        if (_server.State == ServerState.Stopped && !FindGame()) return false;
         try { await _server.StartAsync(); return true; }
         catch (Exception ex) { ShowBanner("서버를 시작하지 못했습니다. " + ex.Message, error: true); return false; }
+    }
+
+    /// <summary>게임 폴더를 모르면 묻는다. 품목표(DBInfo.pak)가 없으면 상점과 카드가 비기 때문이다. 고르지 않으면 false.</summary>
+    private bool FindGame()
+    {
+        static bool Has(string dir) => File.Exists(Path.Combine(dir, "DBInfo.pak"));
+        if (Has(_server.ClientDir)) return true;
+        string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "4LEAF"); // 설치 프로그램의 기본 폴더
+        string? game = Has(installed) ? installed : null;
+        if (game is null)
+        {
+            if (!Ask("게임 폴더를 찾지 못했습니다.\n서버는 게임 폴더의 DBInfo.pak에서 옷과 카드 목록을 읽습니다. 지금 게임 폴더를 고를까요?")) return false;
+            var dlg = new OpenFolderDialog { Title = "4LEAF 게임 폴더 고르기" };
+            if (dlg.ShowDialog(this) != true) return false;
+            if (!Has(game = dlg.FolderName)) { ShowBanner("이 폴더에 DBInfo.pak 이 없습니다: " + game, error: true); return false; }
+        }
+        try { _server.SaveSettings(_server.Settings with { ClientDir = game }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowBanner("설정을 저장하지 못했습니다. " + ex.Message, error: true); return false; }
+        LoadSettingsPage();
+        ReloadDiceMapNames();
+        return true;
     }
 
     private async Task<bool> StopServerAsync(bool confirm = true)
@@ -432,13 +469,56 @@ public abstract class ManagerWindow : Window
         ShowBanner(text + "\n" + crash.Cause, error);
         // 다른 일을 하고 있어도 알 수 있게 한다. 기다리는 동안은 결과가 곧 나오므로 띄우지 않는다
         if (crash.Step != CrashStep.Waiting) Balloon(text, error ? Forms.ToolTipIcon.Error : Forms.ToolTipIcon.Warning);
+        if (_prefs.PhoneCrashes && PhoneAlert.CrashText(crash) is { } told) _ = TellPhoneAsync(told);
+    }
+
+    // ── 휴대폰 알림 ──
+
+    /// <summary>저장한 주소로 보낸다. 실패는 로그에만 남긴다.</summary>
+    private async Task TellPhoneAsync(string text)
+    {
+        if (PhoneAlert.Open(_prefs.PhoneAddress) is not { } address) return;
+        try { await PhoneAlert.SendAsync(address, text); }
+        catch (Exception ex) { _server.Note(ex is IOException ? ex.Message : "휴대폰 알림을 보내지 못했습니다."); }
+    }
+
+    private void ShowPhoneStatus()
+    {
+        string? address = PhoneAlert.Open(_prefs.PhoneAddress);
+        PhoneForgetButton.IsEnabled = address is not null;
+        PhoneStatus.Text = address is not null ? $"저장한 {PhoneAlert.KindOf(address)} 주소로 보냅니다. 바꾸려면 새 주소를 적으세요."
+            : _prefs.PhoneAddress is not null ? "저장한 주소를 이 PC에서 읽을 수 없습니다. 다시 적으세요." : "아직 저장한 주소가 없습니다.";
+    }
+
+    protected async void PhoneTest_Click(object sender, RoutedEventArgs e)
+    {
+        string address = SetPhoneAddress.Password.Trim() is { Length: > 0 } typed ? typed : PhoneAlert.Open(_prefs.PhoneAddress) ?? "";
+        if (PhoneAlert.Problem(address) is { } problem) { PhoneStatus.Text = problem; return; }
+        PhoneTestButton.IsEnabled = false;
+        try
+        {
+            await PhoneAlert.SendAsync(address, "시험 알림입니다.");
+            PhoneStatus.Text = "시험 알림을 보냈습니다. 휴대폰을 확인하세요.";
+        }
+        catch (Exception ex) { PhoneStatus.Text = ex is IOException ? ex.Message : "휴대폰 알림을 보내지 못했습니다."; }
+        finally { PhoneTestButton.IsEnabled = true; }
+    }
+
+    protected void PhoneForget_Click(object sender, RoutedEventArgs e)
+    {
+        (_prefs.PhoneAddress, _prefs.PhoneReports, _prefs.PhoneCrashes) = (null, false, false);
+        try { _prefs.Save(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowBanner("설정을 저장하지 못했습니다. " + ex.Message, error: true); return; }
+        SetPhoneReports.IsChecked = SetPhoneCrashes.IsChecked = false;
+        SetPhoneAddress.Clear();
+        ShowPhoneStatus();
     }
 
     protected async void Game_Click(object sender, RoutedEventArgs e)
     {
         if (_server.State == ServerState.Stopped && !await StartServerAsync()) return;
         if (!File.Exists(_server.GameExe)) { ShowBanner("4Leaf.exe 를 찾지 못했습니다: " + _server.GameExe, error: true); return; }
-        try { Process.Start(new ProcessStartInfo(_server.GameExe) { WorkingDirectory = _server.RootDir, UseShellExecute = true })?.Dispose(); }
+        try { Process.Start(new ProcessStartInfo(_server.GameExe) { WorkingDirectory = Path.GetDirectoryName(_server.GameExe), UseShellExecute = true })?.Dispose(); }
         catch (Win32Exception ex) { ShowBanner("게임을 실행하지 못했습니다. " + ex.Message, error: true); }
     }
 
@@ -480,6 +560,10 @@ public abstract class ManagerWindow : Window
     private protected abstract void ShowGuilds(Func<AdminRequest, Task<AdminResponse>> send);
     private protected abstract void ShowCoupons(Func<AdminRequest, Task<AdminResponse>> send);
     private protected abstract void ShowAchievements(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowFpGoods(List<ShopProduct> goods, Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowSales(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowQuizzes(Func<AdminRequest, Task<AdminResponse>> send);
+    private protected abstract void ShowTournaments(Func<AdminRequest, Task<AdminResponse>> send);
     private protected abstract bool GiveAll(Func<AdminRequest, Task<AdminResponse>> send);
 
     /// <summary>아바타의 가방 창을 연다.</summary>
@@ -513,7 +597,7 @@ public abstract class ManagerWindow : Window
         StopButton.IsEnabled = running || _server.RecoveryPending;
         RestartButton.IsEnabled = running;
         GameButton.IsEnabled = !_server.Busy;
-        StopPlanButton.IsEnabled = GiveAllButton.IsEnabled = CouponButton.IsEnabled = AchievementButton.IsEnabled = GuildButton.IsEnabled = RewardEventButton.IsEnabled = UserBlockButton.IsEnabled = running;
+        StopPlanButton.IsEnabled = GiveAllButton.IsEnabled = CouponButton.IsEnabled = AchievementButton.IsEnabled = ExchangeButton.IsEnabled = SaleButton.IsEnabled = QuizButton.IsEnabled = TournamentButton.IsEnabled = GuildButton.IsEnabled = RewardEventButton.IsEnabled = UserBlockButton.IsEnabled = running;
         StopPlanForm.Visibility = snap?.StopAt is null ? Visibility.Visible : Visibility.Collapsed;
         StopPlanActive.Visibility = snap?.StopAt is null ? Visibility.Collapsed : Visibility.Visible;
         if (snap?.StopAt is { } stopAt)
@@ -573,6 +657,7 @@ public abstract class ManagerWindow : Window
         bool looking = IsActive && PageMonitor.IsVisible && ReportTab.IsSelected;
         if (s is not null && _reportAlert.Next(s, quiet: !_prefs.NotifyReports || looking, DateTimeOffset.Now) is { } news)
             Balloon(news, Forms.ToolTipIcon.Info, OpenReportList);
+        if (s is not null && _phoneReports.Next(s, quiet: !_prefs.PhoneReports || looking, DateTimeOffset.Now) is not null) _ = TellPhoneAsync(PhoneAlert.ReportText(s));
 
         int playing = sessions.Count(x => x.Avatar.Length > 0);
         TileUsers.Text = s is null ? "-" : playing.ToString("N0");
@@ -1045,6 +1130,10 @@ public abstract class ManagerWindow : Window
     protected void Guilds_Click(object sender, RoutedEventArgs e) => ShowGuilds(r => _server.SendAsync(r));
     protected void Coupons_Click(object sender, RoutedEventArgs e) => ShowCoupons(r => _server.SendAsync(r));
     protected void Achievements_Click(object sender, RoutedEventArgs e) => ShowAchievements(r => _server.SendAsync(r));
+    protected void FpGoods_Click(object sender, RoutedEventArgs e) => ShowFpGoods(ShopProducts.Load(_server.ClientDir, null, ServerTuning.Defaults), r => _server.SendAsync(r));
+    protected void Sales_Click(object sender, RoutedEventArgs e) => ShowSales(r => _server.SendAsync(r));
+    protected void Quizzes_Click(object sender, RoutedEventArgs e) => ShowQuizzes(r => _server.SendAsync(r));
+    protected void Tournaments_Click(object sender, RoutedEventArgs e) => ShowTournaments(r => _server.SendAsync(r));
 
     protected async void GiveAll_Click(object sender, RoutedEventArgs e)
     {
@@ -1178,7 +1267,7 @@ public abstract class ManagerWindow : Window
     {
         if (AvatarOf(sender) is not { } av) return;
         // 상점에서 파는 상품만 넣을 수 있다(가격만 저장된 알 수 없는 상품은 뺀다)
-        var goods = ShopProducts.Load(_server.Settings.ClientDir ?? _server.RootDir, null, ServerTuning.Defaults);
+        var goods = ShopProducts.Load(_server.ClientDir, null, ServerTuning.Defaults);
         ShowBag(av.Account, av.AvatarId, goods, r => _server.SendAsync(r));
     }
 
@@ -1314,6 +1403,9 @@ public abstract class ManagerWindow : Window
                 ["Streak"] = SetStreakRules,
                 ["Guild"] = SetGuildRules,
                 ["Mission"] = SetMissionRules,
+                ["Weekly"] = SetWeeklyRules,
+                ["Ladder"] = SetLadderRules,
+                ["Quiz"] = SetQuizRules,
                 ["Gift"] = SetGiftRules,
                 ["DicePrize"] = SetDicePrizeRules,
                 ["Level"] = SetLevelRules,
@@ -1427,6 +1519,10 @@ public abstract class ManagerWindow : Window
         SetAutoStart.IsChecked = _prefs.AutoStartServer;
         SetRecover.IsChecked = _prefs.RecoverServer;
         SetNotifyReports.IsChecked = _prefs.NotifyReports;
+        SetPhoneReports.IsChecked = _prefs.PhoneReports;
+        SetPhoneCrashes.IsChecked = _prefs.PhoneCrashes;
+        SetPhoneAddress.Clear(); // 저장한 주소는 다시 보여 주지 않는다
+        ShowPhoneStatus();
         SetSeoulWeather.IsChecked = _prefs.SeoulWeather;
         ShowWeatherStatus();
         (_prefs.CloseToTray ? CloseTray : CloseMinimize).IsChecked = true;
@@ -1449,7 +1545,7 @@ public abstract class ManagerWindow : Window
     {
         CommitDiceMapEdit();
         var typed = DiceMapRows.ToDictionary(row => row.Id, row => row.BonusText);
-        var rows = DiceMapRewards.Load(_server.Settings.ClientDir ?? _server.RootDir, _server.Settings.D1MapBonuses);
+        var rows = DiceMapRewards.Load(_server.ClientDir, _server.Settings.D1MapBonuses);
         foreach (var row in rows)
             if (typed.TryGetValue(row.Id, out var text)) row.BonusText = text;
         DiceMapBonuses.ItemsSource = rows;
@@ -1630,6 +1726,10 @@ public abstract class ManagerWindow : Window
             return InvalidSetting(SetClient, $"클라이언트 폴더에 DBInfo.pak 이 없습니다. {client}");
         if (db.Length > 0 && !Path.IsPathFullyQualified(db))
             return InvalidSetting(SetDb, "DB 파일은 전체 경로로 입력하세요.");
+        string phone = SetPhoneAddress.Password.Trim();
+        if (phone.Length > 0 && PhoneAlert.Problem(phone) is { } badPhone) return InvalidSetting(SetPhoneAddress, badPhone);
+        if (phone.Length == 0 && (SetPhoneReports.IsChecked == true || SetPhoneCrashes.IsChecked == true) && PhoneAlert.Open(_prefs.PhoneAddress) is null)
+            return InvalidSetting(SetPhoneAddress, "휴대폰 알림을 받을 주소를 적으세요.");
 
         // 기본값과 같은 항목은 비워 둔다: 나중에 기본값이 바뀌거나 폴더를 옮겨도 따라간다
         static string? OrNull(string v, string def) => v.Length == 0 || v == def ? null : v;
@@ -1664,6 +1764,9 @@ public abstract class ManagerWindow : Window
             _prefs.AutoStartServer = SetAutoStart.IsChecked == true;
             _prefs.RecoverServer = _server.RecoverCrashes = SetRecover.IsChecked == true;
             _prefs.NotifyReports = SetNotifyReports.IsChecked == true;
+            if (phone.Length > 0) _prefs.PhoneAddress = PhoneAlert.Seal(phone);
+            _prefs.PhoneReports = SetPhoneReports.IsChecked == true;
+            _prefs.PhoneCrashes = SetPhoneCrashes.IsChecked == true;
             _prefs.SeoulWeather = SetSeoulWeather.IsChecked == true;
             _prefs.CloseToTray = CloseTray.IsChecked == true;
             _prefs.Save();

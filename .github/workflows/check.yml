@@ -1,0 +1,39 @@
+# GitHub 에 올릴 때마다 빌드가 되는지 확인한다.
+# 게임 파일(DBInfo.pak)은 저장소에 없으므로, 그 파일이 필요한 시험은 각자 컴퓨터에서 한다(FourLeafServer --test).
+name: 확인
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 빌드와 기본 시험
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: 전체 빌드
+        run: dotnet build 4LEAF.slnx -c Release --nologo
+      - name: 서버 기본 시험
+        run: Server\bin\Release\net10.0\FourLeafServer.exe --test-basic
+      - name: SDK 없이 런처 빌드
+        shell: powershell
+        run: .\Launcher\build.ps1 -Out "$env:RUNNER_TEMP\4Leaf.Launcher.exe"
+      - name: 서버 완성본 만들기
+        shell: powershell
+        run: .\Server\package.ps1 -Out "$env:RUNNER_TEMP\4LEAF-Server.zip"

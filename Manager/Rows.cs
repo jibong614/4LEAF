@@ -75,6 +75,54 @@ public sealed record AchievementRow(AdminAchievement Goal)
     public override string ToString() => $"{Goal.Name} {Goal.GoalText} {GiftText} {StateText}"; // 화면 낭독기가 읽는 이름
 }
 
+public sealed record FpGoodsRow(AdminFpGoods Goods)
+{
+    public string FpText => $"{Goods.Fp:N0} FP";
+    public string DailyText => Goods.Daily > 0 ? $"{Goods.Daily}번" : "제한 없음";
+    public string TradedText => $"{Goods.Traded:N0}번";
+    public string StateText => Goods.On ? "사용" : "쉼";
+    public override string ToString() => $"{Goods.Name} {FpText} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record SaleRow(AdminShopSale Sale, DateTimeOffset Now)
+{
+    public string ShopName => Sale.Shop.Length == 0 ? "모든 상점" : Enum.TryParse<ShopKind>(Sale.Shop, out var kind) ? ShopRules.NameOf(kind) : Sale.Shop;
+    public string PercentText => $"{Sale.Percent}%";
+    public string StateText => Sale.Ended(Now) ? "끝남" : Sale.Applies(Now) ? "할인 중" : "쉼";
+    public override string ToString() => $"{ShopName} {PercentText} {Sale.WhenText} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record QuizRow(AdminQuiz Quiz, DateTimeOffset Now)
+{
+    public string LastText => Quiz.LastAt is { } at ? $"{at.ToLocalTime():MM-dd HH:mm}" : "–";
+    public string StateText => !Quiz.On ? "쉼" : Quiz.Ready(Now) ? "대기" : "7일 쉬는 중";
+    public override string ToString() => $"{Quiz.Question} {Quiz.Answers} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record TournamentRow(AdminTournament Tournament)
+{
+    public string StartText => $"{Tournament.StartAt.ToLocalTime():MM-dd HH:mm}";
+    public string PlayersText => $"{Tournament.Players.Count} / {Tournament.MaxPlayers}명";
+    public string PrizeText => Tournament is { Gp1: 0, Gp2: 0 } ? "없음" : $"{Tournament.Gp1:N0} / {Tournament.Gp2:N0} GP";
+    public string StateText => Tournament.State switch
+    {
+        TournamentState.Open => "신청 받는 중", TournamentState.Cancelled => "취소", TournamentState.Done => "우승 " + Tournament.Players.Find(p => p.Place == 1)?.Name,
+        _ => $"{Tournament.RoundName(Tournament.Round)} 진행 중",
+    };
+    public override string ToString() => $"{Tournament.Name} {StartText} {StateText}"; // 화면 낭독기가 읽는 이름
+}
+
+public sealed record MatchRow(AdminTournament Tournament, AdminTournamentMatch Match)
+{
+    public string RoundText => Tournament.RoundName(Match.Round);
+    public string A => Tournament.NameOf(Match.A);
+    public string B => Match.B is null ? "(상대 없음)" : Tournament.NameOf(Match.B);
+    public string WinnerText => Match.Winner is { } w ? Tournament.NameOf(w) : "–";
+    /// <summary>운영자가 승자를 정할 수 있는 경기.</summary>
+    public bool Playing => Tournament.State == TournamentState.Running && Match.Round == Tournament.Round && Match is { B: not null, Winner: null };
+    public override string ToString() => $"{RoundText} {A} {B} {WinnerText}"; // 화면 낭독기가 읽는 이름
+}
+
 public sealed record GuildRow(AdminGuild Guild)
 {
     public string LeaderName => Guild.Members.Find(m => m.Leader)?.Name ?? "";

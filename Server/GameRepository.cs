@@ -349,6 +349,96 @@ CREATE TABLE IF NOT EXISTS mission_progress (
     PRIMARY KEY (account_id, day, kind)
 );
 
+CREATE TABLE IF NOT EXISTS weekly_progress (
+    account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    day        TEXT NOT NULL,
+    kind       INTEGER NOT NULL,
+    amount     INTEGER NOT NULL,
+    places     TEXT NOT NULL DEFAULT '',
+    done       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, day, kind)
+);
+
+CREATE TABLE IF NOT EXISTS fp_goods (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    gp       INTEGER NOT NULL DEFAULT 0,
+    item_key INTEGER NOT NULL DEFAULT 0,
+    fp       INTEGER NOT NULL,
+    daily    INTEGER NOT NULL DEFAULT 0,
+    is_on    INTEGER NOT NULL DEFAULT 1,
+    traded   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS fp_trades (
+    goods_id   INTEGER NOT NULL REFERENCES fp_goods(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    day        TEXT NOT NULL,
+    times      INTEGER NOT NULL,
+    PRIMARY KEY (goods_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS ix_fp_trades_account ON fp_trades (account_id);
+
+CREATE TABLE IF NOT EXISTS shop_sales (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop     TEXT NOT NULL,
+    percent  INTEGER NOT NULL,
+    days     INTEGER NOT NULL DEFAULT 0,
+    start_at INTEGER,
+    end_at   INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS quizzes (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    question TEXT NOT NULL,
+    answers  TEXT NOT NULL,
+    is_on    INTEGER NOT NULL DEFAULT 1,
+    last_at  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS quiz_wins (
+    account_id TEXT PRIMARY KEY COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE,
+    day        TEXT NOT NULL,
+    times      INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tournaments (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    start_at      INTEGER NOT NULL,
+    round_minutes INTEGER NOT NULL,
+    max_players   INTEGER NOT NULL,
+    gp1           INTEGER NOT NULL,
+    gp2           INTEGER NOT NULL,
+    state         INTEGER NOT NULL DEFAULT 0,
+    round         INTEGER NOT NULL DEFAULT 0,
+    round_ends    INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS tournament_players (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    avatar_id     INTEGER REFERENCES avatars(id) ON DELETE SET NULL,
+    account_id    TEXT COLLATE NOCASE REFERENCES accounts(id) ON DELETE SET NULL,
+    name          TEXT NOT NULL,
+    place         INTEGER NOT NULL DEFAULT 0,
+    gp            INTEGER NOT NULL DEFAULT 0,
+    told          INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tournament_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS ix_tournament_players_avatar ON tournament_players (avatar_id, told);
+CREATE INDEX IF NOT EXISTS ix_tournament_players_account ON tournament_players (account_id);
+
+CREATE TABLE IF NOT EXISTS tournament_matches (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    round         INTEGER NOT NULL,
+    no            INTEGER NOT NULL,
+    a             INTEGER NOT NULL,
+    b             INTEGER,
+    winner        INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_tournament_matches_tournament ON tournament_matches (tournament_id);
+
 CREATE TABLE IF NOT EXISTS achievements (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     kind   INTEGER NOT NULL,
@@ -508,6 +598,7 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("accounts", "attendance_days", "INTEGER NOT NULL DEFAULT 0"); // 지금까지 출석한 날수와 상점에서 산 수(도전 과제)
         EnsureColumn("accounts", "purchases", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("accounts", "last_visit_kst", "TEXT");
+        EnsureColumn("accounts", "bot_stage", "INTEGER NOT NULL DEFAULT 0"); // 이긴 컴퓨터 단계
         // 이용 정지: 끝나는 시각(UTC 유닉스 초). NULL 이면 정지가 아니다
         EnsureColumn("accounts", "suspended_until", "INTEGER");
         EnsureColumn("accounts", "suspend_reason", "BLOB");
@@ -518,6 +609,7 @@ CREATE TABLE IF NOT EXISTS memos (
         EnsureColumn("memos", "to_account", "TEXT COLLATE NOCASE REFERENCES accounts(id) ON DELETE CASCADE");
         EraseStoredSsn();
         SeedAchievements();
+        SeedFpGoods();
     }
 
     /// <summary>

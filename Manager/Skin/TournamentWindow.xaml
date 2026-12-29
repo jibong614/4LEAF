@@ -1,0 +1,77 @@
+<Window x:Class="FourLeafManager.Skin.TournamentWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="주사위 대회" Width="800" Height="700" MinWidth="720" MinHeight="560" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Editor}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <DockPanel Margin="18,14,18,16">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Content="닫기" Width="84" IsCancel="True" Margin="8,0,0,0" AutomationProperties.Name="대회 창 닫기" />
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" MinHeight="34" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <HeaderedContentControl DockPanel.Dock="Top" Style="{StaticResource Dialog}" Header="대회 만들기">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="이름" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <TextBox x:Name="NameBox" Width="190" MaxLength="20" TextChanged="Input_TextChanged" AutomationProperties.Name="대회 이름" />
+          <TextBlock Text="시작" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="20,0,8,0" />
+          <ComboBox x:Name="StartDay" Width="140" AutomationProperties.Name="대회 시작 날짜" />
+          <TextBox x:Name="StartTime" Width="64" Margin="8,0,0,0" MaxLength="5" Text="20:00" TextChanged="Input_TextChanged" AutomationProperties.Name="대회 시작 시각" ToolTip="24시간으로 적습니다. 이때까지 신청을 받고 대진을 짭니다." />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+          <TextBlock Text="정원" Style="{StaticResource Label}" Width="50" VerticalAlignment="Center" />
+          <TextBox x:Name="PeopleBox" Width="50" Text="16" MaxLength="2" TextChanged="Input_TextChanged" AutomationProperties.Name="대회 정원" />
+          <TextBlock Text="명" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock Text="한 회전" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="20,0,8,0" />
+          <TextBox x:Name="RoundBox" Width="56" Text="60" MaxLength="5" TextChanged="Input_TextChanged" AutomationProperties.Name="한 회전 시간" ToolTip="이 시간 안에 상대와 한 판 해야 합니다." />
+          <TextBlock Text="분" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock Text="우승" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="20,0,8,0" />
+          <TextBox x:Name="Gp1Box" Width="88" Text="10,000" MaxLength="10" TextChanged="Input_TextChanged" AutomationProperties.Name="우승 GP" />
+          <TextBlock Text="GP" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock Text="준우승" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="20,0,8,0" />
+          <TextBox x:Name="Gp2Box" Width="88" Text="5,000" MaxLength="10" TextChanged="Input_TextChanged" AutomationProperties.Name="준우승 GP" />
+          <TextBlock Text="GP" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </StackPanel>
+        <DockPanel Margin="0,10,0,0">
+          <Button x:Name="AddButton" DockPanel.Dock="Right" Content="만들기" Style="{StaticResource Main}" Width="84" Margin="14,0,0,0" VerticalAlignment="Top" IsEnabled="False" Click="Add_Click" />
+          <TextBlock Style="{StaticResource Hint}" Margin="0" Text="한 번에 하나만 엽니다. 회전의 시간이 다 되면 접속해 있는 사람이 올라가고, 둘 다 있거나 없으면 추첨합니다. 참가자가 두 명이 안 되면 취소합니다." />
+        </DockPanel>
+      </StackPanel>
+    </HeaderedContentControl>
+    <HeaderedContentControl x:Name="MatchPanel" DockPanel.Dock="Bottom" Style="{StaticResource Dialog}" Header="대진" Margin="0,18,0,0">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+          <Button x:Name="WinBButton" DockPanel.Dock="Right" Content="오른쪽 승리" Width="104" Margin="8,0,0,0" IsEnabled="False" Click="WinB_Click" />
+          <Button x:Name="WinAButton" DockPanel.Dock="Right" Content="왼쪽 승리" Width="104" Margin="14,0,0,0" IsEnabled="False" Click="WinA_Click" />
+          <TextBlock x:Name="PlayersText" Style="{StaticResource Hint}" Margin="0" VerticalAlignment="Center" />
+        </DockPanel>
+        <DataGrid x:Name="MatchGrid" Height="150" SelectionChanged="Match_SelectionChanged" AutomationProperties.Name="대진 목록">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="회전" Binding="{Binding RoundText}" SortMemberPath="Match.Id" Width="90" />
+            <DataGridTextColumn Header="왼쪽" Binding="{Binding A}" Width="*" MinWidth="110" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="오른쪽" Binding="{Binding B}" Width="*" MinWidth="110" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="승자" Binding="{Binding WinnerText}" Width="*" MinWidth="110" ElementStyle="{StaticResource Trim}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </HeaderedContentControl>
+    <HeaderedContentControl Style="{StaticResource Dialog}" Header="대회 목록" Margin="0,18,0,0">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Right" Margin="8,0,0,0">
+          <Button x:Name="DeleteButton" DockPanel.Dock="Top" Content="대회 취소" Width="84" IsEnabled="False" Click="Delete_Click" />
+          <Button x:Name="RefreshButton" DockPanel.Dock="Top" Content="새로 고침" Width="84" Margin="0,8,0,0" Click="Refresh_Click" />
+          <TextBlock />
+        </DockPanel>
+        <DataGrid x:Name="TournamentGrid" SelectionChanged="Grid_SelectionChanged" AutomationProperties.Name="대회 목록">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="이름" Binding="{Binding Tournament.Name}" Width="*" MinWidth="120" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="시작" Binding="{Binding StartText}" SortMemberPath="Tournament.StartAt" Width="96" />
+            <DataGridTextColumn Header="참가" Binding="{Binding PlayersText}" SortMemberPath="Tournament.Players.Count" Width="80" />
+            <DataGridTextColumn Header="상금" Binding="{Binding PrizeText}" SortMemberPath="Tournament.Gp1" Width="140" ElementStyle="{StaticResource Trim}" />
+            <DataGridTextColumn Header="상태" Binding="{Binding StateText}" Width="130" ElementStyle="{StaticResource Trim}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </HeaderedContentControl>
+  </DockPanel>
+</Window>

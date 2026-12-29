@@ -33,9 +33,21 @@ internal sealed partial class ServerController
     public string ServerDir => Path.Combine(RootDir, "Server");
     public string SettingsPath => Path.Combine(ServerDir, ServerSettings.FileName);
     /// <summary>게임을 켤 때 실행할 파일. 업데이트와 소리 수정을 맡는 런처가 있으면 런처다.</summary>
-    public string GameExe => Path.Combine(RootDir, "4Leaf.Launcher.exe") is var launcher && File.Exists(launcher) ? launcher : Path.Combine(RootDir, "4Leaf.exe");
+    public string GameExe
+    {
+        get
+        {
+            string dir = File.Exists(Path.Combine(RootDir, "4Leaf.exe")) ? RootDir : ClientDir; // 완성본은 게임과 다른 폴더에 있을 수 있다
+            return Path.Combine(dir, "4Leaf.Launcher.exe") is var launcher && File.Exists(launcher) ? launcher : Path.Combine(dir, "4Leaf.exe");
+        }
+    }
     private string Project => Path.Combine(ServerDir, "FourLeafServer.csproj");
-    private string ServerExe => Path.Combine(ServerDir, "bin", "Release", "net10.0", ExeName + ".exe");
+    /// <summary>소스 없이 받은 완성본(Server\package.ps1)인지. 빌드할 것이 없고 서버 실행 파일은 Server 폴더에 바로 있다.</summary>
+    public bool Packaged => !File.Exists(Project) && File.Exists(PackagedExe);
+    private string PackagedExe => Path.Combine(ServerDir, ExeName + ".exe");
+    private string ServerExe => Packaged ? PackagedExe : Path.Combine(ServerDir, "bin", "Release", "net10.0", ExeName + ".exe");
+    /// <summary>게임 폴더(DBInfo.pak 이 있는 곳). 설정하지 않았으면 이 폴더다.</summary>
+    public string ClientDir => Settings.ClientDir ?? RootDir;
 
     public ServerSettings Settings { get; private set; }
     public int ConfiguredPort => Settings.Port ?? ServerSettings.DefaultPort;
@@ -51,7 +63,7 @@ internal sealed partial class ServerController
     private static string FindRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, "Server", "FourLeafServer.csproj"))) return d.FullName;
+            if (File.Exists(Path.Combine(d.FullName, "Server", "FourLeafServer.csproj")) || File.Exists(Path.Combine(d.FullName, "Server", ExeName + ".exe"))) return d.FullName;
         return AppContext.BaseDirectory;
     }
 

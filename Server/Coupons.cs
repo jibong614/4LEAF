@@ -10,7 +10,6 @@ public readonly record struct CouponResult(AvatarRecord Avatar, long Gp = 0, int
 public static partial class Program
 {
     private const string CouponCommand = "/쿠폰";
-    private const string CouponHelp = "/쿠폰 번호 를 입력하면 쿠폰 선물을 받습니다.";
     internal const int MaxWrongCoupons = 5;
     internal static readonly TimeSpan CouponBlock = TimeSpan.FromMinutes(10);
 

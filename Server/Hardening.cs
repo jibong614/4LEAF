@@ -151,6 +151,7 @@ public static partial class Program
     {
         if (await PersonalCommandAsync(session, text, world)) return true; // 너무 빨리 보내는지도 여기서 본다
         if (await MutedAsync(session)) return true;
+        if (FakesGame(text)) { await WordNoticeAsync(session, "안내에 쓰는 말머리로는 시작할 수 없습니다.", "알림"); return true; }
         if (world.Words.Find(text) is not { } found)
         {
             if (!secret) world.Monitoring.PublicChat(session, text);

@@ -60,6 +60,9 @@ public sealed class ClientSession
     internal long UnseenLevelGp;
     internal ConcurrentQueue<string> UnseenMissions { get; } = new(); // 마쳤지만 아직 알리지 않은 임무
     internal ConcurrentQueue<string> UnseenAchievements { get; } = new(); // 이뤘지만 아직 알리지 않은 도전 과제
+    internal (AdminFpGoods Goods, DateTimeOffset Until)? ExchangeAsk; // 한 번 더 입력하면 바꿀 FP 상품
+    internal string? SaleDay;                     // 상점 할인을 알린 한국 날짜
+    internal long ToldTournament, ToldMatch;      // 이 접속에 알린 대회 신청과 대회 경기의 번호
     internal int ExpMinutes;                      // 이번 접속에서 경험치를 준 시간(분)
     internal string? WeatherTown { get; set; }    // 운영자 날씨 창이 마지막으로 조회한 마을 = 창에서 고른 마을
     public byte ChatSeat { get; set; }            // 채팅방 자리 번호(방 안에서 유일)
@@ -74,6 +77,8 @@ public sealed class ClientSession
 public sealed class TownRoom(ushort roomId, string townAgent, string title, byte maxUsers, byte flags = 0, string hostId = "")
 {
     public readonly SemaphoreSlim MembershipLock = new(1, 1);
+    internal readonly object GameGate = new();
+    internal (int Sid, string Name, int Hand, DateTimeOffset Until)? Rps; // 가위바위보에서 상대를 기다리는 사람. GameGate 를 쥐고 본다
     public ushort RoomId { get; } = roomId;
     public string TownAgent { get; } = townAgent;
     public string Title { get; set; } = title;
@@ -115,6 +120,11 @@ public sealed class WorldState
     internal readonly ConcurrentDictionary<string, BlockedTry> BlockedTries = new();
     internal readonly Dictionary<string, (int Count, DateTimeOffset Until)> WrongCoupons = []; // 계정마다 없는 쿠폰 번호를 넣은 횟수
     internal volatile IReadOnlyList<AdminRewardEvent> Events = []; // 보상 이벤트. 켤 때와 운영자가 바꿀 때 DB 에서 읽는다
+    internal volatile IReadOnlyList<AdminShopSale> Sales = []; // 상점 할인. 보상 이벤트와 같이 다룬다
+    internal QuizRound? Quiz;                    // 지금 낸 문제. Interlocked 로만 바꾼다
+    internal string? QuizSlot;                   // 마지막으로 문제를 낸 때(한국 날짜와 분). TickQuiz 만 쓴다
+    internal volatile AdminTournament? Tournament; // 신청을 받거나 진행하는 대회. TournamentGate 를 쥐고 바꾼다
+    internal readonly object TournamentGate = new();
     internal AdminRewardEvent? EventNow;         // TickRewardEvents 만 쓴다
     internal readonly object LoginGate = new();
     internal volatile StopPlan? StopPlan;
@@ -123,7 +133,7 @@ public sealed class WorldState
     internal volatile Action? RequestStop;       // 서버를 끈다. 켜지는 중이면 null
     // 관리 프로그램에서 실행 중에 바꿀 수 있는 값 (ApplyLiveSettings)
     internal volatile WordFilter Words = new([]);
-    public volatile ServerTuning Tuning = ServerTuning.Defaults with { StreakGp = 0, StreakFp = 0, MissionCount = 0 }; // 출석 FP 처럼 설정을 적용해야 켜진다
+    public volatile ServerTuning Tuning = ServerTuning.Defaults with { StreakGp = 0, StreakFp = 0, MissionCount = 0, WeeklyCount = 0, LadderStages = 0, QuizEveryMinutes = 0 }; // 출석 FP 처럼 설정을 적용해야 켜진다
     internal volatile bool AchievementsOn;       // 설정을 적용해야 켜진다. 목록은 DB 에 있다
     public HashSet<string> Operators { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string News { get; set; } = ServerConfig.DefaultNews;
@@ -174,6 +184,12 @@ public static partial class Program
             return;
         }
 
+        if (args.Contains("--test-basic"))
+        {
+            await SelfTest.RunBasicAsync(Cp949);
+            return;
+        }
+
         var screen = new QueuedWriter(Console.Out);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => screen.Flush();
         AppDomain.CurrentDomain.UnhandledException += (_, _) => screen.Flush();
@@ -218,6 +234,8 @@ public static partial class Program
         };
         ApplyLiveSettings(world, config);
         world.Events = repo.ListRewardEvents();
+        world.Sales = repo.ListSales();
+        ResumeTournament(world, DateTimeOffset.UtcNow);
         _ = Task.Run(async () =>
         {
             while (true)
@@ -226,6 +244,8 @@ public static partial class Program
                 TickStopPlan(world, DateTimeOffset.UtcNow);
                 try { TickPlannedNotices(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[공지] {ex.Message}"); }
                 try { TickRewardEvents(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[이벤트] {ex.Message}"); }
+                try { TickQuiz(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[퀴즈] {ex.Message}"); }
+                try { TickTournament(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[대회] {ex.Message}"); }
                 try { TickDicePrizes(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[순위 보상] {ex.Message}"); }
                 try { TickDailyStats(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Stats] {ex.Message}"); }
                 try { await TickHallsAsync(world); await TickD1Async(world, DateTimeOffset.UtcNow); await TickWeatherAsync(world, DateTime.UtcNow); TickAttendance(world, DateTimeOffset.UtcNow); TickPlayExp(world, DateTimeOffset.UtcNow); } catch (Exception ex) { Console.WriteLine($"[Tick] {ex}"); }

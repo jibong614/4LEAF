@@ -80,6 +80,46 @@ public static partial class SelfTest
         Assert(ch == 1 && U32At(p, 4) == 0, "c2 select avatar");
     }
 
+    /// <summary>게임 파일(DBInfo.pak)이 없어도 되는 시험만. "--test-basic"으로 부르고, GitHub 의 자동 확인이 쓴다(.github/workflows/check.yml).</summary>
+    public static async Task RunBasicAsync(Encoding cp949)
+    {
+        PasswordHash.Iterations = 1000; // 시험만 빠르게
+        await RunWithoutGameFilesAsync(cp949);
+        Console.WriteLine("\n[BASIC SELF-TESTS PASSED! 게임 파일이 필요한 시험은 하지 않았습니다]");
+    }
+
+    private static async Task RunWithoutGameFilesAsync(Encoding cp949)
+    {
+        TestBackup(); // 30. SelfTest.Backup.cs
+        TestLogFile(); // 34. SelfTest.LogFile.cs
+        await RunWeatherTestAsync(cp949); // 27. 마을 날씨 — SelfTest.Weather.cs
+        await RunMemoTestAsync(cp949); // 28. 부재중 쪽지 — SelfTest.Memos.cs
+        await RunAttendanceTestAsync(cp949); // 29. 출석 FP — SelfTest.Attendance.cs
+        await RunDailyStatsTestAsync(cp949); // 39. 이용 통계 — SelfTest.DailyStats.cs
+        await RunGiveAllTestAsync(cp949); // 38. 전체 지급 — SelfTest.GiveAll.cs
+        await RunStopPlanTestAsync(cp949); // 37. 점검 예고 — SelfTest.StopPlan.cs
+        await RunMuteTestAsync(cp949); // 36. 대화 금지 — SelfTest.Mute.cs
+        await RunAddressBlockTestAsync(cp949); // 40. 접속 주소 차단 — SelfTest.AddressBlocks.cs
+        await RunDiceRecordTestAsync(); // 43. 주사위 전적 — SelfTest.DiceRecords.cs
+        await RunPlannedNoticeTestAsync(cp949); // 45. 예약·반복 공지 — SelfTest.PlannedNotices.cs
+        await RunHelpTestAsync(cp949); // 62. 통합 도움말 — SelfTest.Exchange.cs
+        await RunWeeklyMissionTestAsync(cp949); // 64. 이번 주 임무 — SelfTest.Sales.cs
+        await RunRoomGameTestAsync(cp949); // 66. 채팅방 놀이 — SelfTest.Play.cs
+        await RunQuizTestAsync(cp949); // 67. 퀴즈 — SelfTest.Play.cs
+        await RunTournamentTestAsync(cp949); // 68. 주사위 대회 — SelfTest.Play.cs
+        await RunFriendTestAsync(cp949); // 52. 친구와 수신거부 — SelfTest.Friends.cs
+        await RunGuildTestAsync(cp949); // 51. 기사단 — SelfTest.Guilds.cs
+        RunGuildRankTest(cp949); // 56. 기사단 순위 — SelfTest.GuildRanks.cs
+        await RunOperatorCommandTestAsync(cp949); // 50. 게임 안 운영자 명령 — SelfTest.OperatorCommands.cs
+        await RunRewardEventTestAsync(cp949); // 48. 보상 이벤트 — SelfTest.RewardEvents.cs
+        await RunCouponTestAsync(cp949); // 47. 쿠폰 — SelfTest.Coupons.cs
+        await RunStreakTestAsync(cp949); // 46. 연속 출석 — SelfTest.Streak.cs
+        await RunLevelTestAsync(cp949); // 44. 경험치와 레벨업 — SelfTest.Levels.cs
+        await RunReportTestAsync(cp949); // 42. 신고 — SelfTest.Reports.cs
+        await RunWordFilterTestAsync(cp949); // 41. 금칙어 — SelfTest.WordFilter.cs
+        await RunSuspensionTestAsync(cp949); // 31. 계정 이용 정지 — SelfTest.Suspension.cs
+    }
+
     public static async Task RunAsync(Encoding cp949)
     {
         string tempDb = Path.Combine(Path.GetTempPath(), $"4leaf_test_{Guid.NewGuid():N}.db");
@@ -203,8 +243,6 @@ public static partial class SelfTest
                    && Gender.FromRegistration(new byte[] { 0, 0, 0, 0, 0, 0, 0, 2 }, new byte[508]) == Gender.Male,
                    "Gender: SSN digit (odd male, even female) only when the form has no gender");
             TestLegacySsnErasure();
-            TestBackup(); // 30. SelfTest.Backup.cs
-            TestLogFile(); // 34. SelfTest.LogFile.cs
             Console.WriteLine("[PASS] 5. Registration Submit (0x05, Korean name -> SQLite)");
 
             // 6. Create Avatar (0x06) with Korean name
@@ -602,38 +640,21 @@ public static partial class SelfTest
             await TestLoginGuardAsync(repo);
             TestDiceRelayRules();
             await RunHostileClientTestAsync(cp949);
-            await RunWeatherTestAsync(cp949); // 27. 마을 날씨 — SelfTest.Weather.cs
-            await RunMemoTestAsync(cp949); // 28. 부재중 쪽지 — SelfTest.Memos.cs
-            await RunAttendanceTestAsync(cp949); // 29. 출석 FP — SelfTest.Attendance.cs
             await RunBagAdminTestAsync(cp949, catalog); // 32. 가방 관리 — SelfTest.Bag.cs
             await RunPointLogTestAsync(catalog); // 33. GP·FP 기록 — SelfTest.PointLog.cs
             await RunAvatarAdminTestAsync(catalog); // 35. 아바타 이름·삭제 — SelfTest.Avatar.cs
-            await RunDailyStatsTestAsync(cp949); // 39. 이용 통계 — SelfTest.DailyStats.cs
-            await RunGiveAllTestAsync(cp949); // 38. 전체 지급 — SelfTest.GiveAll.cs
-            await RunStopPlanTestAsync(cp949); // 37. 점검 예고 — SelfTest.StopPlan.cs
-            await RunMuteTestAsync(cp949); // 36. 대화 금지 — SelfTest.Mute.cs
-            await RunAddressBlockTestAsync(cp949); // 40. 접속 주소 차단 — SelfTest.AddressBlocks.cs
-            await RunDiceRecordTestAsync(); // 43. 주사위 전적 — SelfTest.DiceRecords.cs
-            await RunPlannedNoticeTestAsync(cp949); // 45. 예약·반복 공지 — SelfTest.PlannedNotices.cs
             await RunMissionTestAsync(cp949, catalog); // 53. 오늘의 임무 — SelfTest.Missions.cs
             await RunAchievementTestAsync(cp949, catalog); // 58. 도전 과제 — SelfTest.Achievements.cs
             await RunAbuseTestAsync(cp949, catalog); // 60. 접속·로그인·글 쏟아붓기 막기 — SelfTest.Abuse.cs
             await RunSpeedTestAsync(catalog); // 59. 저장과 출력이 게임을 붙잡지 않음 — SelfTest.Speed.cs
+            await RunExchangeTestAsync(cp949, catalog); // 61. FP 교환소 — SelfTest.Exchange.cs
+            await RunSaleTestAsync(cp949, catalog); // 63. 상점 할인 — SelfTest.Sales.cs
+            await RunLadderTestAsync(cp949, catalog); // 65. 컴퓨터 단계별 도전 — SelfTest.Play.cs
             await RunGiftTestAsync(cp949, catalog); // 54. GP 선물 — SelfTest.Gifts.cs
             await RunItemGiftTestAsync(cp949, catalog); // 57. 아이템 선물 — SelfTest.ItemGifts.cs
             await RunDicePrizeTestAsync(cp949, catalog); // 55. 월간 순위 보상 — SelfTest.DicePrizes.cs
-            await RunFriendTestAsync(cp949); // 52. 친구와 수신거부 — SelfTest.Friends.cs
-            await RunGuildTestAsync(cp949); // 51. 기사단 — SelfTest.Guilds.cs
-            RunGuildRankTest(cp949); // 56. 기사단 순위 — SelfTest.GuildRanks.cs
-            await RunOperatorCommandTestAsync(cp949); // 50. 게임 안 운영자 명령 — SelfTest.OperatorCommands.cs
             await RunActionLogTestAsync(catalog); // 49. 조치 기록 — SelfTest.ActionLog.cs
-            await RunRewardEventTestAsync(cp949); // 48. 보상 이벤트 — SelfTest.RewardEvents.cs
-            await RunCouponTestAsync(cp949); // 47. 쿠폰 — SelfTest.Coupons.cs
-            await RunStreakTestAsync(cp949); // 46. 연속 출석 — SelfTest.Streak.cs
-            await RunLevelTestAsync(cp949); // 44. 경험치와 레벨업 — SelfTest.Levels.cs
-            await RunReportTestAsync(cp949); // 42. 신고 — SelfTest.Reports.cs
-            await RunWordFilterTestAsync(cp949); // 41. 금칙어 — SelfTest.WordFilter.cs
-            await RunSuspensionTestAsync(cp949); // 31. 계정 이용 정지 — SelfTest.Suspension.cs
+            await RunWithoutGameFilesAsync(cp949);
             Console.WriteLine("\n[ALL SELF-TESTS PASSED!]");
         }
         finally

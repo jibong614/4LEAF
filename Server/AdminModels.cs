@@ -102,6 +102,25 @@ public sealed record ServerTuning
     public int MissionDicePeople { get; init; } = 0;   // 사람이 적은 서버에서는 마칠 수 없으므로 처음에는 쓰지 않는다
     public int MissionPurchases { get; init; } = 1;
     public int MissionVisits { get; init; } = 5;
+    public int WeeklyCount { get; init; } = 2;         // 한 주에 뽑는 임무 수. 0 = 이번 주 임무를 쓰지 않는다
+    public int WeeklyGp { get; init; } = 1500;
+    public int WeeklyExp { get; init; } = 300;
+    public int WeeklyPlayMinutes { get; init; } = 180; // 임무마다 채울 양. 0 이면 그 임무는 뽑지 않는다
+    public int WeeklyDiceGames { get; init; } = 12;
+    public int WeeklyDiceWins { get; init; } = 5;
+    public int WeeklyDicePeople { get; init; } = 0;
+    public int WeeklyPurchases { get; init; } = 5;
+    public int WeeklyDays { get; init; } = 3;
+    public int LadderStages { get; init; } = 10;       // 컴퓨터 단계별 도전의 단계 수. 0 = 쓰지 않는다
+    public int LadderFirstCost { get; init; } = 150;   // 1단계 컴퓨터의 소환 수치와 단계마다 더하는 양
+    public int LadderStepCost { get; init; } = 60;
+    public int LadderGp { get; init; } = 300;          // 처음 이긴 단계의 번호를 곱해 준다
+    public int QuizEveryMinutes { get; init; } = 30;   // 0 = 저절로 내지 않는다. 낼 문제가 없어도 내지 않는다
+    public int QuizFromHour { get; init; } = 19;       // 한국 시각. 시작과 끝이 같으면 하루 내내
+    public int QuizToHour { get; init; } = 23;
+    public int QuizSeconds { get; init; } = 120;
+    public int QuizGp { get; init; } = 500;
+    public int QuizDailyWins { get; init; } = 3;       // 한 계정이 하루에 보상을 받는 횟수
     public int DicePrize1 { get; init; } = 5000;      // 주사위 월간 순위 1~3위에게 다음 달에 주는 GP
     public int DicePrize2 { get; init; } = 3000;
     public int DicePrize3 { get; init; } = 1000;
@@ -161,6 +180,25 @@ public sealed record ServerTuning
         new("Mission", "사람과 주사위 하기 (판)", 0, 100, t => t.MissionDicePeople, (t, v) => t with { MissionDicePeople = v }),
         new("Mission", "상점에서 사기 (개)", 0, 100, t => t.MissionPurchases, (t, v) => t with { MissionPurchases = v }),
         new("Mission", "서로 다른 곳 가기 (곳)", 0, 20, t => t.MissionVisits, (t, v) => t with { MissionVisits = v }),
+        new("Weekly", "한 주 임무 수 (개)", 0, 6, t => t.WeeklyCount, (t, v) => t with { WeeklyCount = v }),
+        new("Weekly", "이번 주 임무당 GP", 0, 1000000, t => t.WeeklyGp, (t, v) => t with { WeeklyGp = v }),
+        new("Weekly", "이번 주 임무당 경험치", 0, 100000, t => t.WeeklyExp, (t, v) => t with { WeeklyExp = v }),
+        new("Weekly", "한 주 접속하기 (분)", 0, 10080, t => t.WeeklyPlayMinutes, (t, v) => t with { WeeklyPlayMinutes = v }),
+        new("Weekly", "한 주 주사위 하기 (판)", 0, 1000, t => t.WeeklyDiceGames, (t, v) => t with { WeeklyDiceGames = v }),
+        new("Weekly", "한 주 주사위 이기기 (번)", 0, 1000, t => t.WeeklyDiceWins, (t, v) => t with { WeeklyDiceWins = v }),
+        new("Weekly", "한 주 사람과 주사위 하기 (판)", 0, 1000, t => t.WeeklyDicePeople, (t, v) => t with { WeeklyDicePeople = v }),
+        new("Weekly", "한 주 상점에서 사기 (개)", 0, 1000, t => t.WeeklyPurchases, (t, v) => t with { WeeklyPurchases = v }),
+        new("Weekly", "오늘의 임무를 모두 마친 날 (일)", 0, 7, t => t.WeeklyDays, (t, v) => t with { WeeklyDays = v }),
+        new("Ladder", "단계 수", 0, 30, t => t.LadderStages, (t, v) => t with { LadderStages = v }),
+        new("Ladder", "1단계 소환 수치", 64, 1000, t => t.LadderFirstCost, (t, v) => t with { LadderFirstCost = v }),
+        new("Ladder", "단계마다 더하는 소환 수치", 0, 500, t => t.LadderStepCost, (t, v) => t with { LadderStepCost = v }),
+        new("Ladder", "첫 보상 GP (단계 번호를 곱함)", 0, 1000000, t => t.LadderGp, (t, v) => t with { LadderGp = v }),
+        new("Quiz", "문제를 내는 간격 (분)", 0, 1440, t => t.QuizEveryMinutes, (t, v) => t with { QuizEveryMinutes = v }),
+        new("Quiz", "퀴즈 시작 시각 (시)", 0, 23, t => t.QuizFromHour, (t, v) => t with { QuizFromHour = v }),
+        new("Quiz", "퀴즈 끝 시각 (시)", 0, 24, t => t.QuizToHour, (t, v) => t with { QuizToHour = v }),
+        new("Quiz", "문제 제한 시간 (초)", 20, 600, t => t.QuizSeconds, (t, v) => t with { QuizSeconds = v }),
+        new("Quiz", "맞힌 사람에게 주는 GP", 0, 1000000, t => t.QuizGp, (t, v) => t with { QuizGp = v }),
+        new("Quiz", "하루에 보상받는 횟수", 1, 100, t => t.QuizDailyWins, (t, v) => t with { QuizDailyWins = v }),
         new("DicePrize", "월간 1위 GP", 0, 10000000, t => t.DicePrize1, (t, v) => t with { DicePrize1 = v }),
         new("DicePrize", "월간 2위 GP", 0, 10000000, t => t.DicePrize2, (t, v) => t with { DicePrize2 = v }),
         new("DicePrize", "월간 3위 GP", 0, 10000000, t => t.DicePrize3, (t, v) => t with { DicePrize3 = v }),
@@ -251,6 +289,14 @@ public sealed record AdminRequest(string Cmd)
     public int? MaxUses { get; init; }
     /// <summary>saveAchievement: 저장할 값. deleteAchievement: 번호(Id)만 본다.</summary>
     public AdminAchievement? Achievement { get; init; }
+    /// <summary>saveFpGoods, saveQuiz: 저장할 값(번호가 0 이면 추가). addSale, addTournament: 새로 만들 값. 지우는 명령은 번호만 본다.</summary>
+    public AdminFpGoods? FpGoods { get; init; }
+    public AdminShopSale? Sale { get; init; }
+    public AdminQuiz? Quiz { get; init; }
+    public AdminTournament? Tournament { get; init; }
+    /// <summary>setMatchWinner: 경기 번호와 이긴 참가자의 번호.</summary>
+    public long? MatchId { get; init; }
+    public long? PlayerId { get; init; }
     /// <summary>planNotice: 처음 보낼 시각.</summary>
     public DateTimeOffset? At { get; init; }
     /// <summary>deleteNotice: 공지 예약 번호(AdminPlannedNotice.Id).</summary>
@@ -284,6 +330,10 @@ public sealed record AdminResponse(bool Ok)
     public List<AdminCoupon>? Coupons { get; init; }
     public List<AdminAchievement>? Achievements { get; init; }
     public List<AdminAction>? Actions { get; init; }
+    public List<AdminFpGoods>? FpGoods { get; init; }
+    public List<AdminShopSale>? Sales { get; init; }
+    public List<AdminQuiz>? Quizzes { get; init; }
+    public List<AdminTournament>? Tournaments { get; init; }
     public List<AdminGuild>? Guilds { get; init; }
     public List<AdminRewardEvent>? RewardEvents { get; init; }
     /// <summary>giveAll: 받은(Preview 면 받을) 아바타 수. blockAddress: Preview 일 때 끊길 접속 수. applySettings: 적용한 금칙어 수.</summary>
@@ -441,6 +491,9 @@ public sealed record AdminAction(long Id, DateTimeOffset Time, string Cmd, strin
         ("blockAddress", "주소 차단", "sanction"), ("unblockAddress", "차단 해제", "sanction"), ("closeReport", "신고 처리", "sanction"), ("reopenReport", "신고 다시 열기", "sanction"),
         ("renameRoom", "방 제목 변경", "sanction"), ("clearRoomPassword", "방 비밀번호 풀기", "sanction"),
         ("giveAll", "전체 지급", "reward"), ("addCoupon", "쿠폰 만들기", "reward"), ("deleteCoupon", "쿠폰 삭제", "reward"), ("saveAchievement", "도전 과제 저장", "reward"), ("deleteAchievement", "도전 과제 삭제", "reward"), ("addRewardEvent", "이벤트 정하기", "reward"), ("deleteRewardEvent", "이벤트 종료·삭제", "reward"),
+        ("saveFpGoods", "FP 상품 저장", "reward"), ("deleteFpGoods", "FP 상품 삭제", "reward"), ("addSale", "할인 정하기", "reward"), ("deleteSale", "할인 삭제", "reward"),
+        ("saveQuiz", "퀴즈 저장", "reward"), ("deleteQuiz", "퀴즈 삭제", "reward"), ("askQuiz", "퀴즈 내기", "reward"),
+        ("addTournament", "대회 만들기", "reward"), ("deleteTournament", "대회 취소·삭제", "reward"), ("setMatchWinner", "대회 승자 정하기", "reward"),
         ("notice", "공지", "notice"), ("planNotice", "공지 예약", "notice"), ("deleteNotice", "공지 예약 삭제", "notice"),
         ("applySettings", "설정 변경", "server"), ("planStop", "점검 예고", "server"), ("cancelStop", "예고 취소", "server"), ("backup", "백업", "server"), ("stop", "서버 중지", "server"),
     ];
@@ -499,6 +552,80 @@ public sealed record AdminAchievement(long Id, AchievementKind Kind, int Target,
     [JsonIgnore] public string GoalText => $"{Info.Label} {Target:N0}{Info.Unit}";
     public string ProgressText(long amount) => $"{Info.Label} {Math.Min(amount, Target):N0}/{Target:N0}{Info.Unit}";
 }
+
+/// <summary>FP 교환소의 상품. GP(Gp) 나 아이템(ItemKey) 가운데 하나다. Daily 는 한 계정이 하루에 바꿀 수 있는 횟수이고 0 이면 제한이 없다.</summary>
+public sealed record AdminFpGoods(long Id, long Gp, uint ItemKey, int Fp, int Daily, bool On = true)
+{
+    public const int MaxCount = 30, MaxDaily = 100;
+    /// <summary>서버가 채운다: 상품 이름과 지금까지 바꾼 횟수.</summary>
+    public string Name { get; init; } = "";
+    public int Traded { get; init; }
+    [JsonIgnore] public string PriceText => $"{Fp:N0} FP" + (Daily > 0 ? $" (하루 {Daily}번)" : "");
+}
+
+/// <summary>상점 할인. Shop 은 ShopKind 의 이름이고 비어 있으면 모든 상점이다. Days 는 요일(1 = 일요일, 2 = 월요일 … 64 = 토요일의 합)이고 0 이면 날마다. 시각은 비어 있을 수 있다.</summary>
+public sealed record AdminShopSale(long Id, string Shop, int Percent, int Days, DateTimeOffset? StartAt, DateTimeOffset? EndAt)
+{
+    public const int MinPercent = 5, MaxPercent = 90, MaxCount = 30, AllDays = 127;
+    private const string DayNames = "일월화수목금토";
+
+    public bool Ended(DateTimeOffset now) => EndAt <= now;
+    public bool Applies(DateTimeOffset now)
+        => !(StartAt > now) && !Ended(now) && (Days == 0 || (Days >> (int)now.ToOffset(TimeSpan.FromHours(9)).DayOfWeek & 1) != 0);
+
+    /// <summary>"월·금요일, 12-29 10:00 ~ 12-31 24:00". 시각은 한국 시간이다.</summary>
+    [JsonIgnore]
+    public string WhenText
+    {
+        get
+        {
+            static DateTimeOffset K(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(9));
+            string days = Days is 0 or AllDays ? "" : string.Join('·', Enumerable.Range(1, 7).Select(d => d % 7).Where(d => (Days >> d & 1) != 0).Select(d => DayNames[d])) + "요일";
+            string span = StartAt is null && EndAt is null ? "" : $"{(StartAt is { } from ? K(from).ToString("MM-dd HH:mm") : "")} ~ {(EndAt is { } to ? AdminRewardEvent.EndLabel(K(to), "MM-dd") : "")}".Trim();
+            return days.Length == 0 ? span.Length == 0 ? "날마다" : span : span.Length == 0 ? "매주 " + days : days + ", " + span;
+        }
+    }
+}
+
+/// <summary>퀴즈 문제. Answers 는 맞는 답을 쉼표로 나눈 글이고 빈칸과 대소문자를 가리지 않는다. LastAt 은 마지막으로 낸 때.</summary>
+public sealed record AdminQuiz(long Id, string Question, string Answers, bool On = true, DateTimeOffset? LastAt = null)
+{
+    public const int MaxQuestion = 100, MaxAnswers = 100, MaxCount = 500, RestDays = 7;
+
+    public static string Normalize(string answer) => string.Concat(answer.Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
+    public IEnumerable<string> AnswerList() => Answers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).DistinctBy(Normalize);
+    /// <summary>한 번 낸 문제는 RestDays 가 지난 뒤에 다시 저절로 낸다.</summary>
+    public bool Ready(DateTimeOffset now) => On && !(LastAt > now.AddDays(-RestDays));
+}
+
+public enum TournamentState { Open, Running, Done, Cancelled }
+
+/// <summary>주사위 대회. StartAt 까지 참가 신청을 받고 그때 대진을 짠다. 한 회전은 RoundMinutes 분이다.</summary>
+public sealed record AdminTournament(long Id, string Name, DateTimeOffset StartAt, int RoundMinutes, int MaxPlayers, long Gp1, long Gp2)
+{
+    public const int MaxName = 20, MinPlayers = 2, MostPlayers = 32, MinRound = 10, MaxRound = 1440, MaxDaysAhead = 60, MaxCount = 30;
+
+    public TournamentState State { get; init; }
+    public int Round { get; init; }
+    public DateTimeOffset? RoundEndsAt { get; init; }
+    public List<AdminTournamentPlayer> Players { get; init; } = [];
+    public List<AdminTournamentMatch> Matches { get; init; } = [];
+
+    [JsonIgnore] public bool Active => State is TournamentState.Open or TournamentState.Running;
+    public string NameOf(long? player) => Players.Find(p => p.Id == player)?.Name ?? "";
+    /// <summary>이번 회전에 남은 사람 수로 정한 이름. 2명이면 결승, 4명이면 준결승이다.</summary>
+    public string RoundName(int round)
+    {
+        int people = Matches.Where(m => m.Round == round).Sum(m => m.B is null ? 1 : 2);
+        return people switch { <= 2 => "결승", 3 or 4 => "준결승", _ => $"{round}회전" };
+    }
+}
+
+/// <summary>대회 참가자. AvatarId 가 null 이면 아바타가 지워졌다. Place 는 1(우승), 2(준우승), 0.</summary>
+public sealed record AdminTournamentPlayer(long Id, long? AvatarId, string Name, string Account, int Place = 0, long PrizeGp = 0);
+
+/// <summary>대회의 한 경기. A, B, Winner 는 참가자의 번호이고 B 가 null 이면 상대 없이 올라간다.</summary>
+public sealed record AdminTournamentMatch(long Id, int Round, int No, long A, long? B, long? Winner);
 
 public enum PlannedNoticeState { Waiting, Sent, Missed }
 

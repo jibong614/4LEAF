@@ -21,7 +21,7 @@ public partial class EventWindow : Window
         StartDay.Items.Add("지금");
         for (int i = 0; i < AdminRewardEvent.MaxDaysAhead; i++)
         {
-            string day = (i == 0 ? "오늘 " : i == 1 ? "내일 " : "") + _today.AddDays(i).ToString("MM-dd (ddd)", CultureInfo.GetCultureInfo("ko-KR"));
+            string day = DayName(_today, i);
             StartDay.Items.Add(day);
             EndDay.Items.Add(day);
         }
@@ -34,6 +34,10 @@ public partial class EventWindow : Window
         }
         Loaded += async (_, _) => { NameBox.Focus(); await RunAsync(async () => { await LoadAsync(); Show("", error: false); }); };
     }
+
+    /// <summary>날짜 고르기의 한 줄. 예: 오늘 12-29 (화)</summary>
+    internal static string DayName(DateTime today, int days)
+        => (days == 0 ? "오늘 " : days == 1 ? "내일 " : "") + today.AddDays(days).ToString("MM-dd (ddd)", CultureInfo.GetCultureInfo("ko-KR"));
 
     private void UpdateButtons()
     {
@@ -76,7 +80,8 @@ public partial class EventWindow : Window
         EventGrid.ItemsSource = (res.RewardEvents ?? throw new InvalidOperationException(res.Message)).ConvertAll(e => new EventRow(e, now));
     }
 
-    private static bool Time(string text, out TimeSpan time)
+    /// <summary>"20:00" 같은 시각을 읽는다. 24:00 은 그날 밤 12시다.</summary>
+    internal static bool Time(string text, out TimeSpan time)
     {
         time = TimeSpan.FromDays(1);
         if (text.Trim() == "24:00") return true;

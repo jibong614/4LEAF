@@ -11,7 +11,6 @@ internal readonly record struct LevelUp(int From, int Level, long PaidGp, uint G
 public static partial class Program
 {
     internal const int MaxLevel = 255; // 아바타 구조체의 1바이트 칸(레벨-1)
-    private const string LevelHelp = "/레벨 을 입력하면 내 레벨과 경험치를 봅니다.";
 
     /// <summary>이 레벨에서 다음 레벨로 가는 데 드는 경험치.</summary>
     internal static int ExpNeeded(int level, ServerTuning tuning) => level * tuning.ExpPerLevel;
@@ -82,21 +81,31 @@ public static partial class Program
         int achievements = lines.Count;
         var prizes = UntoldPrizes(session, world);
         string? gift = UntoldGifts(session, world);
-        string title = fp > 0 || streak > 0 ? "출석 보상" : missions > before ? "오늘의 임무" : achievements > missions ? "도전 과제" : level > 0 ? "레벨업" : prizes.Count > 0 ? "순위 보상" : gift is not null ? "GP 선물" : session.UnseenItems is not null ? "아이템 선물" : "안내";
+        string title = fp > 0 || streak > 0 ? "출석 보상" : missions > before ? lines[before].StartsWith("이번 주") ? "이번 주 임무" : "오늘의 임무" : achievements > missions ? "도전 과제" : level > 0 ? "레벨업" : prizes.Count > 0 ? "순위 보상" : gift is not null ? "GP 선물" : session.UnseenItems is not null ? "아이템 선물" : "안내";
         lines.AddRange(prizes);
         if (gift is not null) lines.Add(gift);
         if (Interlocked.Exchange(ref session.UnseenItems, null) is { } items) lines.Add(items);
         if ((fp > 0 || streak > 0) && achievements == missions && DailyHint(session, world, DateTimeOffset.UtcNow) is { } hint) lines.Add(hint);
         if (UntoldEvent(session, world, DateTimeOffset.UtcNow) is { } told) lines.Add(told);
         if (UntoldGuild(session, world, DateTimeOffset.UtcNow) is { } guild) lines.Add(guild);
+        if (UntoldMatch(session, world) is { } match)
+        {
+            if (lines.Count == 0) title = "주사위 대회";
+            lines.Add(match);
+        }
+        // 이것만으로는 창을 띄우지 않는다
+        if (lines.Count > 0 && UntoldSale(session, world, DateTimeOffset.UtcNow) is { } sale) lines.Add(sale);
+        if (lines.Count > 0 && UntoldTournament(session, world) is { } open) lines.Add(open);
         if (lines.Count > 0) await PushNoticeAsync(session, title, string.Join('\n', lines));
     }
 
-    /// <summary>본인에게만 창으로 답하는 명령(/신고, /쿠폰, /레벨, /임무, /도전, /송금, /아이템선물, 기사단, 친구, 운영자 명령)이면 처리하고 true.</summary>
+    /// <summary>본인에게만 창으로 답하는 명령(/신고, /쿠폰, /레벨, /임무, /도전, /교환, /정답, /대회, /단계, /도움말, /송금, /아이템선물, 기사단, 친구, 운영자 명령)이면 처리하고 true.</summary>
     private static async Task<bool> PersonalCommandAsync(ClientSession session, string text, WorldState world)
     {
         if (await TooFastAsync(session, world)) return true;
         if (await ReportCommandAsync(session, text, world) || await CouponCommandAsync(session, text, world) || await GuildCommandAsync(session, text, world) || await FriendCommandAsync(session, text, world) || await OperatorCommandAsync(session, text, world)) return true;
+        if (await HelpCommandAsync(session, text)) return true;
+        if (ExchangeCommandHandled(session, text, world) || AnswerCommandHandled(session, text, world) || TournamentCommandHandled(session, text, world) || LadderCommandHandled(session, text, world)) return true;
         if (GiftCommandHandled(session, text, world) || ItemGiftCommandHandled(session, text, world)) return true;
         if (text.Trim() is "/임무" or "/오늘의임무")
         {

@@ -25,6 +25,12 @@ internal sealed class ManagerSettings
     public bool RecoverServer { get; set; } = true;
     /// <summary>새 신고가 들어오면 Windows 알림으로 알린다.</summary>
     public bool NotifyReports { get; set; } = true;
+    /// <summary>휴대폰 알림을 받을 주소. 이 Windows 사용자만 풀 수 있게 잠가 둔다(PhoneAlert).</summary>
+    public string? PhoneAddress { get; set; }
+    /// <summary>새 신고를 휴대폰으로 알린다.</summary>
+    public bool PhoneReports { get; set; }
+    /// <summary>서버가 갑자기 꺼진 것을 휴대폰으로 알린다.</summary>
+    public bool PhoneCrashes { get; set; }
     /// <summary>X 를 누르면 false = 작업 표시줄로 최소화, true = 작업 표시줄에서도 숨기고 알림 영역 아이콘만 남긴다.</summary>
     public bool CloseToTray { get; set; }
     public Theme Theme { get; set; } = Theme.SimpleDark;
