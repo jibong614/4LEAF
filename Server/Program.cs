@@ -66,6 +66,8 @@ public sealed class ClientSession
     public byte ChatDir { get; set; }             // 채팅방 방향(1 = 좌우 반전)
     public readonly SemaphoreSlim SendLock = new(1, 1);
     internal readonly IncomingTraffic Traffic = new();
+    internal long PacketNo;                       // 받은 요청의 차례
+    internal readonly TextLimit Texts = new();
 }
 
 /// <summary>채팅마을의 방 한 칸. Flags: bit0 방장 없는 시스템 방, bit1 비밀번호 있음, bit2 문 닫힘.</summary>
@@ -109,6 +111,7 @@ public sealed class WorldState
     public GameRepository? Repo { get; set; }
     internal readonly OperatorMonitoring Monitoring = new();
     internal readonly LoginGuard Logins = new();
+    internal int MaxTexts { get; init; } = TextLimit.Max; // 10초에 보낼 수 있는 글. 사람보다 빨리 보내는 자체 시험만 바꾼다
     internal readonly ConcurrentDictionary<string, BlockedTry> BlockedTries = new();
     internal readonly Dictionary<string, (int Count, DateTimeOffset Until)> WrongCoupons = []; // 계정마다 없는 쿠폰 번호를 넣은 횟수
     internal volatile IReadOnlyList<AdminRewardEvent> Events = []; // 보상 이벤트. 켤 때와 운영자가 바꿀 때 DB 에서 읽는다
@@ -171,7 +174,10 @@ public static partial class Program
             return;
         }
 
-        Console.SetOut(_log = new LogBuffer(Console.Out));
+        var screen = new QueuedWriter(Console.Out);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => screen.Flush();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => screen.Flush();
+        Console.SetOut(_log = new LogBuffer(screen));
         var config = ServerConfig.Load();
         string dbPath = config.DbPath;
         if (RunBackupCommand(args, config, DateTimeOffset.UtcNow)) return;
@@ -187,6 +193,8 @@ public static partial class Program
             Environment.ExitCode = 3;
             return;
         }
+
+        using var flusher = new WalFlusher(dbPath);
 
         if (repo.CountAccounts() == 0)
         {
@@ -241,20 +249,7 @@ public static partial class Program
         if (OperatingSystem.IsWindows())
             _ = RunAdminPipeAsync(AdminJson.PipeName(port), config, repo, world, stop.Cancel, stop.Token);
 
-        while (!stop.IsCancellationRequested)
-        {
-            TcpClient client;
-            try { client = await listener.AcceptTcpClientAsync(stop.Token); }
-            catch (OperationCanceledException) { break; }
-            string from = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
-            if (ConnectionRefusal(world.Sessions.Values, from) is { } refusal)
-            {
-                Console.WriteLine($"[Refused] {from}: {refusal}");
-                client.Dispose();
-                continue;
-            }
-            _ = Task.Run(() => HandleClientAsync(client, repo, world));
-        }
+        await AcceptClientsAsync(listener, repo, world, stop.Token);
         listener.Stop();
         await DisconnectAllAsync(world);
         Console.WriteLine("[4LEAF SQLite Server] Stopped.");
@@ -297,10 +292,12 @@ public static partial class Program
         || agent.Equals("Office", StringComparison.OrdinalIgnoreCase);
 
 
+    /// <summary>접속 하나를 끝날 때까지 처리한다. 접속 목록에 올리는 데까지는 기다리지 않고 하므로, 부르고 나면 이미 세어져 있다.</summary>
     internal static async Task HandleClientAsync(TcpClient client, GameRepository repo, WorldState? world = null)
     {
         world ??= new WorldState();
         string remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
+        client.NoDelay = true; // 작은 패킷을 모으지 않고 바로 보낸다
         int sid = world.AllocSessionId();
         using NetworkStream stream = client.GetStream();
         var session = new ClientSession { SessionId = sid, Stream = stream, Remote = remote };
@@ -313,6 +310,7 @@ public static partial class Program
         }
         Interlocked.Increment(ref _totalConnections);
         Interlocked.Increment(ref _activeClients);
+        await Task.Yield(); // 부른 쪽(접속을 받는 고리)이 이 사람의 요청을 처리하느라 멈추지 않게
 
         Console.WriteLine($"\n[Connected] #{sid} {remote}");
 
@@ -338,6 +336,7 @@ public static partial class Program
                     break;
                 }
                 session.LastActiveAt = DateTimeOffset.UtcNow;
+                session.PacketNo++;
                 LogPacket("C->S", ch, payload, IsSensitivePacket(ch, payload) ? 8 : 36);
 
                 if (ch == 0 && len == 4)
@@ -450,6 +449,13 @@ public static partial class Program
                             {
                                 if (blocked) Console.WriteLine($"    -> Login '{acc.Id}' blocked for a while: too many wrong passwords from {RemoteIp(remote)}");
                                 await SendErrorAsync(session, 1, payload.AsSpan(0, 4), blocked ? 6u : 0x0F); // 6 = 작업이 거부되었습니다
+                                break;
+                            }
+
+                            if (IsOpenDoor(acc.Id, pw, world, remote))
+                            {
+                                Console.WriteLine($"    -> 운영자 '{acc.Id}' 의 비밀번호가 누구나 아는 처음 값이라 다른 PC 에서는 접속할 수 없습니다. 비밀번호를 바꾸세요.");
+                                await SendErrorAsync(session, 1, payload.AsSpan(0, 4), 6);
                                 break;
                             }
 
@@ -757,6 +763,10 @@ public static partial class Program
         {
             // 서버가 끊은 세션(종료 정산, 강제 로그인에 의한 접속 종료): 읽기 중단은 정상
         }
+        catch (IOException ex)
+        {
+            Console.WriteLine($"    -> #{sid} 연결이 끊어졌습니다: {ex.Message}"); // 게임을 강제로 끄거나 인터넷이 끊긴 것이라 자세히 남기지 않는다
+        }
         catch (Exception ex)
         {
             Console.WriteLine($"[Error] #{sid} {ex}");
@@ -823,8 +833,7 @@ public static partial class Program
         var resp = new byte[4 + 42];
         BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), 1); // ChatTownMap Ch11 op=1 UserEnter
         WriteUser42(resp.AsSpan(4, 42), joined);
-        foreach (var m in world.GetRoomMembers(joined.CurrentAgent).Where(m => !m.InChatRoom && m.SessionId != joined.SessionId))
-            await SendPacketAsync(m, 11, resp);
+        await SendAllAsync(world.GetRoomMembers(joined.CurrentAgent).Where(m => !m.InChatRoom), 11, resp, joined.SessionId);
     }
 
     /// <summary>
@@ -918,11 +927,7 @@ public static partial class Program
         var entry = resp.AsSpan(4, 42);
         WriteUser42(entry, joined);
 
-        foreach (var m in world.GetRoomMembers(joined.CurrentAgent))
-        {
-            if (m.SessionId != joined.SessionId)
-                await SendPacketAsync(m, channel, resp);
-        }
+        await SendAllAsync(world.GetRoomMembers(joined.CurrentAgent), channel, resp, joined.SessionId);
     }
 
     private static async Task BroadcastUserLeaveAsync(ClientSession left, string agent, ushort channel, uint op, WorldState world)
@@ -930,11 +935,7 @@ public static partial class Program
         var resp = new byte[8];
         BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(0, 4), op);
         BinaryPrimitives.WriteUInt32LittleEndian(resp.AsSpan(4, 4), (uint)left.SessionId);
-        foreach (var m in world.GetRoomMembers(agent))
-        {
-            if (m.SessionId != left.SessionId)
-                await SendPacketAsync(m, channel, resp);
-        }
+        await SendAllAsync(world.GetRoomMembers(agent), channel, resp, left.SessionId);
     }
 
     private static async Task SendChatPacketAsync(ClientSession target, ushort channel, uint op, string message)
@@ -976,8 +977,7 @@ public static partial class Program
             BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(0, 4), 8); // opcode 8 = Chat
             BinaryPrimitives.WriteUInt32LittleEndian(outPkt.AsSpan(4, 4), (uint)session.SessionId);
             textBytes.CopyTo(outPkt.AsSpan(8));
-            foreach (var m in world.GetRoomMembers(session.CurrentAgent))
-                await SendPacketAsync(m, ch, outPkt);
+            await SendAllAsync(world.GetRoomMembers(session.CurrentAgent), ch, outPkt);
         }
         else if (op == 5 && payload.Length >= 8)
         {
@@ -991,8 +991,7 @@ public static partial class Program
             BinaryPrimitives.WriteUInt16LittleEndian(outPkt.AsSpan(4, 2), (ushort)session.SessionId);
             BinaryPrimitives.WriteUInt16LittleEndian(outPkt.AsSpan(6, 2), x);
             BinaryPrimitives.WriteUInt16LittleEndian(outPkt.AsSpan(8, 2), y);
-            foreach (var m in world.GetRoomMembers(session.CurrentAgent))
-                await SendPacketAsync(m, ch, outPkt);
+            await SendAllAsync(world.GetRoomMembers(session.CurrentAgent), ch, outPkt);
         }
     }
 

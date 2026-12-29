@@ -169,8 +169,6 @@ public sealed partial class GameRepository
         return true;
     });
 
-    internal void AddPurchase(string account) => _db.Execute("UPDATE accounts SET purchases = purchases + 1 WHERE id = ?;", account);
-
     /// <summary>쓰는 도전 과제마다 계정이 쌓은 양과 이뤘는지. seconds 는 이번 접속의 시간으로, 끊을 때에야 DB 에 더해진다.</summary>
     internal List<(AdminAchievement Goal, long Amount, bool Done)> AchievementProgress(string account, long seconds)
     {

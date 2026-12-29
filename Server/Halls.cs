@@ -169,11 +169,11 @@ public static partial class Program
 
     private static async Task SendAllAsync(IEnumerable<ClientSession> targets, ushort ch, byte[] pkt, int exceptId = 0)
     {
-        foreach (var m in targets)
+        // 한 사람씩 기다리면 받지 않고 버티는 접속마다 5초씩 방 전체가 멈춘다
+        await Task.WhenAll(targets.Where(m => m.SessionId != exceptId).Select(async m =>
         {
-            if (m.SessionId == exceptId) continue;
             try { await SendPacketAsync(m, ch, pkt); } catch { }
-        }
+        }));
     }
 
     // 42B 사용자 엔트리: [u32 id][ID 17B = 계정 ID][NickName 21B = 아바타 이름]

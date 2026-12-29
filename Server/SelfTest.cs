@@ -93,7 +93,7 @@ public static partial class SelfTest
 
         var catalog = ItemCatalog.LoadFromPak(ServerConfig.Load().DbInfoPakPath, cp949);
         Assert(catalog.Count > 900 && catalog.CardCount > 90, $"ItemCatalog loaded {catalog.Count} items, {catalog.CardCount} cards from DBInfo.pak");
-        var world = new WorldState { Catalog = catalog, Repo = repo, ChannelLimit = 1, RegionLimits = new() { ["Office"] = 1 } };
+        var world = new WorldState { MaxTexts = int.MaxValue, Catalog = catalog, Repo = repo, ChannelLimit = 1, RegionLimits = new() { ["Office"] = 1 } };
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -617,6 +617,8 @@ public static partial class SelfTest
             await RunPlannedNoticeTestAsync(cp949); // 45. 예약·반복 공지 — SelfTest.PlannedNotices.cs
             await RunMissionTestAsync(cp949, catalog); // 53. 오늘의 임무 — SelfTest.Missions.cs
             await RunAchievementTestAsync(cp949, catalog); // 58. 도전 과제 — SelfTest.Achievements.cs
+            await RunAbuseTestAsync(cp949, catalog); // 60. 접속·로그인·글 쏟아붓기 막기 — SelfTest.Abuse.cs
+            await RunSpeedTestAsync(catalog); // 59. 저장과 출력이 게임을 붙잡지 않음 — SelfTest.Speed.cs
             await RunGiftTestAsync(cp949, catalog); // 54. GP 선물 — SelfTest.Gifts.cs
             await RunItemGiftTestAsync(cp949, catalog); // 57. 아이템 선물 — SelfTest.ItemGifts.cs
             await RunDicePrizeTestAsync(cp949, catalog); // 55. 월간 순위 보상 — SelfTest.DicePrizes.cs

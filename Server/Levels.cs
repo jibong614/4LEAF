@@ -95,6 +95,7 @@ public static partial class Program
     /// <summary>본인에게만 창으로 답하는 명령(/신고, /쿠폰, /레벨, /임무, /도전, /송금, /아이템선물, 기사단, 친구, 운영자 명령)이면 처리하고 true.</summary>
     private static async Task<bool> PersonalCommandAsync(ClientSession session, string text, WorldState world)
     {
+        if (await TooFastAsync(session, world)) return true;
         if (await ReportCommandAsync(session, text, world) || await CouponCommandAsync(session, text, world) || await GuildCommandAsync(session, text, world) || await FriendCommandAsync(session, text, world) || await OperatorCommandAsync(session, text, world)) return true;
         if (GiftCommandHandled(session, text, world) || ItemGiftCommandHandled(session, text, world)) return true;
         if (text.Trim() is "/임무" or "/오늘의임무")

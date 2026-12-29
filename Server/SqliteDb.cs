@@ -100,7 +100,9 @@ public sealed class SqliteDb : IDisposable
             if (rc != SQLITE_OK)
                 throw new InvalidOperationException($"sqlite3_open failed ({rc}): {GetErrMsg()}");
             // secure_delete: 지우거나 바꾼 값을 빈 페이지에 남기지 않고 0 으로 덮는다(주민번호 같은 값이 파일에 남지 않게).
-            Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
+            // synchronous=NORMAL: 저장할 때마다 디스크를 기다리지 않는다. DB 는 깨지지 않고, 서버는 WalFlusher 로 몇 초마다 디스크에 쓴다.
+            // busy_timeout: 백업이나 WalFlusher 의 연결과 잠깐 겹쳐도 실패하지 않고 기다린다.
+            Exec("PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
         }
         catch
         {

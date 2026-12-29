@@ -583,6 +583,7 @@ public static partial class Program
     /// <summary>주사위 지역의 모든 채팅 칸에서 되는 명령(/도움말, /전적, /순위). 본인에게만 답한다.</summary>
     private static async Task<bool> TryD1CommandAsync(ClientSession session, string text, uint chatOp, WorldState world)
     {
+        if (await TooFastAsync(session, world)) return true;
         var lines = text.Trim() == "/도움말" ? D1HelpLines(chatOp)
             : session.Avatar is { } me && world.Repo is { } repo ? DiceRecordLines(text, me, repo, DateTimeOffset.UtcNow, world.Tuning) : null;
         if (lines is null) return false;

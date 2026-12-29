@@ -220,14 +220,12 @@ public static partial class Program
 
         uint price = ShopPrice(world, rules, key, item, card);
         string name = item?.Name ?? card!.Name;
-        var (ok, newGp, newFp) = repo.AdjustPoints(av.Id, -(int)price, 0, $"Buy {name} ({k})");
+        var (ok, newGp, newFp) = repo.BuyItem(av, key, slot, price, $"Buy {name} ({k})");
         if (!ok) { await err(ShopErr.NoGp); return; }
 
-        repo.AddAvatarItem(av.Id, key, pos: slot, subType: (int)(key >> 16), isEquipped: false);
         session.Avatar = SyncBagAndEquipBlobs(av with { Gp = newGp, Fp = newFp }, repo);
         Console.WriteLine($"    -> {k} Buy OK: key=0x{key:X} '{name}' {price}GP slot={slot} newGP={newGp}");
 
-        repo.AddPurchase(av.AccountId);
         bool told = StepMission(session, world, MissionKind.Buy, DateTimeOffset.UtcNow) | CheckAchievements(session, world, DateTimeOffset.UtcNow);
         newGp = session.Avatar.Gp; // 임무와 도전 과제로 받은 GP 까지 상점 화면에 보이게
         byte[] pkt = IsDressLayout(k)

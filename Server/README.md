@@ -47,6 +47,9 @@
 - [Admin.cs](Admin.cs), [AdminModels.cs](AdminModels.cs): 관리 프로그램용 로컬 파이프 명령(상태, 공지, 강퇴, 방·계정 관리, 설정 적용, 중지)과 설정 파일 형식
 - [GameRepository.cs](GameRepository.cs): `winsqlite3.dll` 기반 SQLite 영속성 (`accounts`, `avatars`, `avatar_items`, `avatar_cards`, `point_logs`, `memos`)
 - [DataProtection.cs](DataProtection.cs): 비밀번호 해시, 개인정보 암호화와 키 파일
+- [WalFlusher.cs](WalFlusher.cs): 저장한 내용을 3초마다 디스크에 쓰기
+- [QueuedWriter.cs](QueuedWriter.cs): 콘솔 출력을 따로 처리해 게임이 기다리지 않게 하기
+- [Accepting.cs](Accepting.cs): 접속 받기, 접속 수와 재접속 제한
 - [Hardening.cs](Hardening.cs): 로그인 추측 막기, 글 길이 제한, 주사위 중계 명령 검사, 접속 한도
 - [ItemCatalog.cs](ItemCatalog.cs): `DBInfo.pak` (`XOR 0xFF`) 디코더 — 의상/악세서리 927종(`DSItemInfo.Dat`), 카드 98종(`CSItemInfo.Dat`, 더미 제외)
 - [SelfTest.cs](SelfTest.cs) 외 `SelfTest.*.cs`: 73개 자동화 TCP/SQLite 통합 시험(2인 동시 접속 포함)
@@ -85,6 +88,8 @@
 점검 결과, 키를 옮기거나 잃어버렸을 때의 방법, 인터넷에서 쓸 때의 주의는 [docs/SECURITY.md](docs/SECURITY.md)에 있습니다.
 
 ## DB 백업
+
+서버는 저장할 때마다 디스크를 기다리지 않고 3초마다 모아서 확실히 씁니다. 서버만 갑자기 꺼지면 잃는 것이 없고, 정전이나 Windows 가 멈췄을 때는 마지막 몇 초의 기록이 사라질 수 있습니다. DB 가 깨지지는 않습니다.
 
 서버가 켜져 있으면 한국 날짜로 하루 한 번 DB 를 백업합니다. 게임을 멈추지 않습니다. 기본 위치는 DB 옆의 `backups` 폴더(`Server\backups`)이고 자동 백업 14개를 남깁니다. 매니저의 **서버 설정 → 백업**에서 바꾸고 되돌립니다([매니저 설명](../Manager/README.md#db-백업)).
 

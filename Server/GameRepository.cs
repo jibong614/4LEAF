@@ -260,6 +260,8 @@ CREATE TABLE IF NOT EXISTS avatar_items (
     acquired_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE INDEX IF NOT EXISTS ix_avatar_items_avatar ON avatar_items (avatar_id);
+
 CREATE TABLE IF NOT EXISTS avatar_cards (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     avatar_id   INTEGER NOT NULL REFERENCES avatars(id) ON DELETE CASCADE,
@@ -930,6 +932,16 @@ CREATE TABLE IF NOT EXISTS memos (
             "INSERT INTO avatar_items (avatar_id, item_id, pos, sub_type, is_equipped) VALUES (?, ?, ?, ?, ?);",
             avatarId, (long)itemId, pos, subType, isEquipped ? 1 : 0);
     }
+
+    /// <summary>상점에서 산다. GP 를 빼고 가방에 넣고 산 수를 세는 일을 한 트랜잭션에서 해, 도중에 서버가 꺼져도 GP 만 빠지지 않는다. GP 가 모자라면 아무것도 하지 않는다.</summary>
+    internal (bool Ok, uint NewGp, ushort NewFp) BuyItem(AvatarRecord av, uint key, int slot, uint price, string reason) => _db.Transaction(() =>
+    {
+        var paid = AdjustPointsCore(av.Id, -(int)price, 0, reason);
+        if (!paid.Ok) return paid;
+        AddAvatarItem(av.Id, key, slot, (int)(key >> 16));
+        _db.Execute("UPDATE accounts SET purchases = purchases + 1 WHERE id = ?;", av.AccountId);
+        return paid;
+    });
 
     /// <summary>
     /// 기본 교복을 아바타당 한 번만 지급한다. 지급 기록과 아이템 추가를 한 트랜잭션에 넣는다.

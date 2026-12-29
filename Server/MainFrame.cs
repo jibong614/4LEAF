@@ -59,11 +59,8 @@ public static partial class Program
     /// <summary>아바타 이름 또는 계정 ID로 접속 중인 세션 찾기 (클라는 16B 'ID' 로 다룬다).</summary>
     private static ClientSession? FindOnline(WorldState world, string idOrName)
     {
-        if (string.IsNullOrWhiteSpace(idOrName)) return null;
-        return world.Sessions.Values.FirstOrDefault(s => s.Avatar is not null &&
-                   (string.Equals(IdOf(s), idOrName, StringComparison.OrdinalIgnoreCase)
-                    || s.Avatar.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(s.AccountId, idOrName, StringComparison.OrdinalIgnoreCase)));
+        // 이름이 먼저다. 남의 아바타 이름과 같은 계정 ID 로 가입해 그 사람의 쪽지를 가로채지 못하게 한다
+        return FindByIdIn(world.Sessions.Values.Where(s => s.Avatar is not null).ToList(), idOrName);
     }
 
     private static string AgentDisplayName(string agent) => GetRegionKind(agent) switch

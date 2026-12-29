@@ -23,6 +23,12 @@ public static partial class Program
         string to = ReadCString(payload, 8, 16);
         byte kind = payload[24];
         string text = ReadText(payload, 25, MemoBytes), sender = session.Avatar!.Name;
+        if (await TooFastAsync(session, world, notify: false))
+        {
+            await SendCh3Async(session, reqPtr, 0);
+            if (kind is MemoNormal or MemoTalking) await PushMemoAsync(session, to, MemoInfo, "- 너무 빨리 보내 전하지 못했습니다. -");
+            return;
+        }
         if (await MutedAsync(session, notify: false))
         {
             await SendCh3Async(session, reqPtr, 0);
@@ -35,22 +41,24 @@ public static partial class Program
             if (kind is MemoNormal or MemoTalking) await PushMemoAsync(session, to, MemoInfo, "- 쓸 수 없는 말이 있어 못 보냈습니다. -");
             return;
         }
-        if (Refuses(repo.FindMemoReceiver(to), session, world)) // 자동 답장(2·3)은 조용히 버린다
+        string? receiver = repo.FindMemoReceiver(to);
+        if (Refuses(receiver, session, world)) // 자동 답장(2·3)은 조용히 버린다
         {
             await SendCh3Async(session, reqPtr, 0);
             if (kind is MemoNormal or MemoTalking) await PushMemoAsync(session, to, MemoInfo, "- 상대가 쪽지를 받지 않습니다. -");
             return;
         }
-        if (FindOnline(world, to) is { } t)
+        // 접속하지 않은 사람의 아바타 이름과 같은 계정 ID 를 쓰는 다른 사람에게 가지 않게 주인을 맞춰 본다.
+        // 바로 전한 쪽지는 저장하지 않는다. 다시 볼 곳이 없는데 남의 대화가 끝없이 쌓인다
+        if (FindOnline(world, to) is { } t && (receiver is null || string.Equals(t.AccountId, receiver, StringComparison.OrdinalIgnoreCase)))
         {
-            repo.SendMemo(sender, t.Avatar!.Name, text);
             await PushMemoAsync(t, IdOf(session), kind, text);
             await SendCh3Async(session, reqPtr, 0);
             Console.WriteLine($"    -> Memo delivered '{IdOf(session)}' -> '{t.Avatar!.Name}' kind={kind}");
             return;
         }
         // 클라가 스스로 보내는 자동 답장(2·3)은 보관하지 않는다
-        if (kind is not (MemoNormal or MemoTalking) || text.Length == 0 || repo.FindMemoReceiver(to) is not { } account)
+        if (kind is not (MemoNormal or MemoTalking) || text.Length == 0 || receiver is not { } account)
         {
             await SendCh3Async(session, reqPtr, ErrNotFound); // "접속해있지 않거나 존재하지 않는 아이디"
             return;

@@ -295,6 +295,7 @@ public static partial class Program
 
         byte[]? worldMap = null, mainStreet = null, d1 = null;
         var chat = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var sending = new List<Task>();
         foreach (var v in viewers)
         {
             byte[]? pkt = null;
@@ -318,10 +319,8 @@ public static partial class Program
                     pkt = d1;
                     break;
             }
-            if (pkt is not null)
-            {
-                try { await SendPacketAsync(v, 10, pkt); } catch { }
-            }
+            if (pkt is not null) sending.Add(SendAllAsync([v], 10, pkt));
         }
+        await Task.WhenAll(sending);
     }
 }

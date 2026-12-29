@@ -68,6 +68,8 @@ internal sealed class LogFile(string dbPath, int keep, long maxBytes = 50L << 20
         long size = stream.Position;
         foreach (var l in lines)
         {
+            // 접속자가 요청을 쏟아부어 로그를 채우고 운영자 조치와 오류를 못 남기게 하지 못하도록, 절반이 차면 요청마다 남는 줄부터 뺀다
+            if (size >= maxBytes / 2 && l.Text.StartsWith("    ", StringComparison.Ordinal)) continue;
             string row = $"{LogFiles.Kst(l.Time):HH:mm:ss} {l.Text}{Environment.NewLine}";
             size += Encoding.UTF8.GetByteCount(row);
             text.Append(row);
