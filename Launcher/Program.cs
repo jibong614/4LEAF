@@ -100,7 +100,7 @@ namespace FourLeafLauncher
 
             if (!Patcher.IsGameDir(GameDir))
             {
-                MessageBox.Show("4Leaf.exe 가 있는 게임 폴더에 넣고 실행하세요.\n\n" + GameDir, "4LEAF 런처", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ProgressForm.Report("게임을 찾지 못했습니다", "런처를 4Leaf.exe 가 있는 게임 폴더에 넣고 실행하세요.\n\n지금 폴더: " + GameDir, new string[0], true);
                 return Failed;
             }
             if (Has("--apply")) return ProgressForm.Run(ApplyElevated); // 관리자 권한으로 다시 부른 자신
@@ -117,7 +117,7 @@ namespace FourLeafLauncher
             DeleteOldLauncher();
             if (Patcher.FindGame(GameDir) == null)
             {
-                ui.Status("업데이트를 확인하는 중...");
+                ui.Status("업데이트를 확인하는 중...", 0);
                 var state = new State(GameDir);
                 var source = Source.Load(!Has("--no-update"), !Has("--updated"), Log);
                 var plan = Patcher.MakePlan(GameDir, source, state);
@@ -132,7 +132,7 @@ namespace FourLeafLauncher
                 if (result != Done) return result;
             }
 
-            ui.Status("게임을 켜는 중...");
+            ui.Status("게임을 켜는 중...", 2);
             Process.Start(new ProcessStartInfo(Path.Combine(GameDir, Patcher.GameExe)) { WorkingDirectory = GameDir, UseShellExecute = true });
             ui.HideWindow();
             FixSound();
@@ -163,7 +163,7 @@ namespace FourLeafLauncher
 
         private static int Apply(ProgressForm ui, Plan plan, Source source, State state)
         {
-            Action<string> log = m => { Log(m); ui.Status(m); };
+            Action<string> log = m => { Log(m); ui.Status(m, 1); };
             try
             {
                 if (plan.Launcher != null && ReplaceLauncher(plan.Launcher, log)) return Restart;
@@ -180,7 +180,7 @@ namespace FourLeafLauncher
         private static int AskProblem(ProgressForm ui, string problem)
         {
             Log(problem);
-            return ui.Ask("업데이트를 적용하지 못했습니다.\n" + problem + "\n\n이대로 게임을 켤까요?") ? Done : DoNotStart;
+            return ui.Ask("업데이트를 적용하지 못했습니다", problem + "\n\n이대로 게임을 켤까요?", "그대로 켜기", "닫기") ? Done : DoNotStart;
         }
 
         /// <summary>자신을 다시 부를 때 받은 인자에 하나를 더한다.</summary>
@@ -193,7 +193,7 @@ namespace FourLeafLauncher
 
         private static int RunElevated(ProgressForm ui)
         {
-            ui.Status("업데이트를 적용하려면 관리자 권한이 필요합니다.");
+            ui.Status("업데이트하려면 관리자 권한이 필요합니다.", 1);
             try
             {
                 using (var p = Process.Start(new ProcessStartInfo(Application.ExecutablePath, Arguments("--apply")) { WorkingDirectory = GameDir, UseShellExecute = true, Verb = "runas" }))
@@ -213,7 +213,7 @@ namespace FourLeafLauncher
         /// <summary>할 일은 일반 권한 쪽에서 넘겨받지 않고 다시 구한다.</summary>
         private static int ApplyElevated(ProgressForm ui)
         {
-            ui.Status("업데이트를 확인하는 중...");
+            ui.Status("업데이트를 확인하는 중...", 0);
             var state = new State(GameDir);
             var source = Source.Load(!Has("--no-update"), !Has("--updated"), Log);
             return Apply(ui, Patcher.MakePlan(GameDir, source, state), source, state);
@@ -261,7 +261,12 @@ namespace FourLeafLauncher
             var shown = stream == Stream.Null ? new StringWriter() : null;
             int code;
             using (var output = shown ?? (TextWriter)new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true }) code = RunConsole(output);
-            if (shown != null) MessageBox.Show(shown.ToString(), "4LEAF 런처", MessageBoxButtons.OK, code == Done ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            if (shown != null)
+            {
+                var lines = shown.ToString().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+                bool restore = Has("--restore");
+                ProgressForm.Report(code != Done ? "확인이 필요합니다" : restore ? "원래대로 되돌렸습니다" : "모두 정상입니다", "", lines, code != Done);
+            }
             return code;
         }
 

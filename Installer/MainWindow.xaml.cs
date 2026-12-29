@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace FourLeafInstaller
@@ -37,7 +38,7 @@ namespace FourLeafInstaller
             Log("설치 폴더: " + _gameDir);
             if (InstallerCore.IsGameDir(_gameDir))
             {
-                OnClientInstalled("4LEAF 가 이미 설치되어 있습니다.", showCloseHint: false);
+                OnClientInstalled("4LEAF가 이미 설치되어 있습니다.", showCloseHint: false);
                 InstallButton.Content = "다시 내려받고 설치";
             }
         }
@@ -50,7 +51,7 @@ namespace FourLeafInstaller
             ResetVerification();
             PatchButton.IsEnabled = VerifyButton.IsEnabled = false;
             SetStep(2, StepState.Pending);
-            Status2.Text = "설치가 끝나면 패치할 수 있습니다.";
+            Status2.Text = "설치가 끝나면 런처를 넣을 수 있습니다.";
             _cts = new CancellationTokenSource();
             InstallButton.IsEnabled = BrowseButton.IsEnabled = false;
             CancelButton.Visibility = Visibility.Visible;
@@ -75,7 +76,7 @@ namespace FourLeafInstaller
                 DownloadProgress.Value = DownloadProgress.Maximum;
 
                 InstallerCore.RunSetup(setup, Log);
-                Status1.Text = "설치 창이 열렸습니다. 안내대로 설치를 마쳐 주세요. 설치가 끝나면 자동으로 다음 단계로 넘어갑니다.";
+                Status1.Text = "설치 창이 열렸습니다. 안내대로 설치하세요. 설치가 끝나면 자동으로 다음 단계로 넘어갑니다.";
                 RecheckButton.Visibility = Visibility.Visible;
                 BrowseButton.IsEnabled = true;
                 _installWatch.Start();
@@ -88,7 +89,7 @@ namespace FourLeafInstaller
             }
             catch (Exception ex)
             {
-                Fail(1, "게임 설치 준비에 실패했습니다.", ex);
+                Fail(1, "게임 설치를 준비하지 못했습니다.", ex);
                 ResetStep1Buttons();
             }
             finally
@@ -104,7 +105,7 @@ namespace FourLeafInstaller
             if (PatchButton.IsEnabled)
             {
                 SetStep(2, StepState.Active);
-                Status2.Text = "기존 설치 폴더를 패치할 수 있습니다.";
+                Status2.Text = "기존 설치 폴더에 런처를 넣을 수 있습니다.";
             }
             InstallButton.IsEnabled = BrowseButton.IsEnabled = true;
             DownloadProgress.Visibility = Visibility.Collapsed;
@@ -115,14 +116,14 @@ namespace FourLeafInstaller
         private void RecheckButton_Click(object sender, RoutedEventArgs e)
         {
             if (InstallerCore.IsGameDir(_gameDir)) OnClientInstalled("설치를 확인했습니다.");
-            else Status1.Text = $"아직 {_gameDir} 에서 4Leaf.exe 를 찾지 못했습니다. 다른 곳에 설치했다면 [설치 폴더 직접 고르기] 를 누르세요.";
+            else Status1.Text = $"아직 {_gameDir}에서 4Leaf.exe를 찾지 못했습니다. 다른 곳에 설치했다면 [설치 폴더 직접 고르기]를 누르세요.";
         }
 
         private void BrowseButton_Click(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "4LEAF 설치 폴더의 4Leaf.exe 를 고르세요",
+                Title = "4LEAF 설치 폴더의 4Leaf.exe를 고르세요",
                 Filter = "4Leaf.exe|4Leaf.exe|실행 파일 (*.exe)|*.exe",
                 InitialDirectory = Directory.Exists(_gameDir) ? _gameDir : Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
             };
@@ -130,7 +131,7 @@ namespace FourLeafInstaller
             var dir = Path.GetDirectoryName(dlg.FileName);
             if (!InstallerCore.IsGameDir(dir))
             {
-                ShowError($"{dir} 에 4Leaf.exe 와 WinCore.dll 이 함께 있어야 합니다.");
+                ShowError($"고른 폴더에 4Leaf.exe와 WinCore.dll이 모두 있어야 합니다.\n{dir}");
                 return;
             }
             _gameDir = dir;
@@ -145,13 +146,15 @@ namespace FourLeafInstaller
             ResetVerification();
             VerifyButton.IsEnabled = true;
             HideError();
-            Status1.Text = message + (showCloseHint ? " 설치 창이 모두 닫혔으면 [패치하기] 를 누르세요." : " 아래 [패치하기] 를 누르세요.");
+            ShowArt();
+            Status1.Text = message + (showCloseHint ? " 설치 창이 모두 닫혔으면 [런처 넣기]를 누르세요." : " 아래 [런처 넣기]를 누르세요.");
             RecheckButton.Visibility = Visibility.Collapsed;
             InstallButton.IsEnabled = BrowseButton.IsEnabled = true;
             SetStep(1, StepState.Done);
             SetStep(2, StepState.Active);
             PatchButton.IsEnabled = true;
-            Status2.Text = "준비되었습니다.";
+            InstallButton.Style = (Style)FindResource("Secondary"); // 이제 누를 단추는 [런처 넣기] 하나만 강조한다
+            Status2.Text = "런처를 넣을 준비가 됐습니다.";
         }
 
         // ───────────── 2·3단계 ─────────────
@@ -176,22 +179,22 @@ namespace FourLeafInstaller
             SetStep(2, StepState.Active);
             bool graphicsFix = GraphicsFixBox.IsChecked == true;
             SetPatchControls(false);
-            Status2.Text = "패치하는 중...";
+            Status2.Text = "런처를 넣고 패치하는 중...";
             try
             {
                 var dir = _gameDir;
                 var items = await Task.Run(() => InstallerCore.Install(dir, graphicsFix, !App.NoShortcut, LogFromWorker));
                 SetStep(2, StepState.Done);
-                Status2.Text = "패치를 마쳤습니다.";
+                Status2.Text = "런처를 넣고 패치까지 마쳤습니다.";
                 ShowChecks(items);
             }
             catch (UnauthorizedAccessException ex)
             {
-                Fail(2, "설치 폴더에 쓸 권한이 없습니다. 설치 프로그램을 관리자 권한으로 실행해 주세요.", ex);
+                Fail(2, "설치 폴더에 쓸 권한이 없습니다. 설치 프로그램을 관리자 권한으로 다시 실행하세요.", ex);
             }
             catch (Exception ex)
             {
-                Fail(2, "패치하지 못했습니다.", ex);
+                Fail(2, "런처를 넣고 실행하는 중에 문제가 생겼습니다.", ex);
             }
             finally
             {
@@ -234,14 +237,14 @@ namespace FourLeafInstaller
             else
             {
                 SetStep(3, StepState.Error);
-                ShowError("확인하지 못한 항목이 있습니다(✗ 표시). [패치하기] 를 다시 누르거나 진행 기록을 확인해 주세요.");
+                ShowError("올바르지 않은 항목이 있습니다(✗ 표시). [런처 넣기]를 다시 누르거나 아래 진행 기록을 확인하세요.");
             }
         }
 
         private void ServerGuideButton_Click(object sender, RoutedEventArgs e)
         {
             try { System.Diagnostics.Process.Start(InstallerConfig.ServerGuideUrl)?.Dispose(); }
-            catch (Exception ex) { ShowError("브라우저를 열지 못했습니다. 주소를 직접 입력해 주세요.\n" + InstallerConfig.ServerGuideUrl); Log("오류: " + ex.Message); }
+            catch (Exception ex) { ShowError("브라우저를 열지 못했습니다. 브라우저에 아래 주소를 직접 입력하세요.\n" + InstallerConfig.ServerGuideUrl); Log("오류: " + ex.Message); }
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
@@ -258,12 +261,37 @@ namespace FourLeafInstaller
         private void SetStep(int step, StepState state)
         {
             var number = step == 1 ? StepNumber1 : step == 2 ? StepNumber2 : StepNumber3;
-            switch (state)
+            var mark = step == 1 ? StepMark1 : step == 2 ? StepMark2 : StepMark3;
+            var name = step == 1 ? StepName1 : step == 2 ? StepName2 : StepName3;
+            // 남은 단계는 테두리만, 지금 단계는 흰 칸, 마친 단계는 연두 칸
+            mark.BorderBrush = state == StepState.Done ? (Brush)FindResource("Lime") : Brushes.White;
+            mark.Background = state == StepState.Pending ? Brushes.Transparent : mark.BorderBrush;
+            number.Foreground = state == StepState.Pending ? Brushes.White : (Brush)FindResource(state == StepState.Error ? "Danger" : "Navy");
+            number.Text = state == StepState.Done ? "✓" : state == StepState.Error ? "!" : step.ToString();
+            name.FontWeight = state == StepState.Active || state == StepState.Error ? FontWeights.Bold : FontWeights.Normal;
+        }
+
+        /// <summary>게임 폴더의 로고와 무늬를 왼쪽에 넣는다. 읽지 못하면 색과 글자로 둔다.</summary>
+        private void ShowArt()
+        {
+            var art = FourLeafLauncher.GameArt.Load(_gameDir);
+            if (art == null) return;
+            using (art.Logo) using (art.Band) using (art.Panel)
             {
-                case StepState.Pending: number.Foreground = (Brush)FindResource("Muted"); number.Text = step.ToString(); break;
-                case StepState.Active: number.Foreground = (Brush)FindResource("Green"); number.Text = step.ToString(); break;
-                case StepState.Done: number.Foreground = (Brush)FindResource("GreenDark"); number.Text = "✓"; break;
-                case StepState.Error: number.Foreground = (Brush)FindResource("Danger"); number.Text = "!"; break;
+                LogoImage.Source = ToImage(art.Logo);
+                Pattern.Fill = new ImageBrush(ToImage(art.Panel)) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, art.Panel.Width, art.Panel.Height) };
+            }
+            LogoImage.Visibility = Visibility.Visible;
+            LogoText.Visibility = Visibility.Collapsed;
+        }
+
+        private static BitmapSource ToImage(System.Drawing.Bitmap bitmap)
+        {
+            using (var stream = new MemoryStream())
+            {
+                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                stream.Position = 0;
+                return BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             }
         }
 

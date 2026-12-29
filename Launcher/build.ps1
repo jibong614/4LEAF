@@ -9,7 +9,7 @@ if (-not (Test-Path -LiteralPath $csc)) { throw ".NET Framework 4.8 compiler not
 $root = Split-Path -Parent $here
 $options = @(
     '/nologo', '/target:winexe', '/platform:x86', '/optimize+', '/codepage:65001', '/warn:0', "/out:$Out",
-    "/win32icon:$(Join-Path $root 'Manager\clover.ico')", "/win32manifest:$(Join-Path $here 'app.manifest')",
+    "/win32icon:$(Join-Path $root 'Installer\clover.ico')", "/win32manifest:$(Join-Path $here 'app.manifest')",
     "/resource:$(Join-Path $here 'updates.json'),updates.json", "/resource:$(Join-Path $root 'servers.ini'),servers.ini",
     '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll', '/r:System.IO.Compression.dll', '/r:Microsoft.CSharp.dll', '/r:System.Core.dll'
 )

@@ -7,11 +7,12 @@
 
 | 단계 | 하는 일 |
 |---|---|
-| 1. 게임 클라이언트 설치 | archive.org 에 보존된 공식 설치본 [`4leaf.zip`](https://archive.org/details/4leaf)(v0.96d, 64,537,476 바이트)을 `%TEMP%\4LEAF-Installer` 에 내려받아 SHA1 을 확인하고, 압축을 풀어 `Setup.exe` 를 실행합니다. `C:\Program Files (x86)\4LEAF\4Leaf.exe` 가 생기면 자동으로 다음 단계로 넘어갑니다. 다른 곳에 설치했다면 **설치 폴더 직접 고르기** 로 `4Leaf.exe` 를 고릅니다. |
-| 2. 패치하기 | 게임 폴더에 런처 `4Leaf.Launcher.exe` 를 넣고 패치를 맡깁니다. 런처가 접속 서버(`servers.ini`), 세 DLL 의 보정, **주사위 게임 화면 보정**(기본으로 켜짐)을 적용하고, 마지막에 바탕화면의 `4Leaf.exe` 바로가기를 런처로 바꿉니다. 바로가기가 없으면 **4Leaf Browser 시작** 을 만듭니다. 하는 일은 [런처 설명](../Launcher/README.md)에 있습니다. |
-| 3. 확인 | 런처가 돌려준 결과(`servers.ini`, DLL 패치본과 원본 백업의 SHA256, 화면 보정, 바로가기)를 보여 줍니다. 모두 맞으면 "설치 및 패치가 완료되었습니다." 를 띄웁니다. |
+| 1. 게임 설치 | archive.org 에 보존된 공식 설치본 [`4leaf.zip`](https://archive.org/details/4leaf)(v0.96d, 64,537,476 바이트)을 `%TEMP%\4LEAF-Installer` 에 내려받아 SHA1 을 확인하고, 압축을 풀어 `Setup.exe` 를 실행합니다. `C:\Program Files (x86)\4LEAF\4Leaf.exe` 가 생기면 자동으로 다음 단계로 넘어갑니다. 다른 곳에 설치했다면 **설치 폴더 직접 고르기** 로 `4Leaf.exe` 를 고릅니다. |
+| 2. 런처 넣기 | 게임 폴더에 런처 `4Leaf.Launcher.exe` 를 넣고 `--install` 로 한 번 실행합니다. 패치는 모두 런처가 합니다. 런처가 접속 서버(`servers.ini`), 세 DLL 의 보정, **주사위 게임 화면 보정**(기본으로 켜짐)을 적용하고, 마지막에 바탕화면의 `4Leaf.exe` 바로가기를 런처로 바꿉니다. 바로가기가 없으면 **4Leaf Browser 시작** 을 만듭니다. 하는 일은 [런처 설명](../Launcher/README.md)에 있습니다. |
+| 3. 확인 | 런처가 돌려준 결과(`servers.ini`, DLL 패치본과 원본 백업의 SHA256, 화면 보정, 바로가기)를 보여 줍니다. 모두 맞으면 "설치를 마쳤습니다." 를 띄웁니다. |
 
 - 패치 표와 접속 서버 주소는 설치 프로그램에 없습니다. 런처의 [updates.json](../Launcher/updates.json) 과 저장소의 [servers.ini](../servers.ini) 를 씁니다. 설치할 때 GitHub 의 최신 것을 받고, 받지 못하면 런처에 들어 있는 것을 씁니다.
+- 왼쪽의 로고와 무늬는 게임 폴더의 `MainFrame.pak` 에서 읽습니다([GameArt.cs](../Launcher/GameArt.cs), 런처와 함께 씀). 게임 그림은 저장소와 실행 파일에 넣지 않으므로, 게임을 설치하기 전에는 색과 글자만 보입니다.
 - 게임 폴더에 더 새 런처가 있으면 덮어쓰지 않습니다.
 - `C:\Program Files (x86)` 에 써야 하므로 Release 빌드는 실행할 때 관리자 권한을 요청합니다.
 

@@ -3,33 +3,48 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnMainWindowClose">
   <Application.Resources>
-    <SolidColorBrush x:Key="Green" Color="#1F7A45" />
-    <SolidColorBrush x:Key="GreenDark" Color="#196539" />
-    <SolidColorBrush x:Key="GreenSoft" Color="#E3EFE7" />
-    <SolidColorBrush x:Key="Ink" Color="#262626" />
-    <SolidColorBrush x:Key="Muted" Color="#5C5C5C" />
-    <SolidColorBrush x:Key="Line" Color="#CFCFCF" />
-    <SolidColorBrush x:Key="Danger" Color="#B3261E" />
+    <!-- 게임의 제목 막대, 단추, 로고에서 가져온 색. 런처(Launcher/Look.cs)와 같다 -->
+    <SolidColorBrush x:Key="Navy" Color="#33418F" />
+    <SolidColorBrush x:Key="Edge" Color="#394B9A" />
+    <SolidColorBrush x:Key="Blue" Color="#4F64BE" />
+    <SolidColorBrush x:Key="Band" Color="#6784D3" />
+    <SolidColorBrush x:Key="Pale" Color="#DAE5FF" />
+    <SolidColorBrush x:Key="Lime" Color="#DFF1A0" />
+    <SolidColorBrush x:Key="Ink" Color="#262B40" />
+    <SolidColorBrush x:Key="Muted" Color="#565D78" />
+    <SolidColorBrush x:Key="Line" Color="#C3CFF2" />
+    <SolidColorBrush x:Key="Danger" Color="#C2286F" />
 
     <!-- 단계는 상자로 감싸지 않고 위쪽 구분선으로만 나눈다 -->
     <Style x:Key="Step" TargetType="Border">
       <Setter Property="BorderBrush" Value="{StaticResource Line}" />
       <Setter Property="BorderThickness" Value="0,1,0,0" />
-      <Setter Property="Padding" Value="0,16,0,22" />
+      <Setter Property="Padding" Value="0,20,0,26" />
     </Style>
 
-    <Style x:Key="StepNumber" TargetType="TextBlock">
-      <Setter Property="Width" Value="30" />
-      <Setter Property="FontSize" Value="16" />
+    <!-- 왼쪽 파란 면의 단계 표시. 상태에 따른 색은 MainWindow.SetStep 이 바꾼다 -->
+    <Style x:Key="RailMark" TargetType="Border">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style x:Key="RailNumber" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="{StaticResource Muted}" />
-      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="RailText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="StepTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontSize" Value="17" />
       <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="{StaticResource Ink}" />
+      <Setter Property="Foreground" Value="{StaticResource Navy}" />
     </Style>
 
     <Style x:Key="Desc" TargetType="TextBlock">
@@ -40,7 +55,7 @@
     </Style>
 
     <Style x:Key="BaseButton" TargetType="Button">
-      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="Padding" Value="18,8" />
       <Setter Property="Margin" Value="0,0,8,0" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
@@ -51,8 +66,8 @@
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Opacity" Value="0.88" />
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Ink}" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="bd" Property="Opacity" Value="0.4" />
@@ -64,17 +79,28 @@
     </Style>
 
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-      <Setter Property="Background" Value="{StaticResource Green}" />
+      <Setter Property="Background" Value="{StaticResource Blue}" />
       <Setter Property="Foreground" Value="White" />
-      <Setter Property="BorderBrush" Value="{StaticResource Green}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="BorderBrush" Value="{StaticResource Blue}" />
       <Setter Property="BorderThickness" Value="1" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{StaticResource Edge}" />
+        </Trigger>
+      </Style.Triggers>
     </Style>
 
     <Style x:Key="Secondary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-      <Setter Property="Background" Value="#F3F3F3" />
-      <Setter Property="Foreground" Value="{StaticResource Ink}" />
-      <Setter Property="BorderBrush" Value="#A6A6AB" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="{StaticResource Navy}" />
+      <Setter Property="BorderBrush" Value="#7D92E7" />
       <Setter Property="BorderThickness" Value="1" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{StaticResource Pale}" />
+        </Trigger>
+      </Style.Triggers>
     </Style>
   </Application.Resources>
 </Application>

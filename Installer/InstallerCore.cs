@@ -140,7 +140,7 @@ namespace FourLeafInstaller
             });
             var setup = Directory.GetFiles(dir, "setup.exe", SearchOption.AllDirectories)
                 .OrderBy(p => p.Length).FirstOrDefault();
-            if (setup == null) throw new FileNotFoundException("압축 안에 Setup.exe 가 없습니다.");
+            if (setup == null) throw new FileNotFoundException("압축 안에 Setup.exe가 없습니다.");
             log("압축 풀기 완료");
             return setup;
         }
@@ -163,7 +163,7 @@ namespace FourLeafInstaller
         public static List<CheckItem> Install(string gameDir, bool graphicsFix, bool shortcut, Action<string> log)
         {
             if (!IsGameDir(gameDir)) throw new DirectoryNotFoundException($"4LEAF 설치 폴더가 아닙니다(4Leaf.exe, WinCore.dll 필요): {gameDir}");
-            if (IsGameRunning(gameDir)) throw new InvalidOperationException("4LEAF 가 실행 중입니다. 게임을 끈 뒤 다시 패치하세요.");
+            if (IsGameRunning(gameDir)) throw new InvalidOperationException("4LEAF가 실행 중입니다. 게임을 끈 뒤 [런처 넣기]를 다시 누르세요.");
             PutLauncher(gameDir, log);
             return RunLauncher(gameDir, "--install --graphics " + (graphicsFix ? "1" : "0") + (shortcut ? "" : " --no-shortcut"), log);
         }
